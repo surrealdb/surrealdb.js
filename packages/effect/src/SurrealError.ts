@@ -28,7 +28,10 @@ const ReasonFields = {
     message: Schema.optional(Schema.String),
 };
 
-/** The server answered with an error. `kind` is the 2.x `ServerError.kind`. */
+/**
+ * The server answered with an error. `kind` is the 2.x `ServerError.kind`, or `HTTP <status>` for a
+ * request an HTTP endpoint refused, such as an import it could not read.
+ */
 export class ServerError extends Schema.TaggedError<ServerError>(
     "@surrealdb/effect/SurrealError/ServerError",
 )("ServerError", { ...ReasonFields, kind: Schema.String }) {
@@ -207,6 +210,9 @@ const messageOf = (error: unknown): string | undefined =>
 const deliveryOf = (error: unknown): Delivery =>
     Predicate.hasProperty(error, "sent") && error.sent === false ? "never-sent" : "outcome-unknown";
 
+const httpStatus = (error: unknown): number =>
+    Predicate.hasProperty(error, "status") && typeof error.status === "number" ? error.status : 0;
+
 const of = (reason: SurrealErrorReason) => new SurrealError({ reason });
 
 /** Options of {@link fromSdkError} */
@@ -241,10 +247,15 @@ export const fromSdkError = (
                 return of(new AuthenticationError({ ...base, stage: "resolver" }));
             case "AuthenticationError":
                 return of(new AuthenticationError({ ...base, stage: "renewal" }));
+            case "HttpConnectionError":
+                // An HTTP endpoint which refused the request answered it: nothing was applied
+                if (httpStatus(error) >= 400 && httpStatus(error) < 500) {
+                    return of(new ServerError({ ...base, kind: `HTTP ${httpStatus(error)}` }));
+                }
+                return of(new ConnectionError({ ...base, delivery: deliveryOf(error) }));
             case "ConnectionUnavailableError":
             case "CallTerminatedError":
             case "ReconnectExhaustionError":
-            case "HttpConnectionError":
             case "UnexpectedConnectionError":
                 return of(new ConnectionError({ ...base, delivery: deliveryOf(error) }));
             case "UnexpectedServerResponseError":

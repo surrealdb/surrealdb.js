@@ -80,7 +80,9 @@ SurrealClient.layer("mem://", {
 | `withSession(body, { fork })` | | Runs `body` on a new session, then closes it. A new session is unauthenticated; `fork: true` copies the current one's credentials, namespace, database and variables. |
 | `status` | `Stream<ConnectionStatus>` | The current status, then each change. |
 | `events` | `Stream<SurrealEvent>` | The session's `auth` and `using` events, and the connection's `error` events, including failed token renewals. |
-| `connectionRequest(f)` | What 2.x answers | `health()`, `version()`, `import()`, `export()`. |
+| `importSql(input)` | `Stream<TransferProgress>` | Imports SurrealQL, reporting the upload's progress; ends when the import is done. |
+| `exportSql(options)` | `Stream<Uint8Array>` | The export's bytes as they arrive, so a large export is never held whole. |
+| `connectionRequest(f)` | What 2.x answers | Other calls on the connection, such as `health()` and `version()`. |
 
 Without a schema, what the database answers is `unknown`: give a schema to have it checked and typed.
 
@@ -103,13 +105,31 @@ const transfer = SurrealClient.withTransaction(
 - A call from a fiber or context which outlives the transaction, a session call inside it, and a nested transaction are defects. `withoutTransaction(effect)` runs work outside it.
 - It needs a WebSocket or embedded engine and SurrealDB 3.0 or later. Elsewhere it fails with reason `UnsupportedError` before anything is sent.
 
+## Schemas for SurrealDB values
+
+`@surrealdb/effect/schema` has Schemas for the values SurrealDB answers with, which decode to the SDK's own classes, without loss of precision:
+
+```ts
+import * as SurrealSchema from "@surrealdb/effect/schema";
+
+const Event = Schema.Struct({
+    id: SurrealSchema.RecordIdOf("event"), // a RecordId<"event">; another table fails to decode
+    at: SurrealSchema.DateTime,
+    lasts: SurrealSchema.Duration,
+    ref: SurrealSchema.Uuid,
+    price: SurrealSchema.Decimal,
+});
+```
+
+`RecordId`, `Table`, `DateTime`, `Duration`, `Uuid` and `Decimal` are there too.
+
 ## Errors
 
 Every failure is a `SurrealError`, whose `reason` says what happened, and whose `isRetryable` says whether repeating it is safe. The 2.x error is the reason's `cause`.
 
 | `reason._tag` | When | `isRetryable` |
 | --- | --- | --- |
-| `ServerError` | The server answered with an error; `kind` is its kind | For a transaction conflict |
+| `ServerError` | The server answered with an error; `kind` is its kind, or `HTTP <status>` when an HTTP endpoint refused the request | For a transaction conflict |
 | `AuthenticationError` | A credential was refused (`refused`), the layer's `auth` failed (`resolver`), or a token renewal failed (`renewal`) | No |
 | `ConnectionError` | The connection failed; `delivery` says whether the request was sent | When it was never sent |
 | `TimeoutError` | A builder's or the connection's `requestTimeout` ran out | When it was never sent |

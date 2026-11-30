@@ -34,6 +34,10 @@
         ".": {
             "types": "./dist/effect.d.ts",
             "import": "./dist/effect.mjs"
+        },
+        "./schema": {
+            "types": "./dist/schema.d.ts",
+            "import": "./dist/schema.mjs"
         }
     },
     "files": [

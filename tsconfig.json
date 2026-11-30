@@ -26,7 +26,8 @@
             "surrealdb": ["./packages/sdk/src"],
             "@surrealdb/sqon": ["./packages/sqon/src"],
             "@surrealdb/memory": ["./packages/memory/src"],
-            "@surrealdb/effect": ["./packages/effect/src"]
+            "@surrealdb/effect": ["./packages/effect/src"],
+            "@surrealdb/effect/schema": ["./packages/effect/src/schema.ts"]
         }
     },
 

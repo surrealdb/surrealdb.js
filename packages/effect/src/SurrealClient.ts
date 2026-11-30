@@ -638,6 +638,65 @@ export const connectionRequest = <A>(
         run(() => f(connection), options.span ?? spanName, connection),
     );
 
+/**
+ * Imports SurrealQL into the database, as a Stream of how much has been uploaded. The Stream ends
+ * when the import is done, and fails with reason `ImportError` when statements of it failed.
+ * Leaving the Stream early abandons the import.
+ *
+ * Progress is reported where 2.x can follow the upload (an HTTP or WebSocket connection, and a
+ * stream or a large enough body); elsewhere the Stream ends with nothing in it once it is done.
+ */
+export const importSql = (
+    input: string | Blob | ReadableStream,
+): Stream.Stream<Sdk.TransferProgress, SurrealError, SurrealClient> =>
+    Stream.unwrap(
+        Effect.map(SurrealClient, ({ connection }) =>
+            Stream.callback<Sdk.TransferProgress, SurrealError>((queue) =>
+                Effect.gen(function* () {
+                    yield* run(
+                        (signal) =>
+                            connection
+                                .withSignal(signal)
+                                .import(input)
+                                .progress((progress) => {
+                                    Queue.offerUnsafe(queue, progress);
+                                }),
+                        "surrealdb.import",
+                        connection,
+                    );
+                    yield* Queue.end(queue);
+                }).pipe(Effect.catch((error) => Queue.fail(queue, error))),
+            ),
+        ),
+    );
+
+/**
+ * Exports the database as SurrealQL, as a Stream of the bytes of the export as they arrive, so
+ * that a large one need not be held in memory. Leaving the Stream early abandons the export.
+ */
+export const exportSql = (
+    options?: Partial<Sdk.SqlExportOptions>,
+): Stream.Stream<Uint8Array, SurrealError, SurrealClient> =>
+    Stream.unwrap(
+        Effect.gen(function* () {
+            const { connection } = yield* SurrealClient;
+            const controller = yield* abortOnRelease;
+            const response = yield* run(
+                () => connection.withSignal(controller.signal).export(options).raw(),
+                "surrealdb.export",
+                connection,
+            );
+            const body = response.body;
+
+            if (!body) return Stream.empty;
+
+            return Stream.fromReadableStream({
+                evaluate: () => body,
+                onError: (error) => error,
+            }).pipe(Stream.catch((error) => Stream.fromEffect(fromSdk()(error))));
+        }),
+    );
+
 // ---------------------------------------------------------------------------
 // Layers
 // ---------------------------------------------------------------------------

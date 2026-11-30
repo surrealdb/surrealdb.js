@@ -102,6 +102,23 @@ describe("fromSdkError", () => {
         expect(overflow?._tag === "LiveQueryError" && overflow.capacity).toBe(8);
     });
 
+    test("an HTTP endpoint which refused a request answered it", () => {
+        const refused = Object.assign(new Error("HTTP connection failed"), {
+            name: "HttpConnectionError",
+            status: 400,
+            [Symbol.for("surrealdb.SurrealError")]: true,
+        });
+        const unavailable = Object.assign(new Error("HTTP connection failed"), {
+            name: "HttpConnectionError",
+            status: 503,
+            [Symbol.for("surrealdb.SurrealError")]: true,
+        });
+
+        const answered = reasonOf(refused);
+        expect(answered?._tag === "ServerError" && answered.kind).toBe("HTTP 400");
+        expect(reasonOf(unavailable)?._tag).toBe("ConnectionError");
+    });
+
     test("a timeout of a request is a TimeoutError", () => {
         const timeout = new DOMException("The operation timed out.", "TimeoutError");
 

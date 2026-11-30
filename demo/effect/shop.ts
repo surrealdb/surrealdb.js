@@ -5,6 +5,7 @@
  * domain or with a `SurrealError`. Nothing here knows how the connection is made.
  */
 import { SurrealClient } from "@surrealdb/effect";
+import * as SurrealSchema from "@surrealdb/effect/schema";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -15,7 +16,7 @@ const products = new Table("product");
 const purchases = new Table("purchase");
 
 export const Product = Schema.Struct({
-    id: Schema.instanceOf(RecordId),
+    id: SurrealSchema.RecordIdOf("product"),
     name: Schema.String,
     stock: Schema.Number,
     price: Schema.Number,
@@ -23,8 +24,8 @@ export const Product = Schema.Struct({
 export type Product = typeof Product.Type;
 
 export const Purchase = Schema.Struct({
-    id: Schema.instanceOf(RecordId),
-    product: Schema.instanceOf(RecordId),
+    id: SurrealSchema.RecordIdOf("purchase"),
+    product: SurrealSchema.RecordIdOf("product"),
     quantity: Schema.Number,
     total: Schema.Number,
 });

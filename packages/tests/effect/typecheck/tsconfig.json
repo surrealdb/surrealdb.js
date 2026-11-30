@@ -3,6 +3,7 @@
     "compilerOptions": {
         "paths": {
             "@surrealdb/effect": ["../../../effect/dist/effect.d.ts"],
+            "@surrealdb/effect/schema": ["../../../effect/dist/schema.d.ts"],
             "surrealdb": ["../../../sdk/dist/surrealdb.d.ts"]
         }
     },

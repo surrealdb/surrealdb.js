@@ -3,9 +3,11 @@
  * nothing here runs.
  */
 import { SurrealClient, type SurrealError } from "@surrealdb/effect";
+import * as SurrealSchema from "@surrealdb/effect/schema";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import type { RecordId, Table as SdkTable } from "surrealdb";
 import { Table } from "surrealdb";
 
 const person = new Table("person");
@@ -66,3 +68,8 @@ failure.reason._tag satisfies
     | "ImportError"
     | "ApiError"
     | "LiveQueryError";
+
+// The value schemas decode to the SDK's classes, a record id typed by its table
+const Owned = Schema.Struct({ id: SurrealSchema.RecordIdOf("person") });
+({}) as typeof Owned.Type satisfies { readonly id: RecordId<"person"> };
+SurrealSchema.Table satisfies Schema.Codec<SdkTable>;
