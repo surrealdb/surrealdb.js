@@ -40,6 +40,9 @@ interface CreateOptions extends AbortOptions {
 export class CreatePromise<T, I, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    /** The operation this builder performs, a name which does not change across releases */
+    readonly operation = "create";
+
     #connection: ConnectionController;
     #options: CreateOptions;
 

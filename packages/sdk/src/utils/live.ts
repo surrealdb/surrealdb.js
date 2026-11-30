@@ -1,6 +1,11 @@
 import type { Uuid } from "@surrealdb/sqon";
 import type { ConnectionController } from "../controller";
-import { CallTerminatedError, ConnectionUnavailableError, LiveSubscriptionError } from "../errors";
+import {
+    CallTerminatedError,
+    ConnectionUnavailableError,
+    LiveOverflowError,
+    LiveSubscriptionError,
+} from "../errors";
 import type { AbortScope } from "../internal/abort";
 import { Query } from "../query";
 import type { LiveMessage, LiveResource, Session } from "../types";
@@ -60,6 +65,138 @@ function watchAbort(
 }
 
 /**
+ * Bounds the notifications a live subscription holds for each reader which falls behind.
+ */
+export interface LiveBufferOptions {
+    /** The most notifications held for one reader at once */
+    capacity: number;
+    /**
+     * What to do with a notification which arrives while a reader's buffer is full: drop the oldest
+     * to make room for it, or end that reader's iteration with a {@link LiveOverflowError} once it
+     * has read the notifications held.
+     *
+     * @default "drop-oldest"
+     */
+    onOverflow?: "drop-oldest" | "error";
+}
+
+/**
+ * How many notifications are kept for a subscription which nobody has iterated yet, when its
+ * buffer is not bounded. The oldest are dropped past it.
+ */
+const UNREAD_LIMIT = 1024;
+
+/**
+ * Hands each notification of a live query to every reader of its subscription.
+ *
+ * Notifications which arrive before anything iterates the subscription are kept, and handed to the
+ * first reader, so that one which is awaited, and then iterated after some other asynchronous work,
+ * loses nothing in between.
+ */
+class LiveBroadcast<T> {
+    #channels = new Set<ChannelIterator<LiveMessage<T>>>();
+    #buffer: LiveBufferOptions | undefined;
+    /** Kept until the first reader arrives, then `undefined` */
+    #unread: LiveMessage<T>[] | undefined = [];
+    /** Whether the unread notifications overflowed a buffer bounded with `"error"` */
+    #unreadOverflowed = false;
+    /** Whether the subscription has ended, so that a first reader arriving late ends after them */
+    #closed = false;
+    #resubscribed = new Set<() => void>();
+
+    constructor(buffer?: LiveBufferOptions) {
+        this.#buffer = buffer;
+    }
+
+    /** A reader: the first one is handed the notifications which arrived before it */
+    attach(): ChannelIterator<LiveMessage<T>> {
+        const channel = new ChannelIterator<LiveMessage<T>>(
+            () => {
+                this.#channels.delete(channel);
+            },
+            this.#buffer && {
+                capacity: this.#buffer.capacity,
+                onOverflow: this.#buffer.onOverflow,
+                overflowError: (capacity) => new LiveOverflowError(capacity),
+            },
+        );
+
+        const unread = this.#unread;
+        this.#unread = undefined;
+
+        for (const message of unread ?? []) {
+            channel.submit(message);
+        }
+
+        if (this.#unreadOverflowed && this.#buffer) {
+            channel.fail(new LiveOverflowError(this.#buffer.capacity));
+        } else if (this.#closed) {
+            channel.close();
+        } else {
+            this.#channels.add(channel);
+        }
+
+        return channel;
+    }
+
+    submit(message: LiveMessage<T>): void {
+        const unread = this.#unread;
+
+        if (unread) {
+            if (this.#unreadOverflowed) return;
+
+            const limit = this.#buffer?.capacity ?? UNREAD_LIMIT;
+
+            if (unread.length >= limit) {
+                if (this.#buffer?.onOverflow === "error") {
+                    this.#unreadOverflowed = true;
+                    return;
+                }
+
+                unread.shift();
+            }
+
+            unread.push(message);
+            return;
+        }
+
+        for (const channel of this.#channels) {
+            channel.submit(message);
+        }
+    }
+
+    /** Ends every reader once it has read what it holds */
+    close(): void {
+        this.#closed = true;
+
+        for (const channel of this.#channels) {
+            channel.close();
+        }
+    }
+
+    /** Ends every reader at once */
+    cancel(): void {
+        this.#closed = true;
+        this.#unread = undefined;
+
+        for (const channel of this.#channels) {
+            channel.cancel();
+        }
+    }
+
+    onResubscribe(listener: () => void): () => void {
+        this.#resubscribed.add(listener);
+        return () => this.#resubscribed.delete(listener);
+    }
+
+    resubscribed(): void {
+        for (const listener of this.#resubscribed) {
+            listener();
+        }
+    }
+}
+
+/**
  * Represents a subscription to a LIVE SELECT query
  */
 export abstract class LiveSubscription<T = Record<string, unknown>>
@@ -99,6 +236,22 @@ export abstract class LiveSubscription<T = Record<string, unknown>>
     abstract [Symbol.asyncIterator](): AsyncIterator<LiveMessage<T>>;
 
     /**
+     * Listen for the live query being registered again after the connection was re-established.
+     *
+     * A managed subscription re-registers its live query on reconnect, under a new id. The server
+     * does not replay what changed while the connection was down, so notifications may have been
+     * missed in between: a reader which needs every change reads the records again here. The
+     * listener is called once the query is registered again, before any notification of the new
+     * registration is delivered. An unmanaged subscription is never re-registered.
+     *
+     * @param listener Called each time the live query is registered again
+     * @returns A function which stops listening
+     */
+    onResubscribe(_listener: () => void): () => void {
+        return () => {};
+    }
+
+    /**
      * Subscribe to the live subscription and return an unsubscribe function
      */
     public subscribe(handler: (message: LiveMessage<T>) => void): () => void {
@@ -132,7 +285,7 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
     #query: Query;
     #killed = false;
     #serverKilled = false;
-    #channels: Set<ChannelIterator<LiveMessage<T>>> = new Set();
+    #broadcast: LiveBroadcast<T>;
     #unsubscribe: () => void;
     #unwatch: () => void = () => {};
     #killing: Promise<void> | undefined;
@@ -142,6 +295,7 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
     /**
      * @param abort When given, the subscription is killed once its signal aborts, and the scope is
      *              let go of when the subscription ends.
+     * @param buffer When given, bounds the notifications held for each reader.
      */
     constructor(
         controller: ConnectionController,
@@ -149,19 +303,26 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
         session: Session,
         query: Query,
         abort?: AbortScope,
+        buffer?: LiveBufferOptions,
     ) {
         super();
         this.#controller = controller;
         this.#resource = resource;
         this.#session = session;
         this.#query = query;
+        this.#broadcast = new LiveBroadcast(buffer);
         this.#unwatch = watchAbort(abort, () => void this.#abandon())?.unwatch ?? this.#unwatch;
 
         this.#unsubscribe = this.#controller.subscribe("connected", () => {
             // Re-establish the subscription in the background on reconnect.
-            this.#listen().catch(() => {
-                // Errors are already surfaced via propagateError inside #listen.
-            });
+            this.#listen().then(
+                () => {
+                    if (!this.#killed && !this.#serverKilled) this.#broadcast.resubscribed();
+                },
+                () => {
+                    // Errors are already surfaced via propagateError inside #listen.
+                },
+            );
         });
 
         if (this.#controller.status === "connected") {
@@ -195,6 +356,10 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
         return this.#resource;
     }
 
+    public override onResubscribe(listener: () => void): () => void {
+        return this.#broadcast.onResubscribe(listener);
+    }
+
     public get isAlive(): boolean {
         // Alive until permanent teardown: killed explicitly, the owning session
         // destroyed, or the connection closed for good. hasSession() stays true
@@ -215,11 +380,7 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
     async #kill(): Promise<void> {
         this.#killed = true;
         this.#unwatch();
-
-        for (const channel of this.#channels) {
-            channel.cancel();
-        }
-
+        this.#broadcast.cancel();
         this.#unsubscribe();
         this.#release(this.#stream);
 
@@ -233,13 +394,7 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
             throw new LiveSubscriptionError("Subscription has been killed");
         }
 
-        const channel = new ChannelIterator<LiveMessage<T>>(() => {
-            this.#channels.delete(channel);
-        });
-
-        this.#channels.add(channel);
-
-        return channel;
+        return this.#broadcast.attach();
     }
 
     /**
@@ -317,21 +472,17 @@ export class ManagedLiveSubscription<T = Record<string, unknown>> extends LiveSu
     async #consume(stream: AsyncIterator<LiveMessage>): Promise<void> {
         try {
             for await (const message of { [Symbol.asyncIterator]: () => stream }) {
-                for (const channel of this.#channels) {
-                    channel.submit(message as LiveMessage<T>);
-                }
+                this.#broadcast.submit(message as LiveMessage<T>);
 
                 // A server-side KILLED (e.g. the subscription's table was
                 // removed) is terminal: deliver it, stop tracking, and do not
-                // restart on reconnect. isAlive flips to false.
+                // restart on reconnect. isAlive flips to false. Each reader still
+                // reads what it holds, KILLED last.
                 if (message.action === "KILLED") {
                     this.#serverKilled = true;
                     this.#unwatch();
                     this.#unsubscribe();
-
-                    for (const channel of this.#channels) {
-                        channel.cancel();
-                    }
+                    this.#broadcast.close();
 
                     return;
                 }
@@ -356,17 +507,26 @@ export class UnmanagedLiveSubscription<T = Record<string, unknown>> extends Live
     #unwatch: () => void = () => {};
     #killing: Promise<void> | undefined;
     #stream: AsyncIterator<LiveMessage> | undefined;
-    #channels: Set<ChannelIterator<LiveMessage<T>>> = new Set();
+    #broadcast: LiveBroadcast<T>;
 
     /**
      * @param abort When given, the subscription is killed once its signal aborts, and the scope is
      *              let go of when the subscription ends.
+     * @param buffer When given, bounds the notifications held for each reader.
      */
-    constructor(controller: ConnectionController, session: Session, id: Uuid, abort?: AbortScope) {
+    constructor(
+        controller: ConnectionController,
+        session: Session,
+        id: Uuid,
+        abort?: AbortScope,
+        buffer?: LiveBufferOptions,
+    ) {
         super();
         this.#controller = controller;
         this.#session = session;
         this.#id = id;
+        const broadcast = new LiveBroadcast<T>(buffer);
+        this.#broadcast = broadcast;
 
         if (this.#controller.status !== "connected") {
             throw new ConnectionUnavailableError();
@@ -380,9 +540,7 @@ export class UnmanagedLiveSubscription<T = Record<string, unknown>> extends Live
             this.#stream = stream;
 
             for await (const message of { [Symbol.asyncIterator]: () => stream }) {
-                for (const channel of this.#channels) {
-                    channel.submit(message as LiveMessage<T>);
-                }
+                broadcast.submit(message as LiveMessage<T>);
 
                 // A server-side KILLED is terminal: deliver it, then stop.
                 // isAlive flips to false.
@@ -394,9 +552,8 @@ export class UnmanagedLiveSubscription<T = Record<string, unknown>> extends Live
 
             this.#unwatch();
 
-            for (const channel of this.#channels) {
-                channel.cancel();
-            }
+            // Each reader still reads what it holds, KILLED last
+            broadcast.close();
         })();
     }
 
@@ -443,11 +600,7 @@ export class UnmanagedLiveSubscription<T = Record<string, unknown>> extends Live
     async #kill(): Promise<void> {
         this.#killed = true;
         this.#unwatch();
-
-        for (const channel of this.#channels) {
-            channel.cancel();
-        }
-
+        this.#broadcast.cancel();
         this.#stream?.return?.()?.catch(() => {});
 
         if (this.id) {
@@ -460,12 +613,6 @@ export class UnmanagedLiveSubscription<T = Record<string, unknown>> extends Live
             throw new LiveSubscriptionError("Subscription has been killed");
         }
 
-        const channel = new ChannelIterator<LiveMessage<T>>(() => {
-            this.#channels.delete(channel);
-        });
-
-        this.#channels.add(channel);
-
-        return channel;
+        return this.#broadcast.attach();
     }
 }

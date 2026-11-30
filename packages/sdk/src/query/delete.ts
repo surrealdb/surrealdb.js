@@ -30,6 +30,9 @@ interface DeleteOptions extends AbortOptions {
 export class DeletePromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    /** The operation this builder performs, a name which does not change across releases */
+    readonly operation = "delete";
+
     #connection: ConnectionController;
     #options: DeleteOptions;
 

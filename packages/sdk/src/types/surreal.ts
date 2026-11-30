@@ -549,6 +549,18 @@ export interface ConnectOptions {
      */
     requestTimeout?: number;
     /**
+     * Count the time a query spends waiting for the connection towards its `requestTimeout`.
+     *
+     * By default the limit starts when the request is sent, so a query made while the connection
+     * is being re-established waits for as long as that takes. When set to `true`, the limit
+     * starts when the query is made instead, and a query which is still waiting for the connection
+     * when it runs out fails with the same `TimeoutError`. A retry after a transaction conflict
+     * still gets a fresh limit.
+     *
+     * @default false
+     */
+    requestTimeoutIncludesWait?: boolean;
+    /**
      * The interval in milliseconds between keepalive ping messages sent to the server.
      * When set to 0, automatic keepalive pings are disabled.
      *
@@ -582,6 +594,19 @@ export interface ReconnectOptions {
     retryDelayJitter: number;
     /** Handle errors caught during reconnecting */
     catch?: (error: Error) => boolean;
+    /**
+     * Whether a call which had been written to a connection that dropped is sent again once the
+     * connection is re-established.
+     *
+     * Sending it again can apply a write twice, as the server may have applied it before the
+     * connection dropped, and spends a single use refresh token twice. When set to `false`, such a
+     * call fails with a {@link CallTerminatedError} whose `sent` is `true` instead, and the caller
+     * decides whether to repeat it. A call which was queued while disconnected, and never written,
+     * is still sent once the connection is back.
+     *
+     * @default true
+     */
+    resendPending?: boolean;
 }
 
 /**
@@ -731,6 +756,7 @@ export interface ConnectionState {
     reconnect: ReconnectContext;
     retry: RetryOptions;
     requestTimeout?: number;
+    requestTimeoutIncludesWait?: boolean;
     pingInterval?: number;
     pongTimeout?: number;
     rootSession: ConnectionSession;

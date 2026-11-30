@@ -62,6 +62,8 @@ interface Call<T> {
     request: object;
     resolve: (value: T) => void;
     reject: (error: Error) => void;
+    /** The socket the request was last written to, or `undefined` while it waits to be written */
+    socket?: WebSocket;
 }
 
 /**
@@ -213,7 +215,14 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                 // and one which holds none cannot tell a query which never started from one which
                 // started and was lost with the connection - re-sending the second would execute
                 // it again.
-                this.failStreams(new CallTerminatedError());
+                this.failStreams(new CallTerminatedError({ sent: true }));
+
+                // A call written to the socket which dropped may have been received, and so applied.
+                // Unless asked to, it is not sent again: it fails, saying it was sent, and the caller
+                // decides. A call which was never written waits for the next socket either way.
+                if (reconnect.options.resendPending === false) {
+                    this.terminateWritten();
+                }
 
                 // Check if we should continue to iterate and reconnect
                 if (this.#terminated || !reconnect.enabled || !reconnect.allowed) {
@@ -225,7 +234,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                     }
 
                     // No socket is coming back, so nothing in flight can be answered.
-                    this.terminatePending(new CallTerminatedError());
+                    this.terminatePending(new CallTerminatedError({ sent: true }));
 
                     this._state = undefined;
                     this.#active = false;
@@ -271,7 +280,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
         // can hold off for as long as its backoff: a caller awaiting a query when the connection
         // is closed under it learns that it died, instead of waiting on it for the life of the
         // process.
-        this.terminatePending(new CallTerminatedError());
+        this.terminatePending(new CallTerminatedError({ sent: true }));
 
         if (socketState === WebSocketImpl.OPEN || socketState === WebSocketImpl.CLOSING) {
             await this.#publisher.subscribeFirst("disconnected");
@@ -294,8 +303,16 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
             this.#streaming = false;
         }
 
-        for (const { request } of this.#calls.values()) {
-            this.#socket?.send(new Uint8Array(wrapSqonError(() => this.#codec().encode(request))));
+        const socket = this.#socket;
+        if (!socket) return;
+
+        for (const call of this.#calls.values()) {
+            // Written to this socket already, while the connection was being restored: sending it
+            // again would send the same request twice under the same id.
+            if (call.socket === socket) continue;
+
+            socket.send(new Uint8Array(wrapSqonError(() => this.#codec().encode(call.request))));
+            call.socket = socket;
         }
     }
 
@@ -360,9 +377,14 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
             this.#calls.set(id, call as Call<unknown>);
 
             try {
-                this.#socket?.send(
-                    new Uint8Array(wrapSqonError(() => this.#codec().encode(call.request))),
-                );
+                const socket = this.#socket;
+
+                if (socket) {
+                    socket.send(
+                        new Uint8Array(wrapSqonError(() => this.#codec().encode(call.request))),
+                    );
+                    call.socket = socket;
+                }
             } catch (error) {
                 // A request which could not be written is not left waiting for an answer
                 this.#calls.delete(id);
@@ -676,13 +698,26 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
      * two transports observably different, and one which reported nothing at
      * all would leave its caller waiting on it for the life of the process.
      */
-    private terminatePending(error: Error): void {
-        for (const { reject } of this.#calls.values()) {
-            reject(error);
+    private terminatePending(error: CallTerminatedError): void {
+        for (const call of this.#calls.values()) {
+            call.reject(new CallTerminatedError({ sent: call.socket !== undefined }));
         }
 
         this.#calls.clear();
         this.failStreams(error);
+    }
+
+    /**
+     * Fails the calls which were written to a socket that has gone, saying they were sent, and
+     * keeps those which were never written for the next socket.
+     */
+    private terminateWritten(): void {
+        for (const [id, call] of this.#calls) {
+            if (call.socket === undefined) continue;
+
+            this.#calls.delete(id);
+            call.reject(new CallTerminatedError({ sent: true }));
+        }
     }
 
     /**

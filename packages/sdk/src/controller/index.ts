@@ -192,6 +192,7 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
             reconnect: new ReconnectContext(options.reconnect),
             retry: RetryContext.mergeOptions(options.retry),
             requestTimeout: options.requestTimeout,
+            requestTimeoutIncludesWait: options.requestTimeoutIncludesWait,
             pingInterval: options.pingInterval,
             pongTimeout: options.pongTimeout,
             rootSession: {
@@ -268,6 +269,11 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     /** The default client side limit in milliseconds for each query request, if any */
     public get requestTimeout(): number | undefined {
         return this.#state?.requestTimeout;
+    }
+
+    /** Whether the time a query spends waiting for the connection counts towards its limit */
+    public get requestTimeoutIncludesWait(): boolean {
+        return this.#state?.requestTimeoutIncludesWait ?? false;
     }
 
     /**

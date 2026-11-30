@@ -196,7 +196,9 @@ export function mockContext(options: Partial<DriverOptions> = {}): DriverContext
  * because a test closed it.
  */
 export function mockState(
-    reconnect: boolean | { retryDelay?: number; retryDelayMax?: number } = false,
+    reconnect:
+        | boolean
+        | { retryDelay?: number; retryDelayMax?: number; resendPending?: boolean } = false,
     extra: Partial<ConnectionState> = {},
 ): ConnectionState {
     return {

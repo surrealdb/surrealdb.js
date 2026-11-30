@@ -118,8 +118,19 @@ export async function executeTransaction<R extends unknown[]>(
             return [] as unknown as R;
         }
 
-        // What a transaction may hold depends on the version of the server
-        await raceAbort(connection.ready(), scope.signal);
+        // What a transaction may hold depends on the version of the server. A connection which
+        // counts the wait for it towards the request timeout bounds the wait by the timeout too.
+        const timeout = options.requestTimeout ?? connection.requestTimeout;
+        const waiting =
+            timeout && connection.requestTimeoutIncludesWait
+                ? abortScope(scope.signal ? [scope.signal] : [], timeout)
+                : undefined;
+
+        try {
+            await raceAbort(connection.ready(), waiting?.signal ?? scope.signal);
+        } finally {
+            waiting?.dispose();
+        }
 
         assertTransactionSafe(resolved, "queries", {
             returnReplacesResults: !isModernTransaction(connection.serverVersion),

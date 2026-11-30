@@ -88,6 +88,16 @@ function ids(socket: MockSocket, method: string): string[] {
     return socket.requestsFor(method).map((request) => request.id);
 }
 
+/** Resolves the next time the engine connects. */
+function nextConnected(opened: WebSocketEngine): Promise<void> {
+    return new Promise<void>((resolve) => {
+        const unsubscribe = opened.subscribe("connected", () => {
+            unsubscribe();
+            resolve();
+        });
+    });
+}
+
 describe("websocket engine signals", () => {
     test("a request which is not aborted is answered as before", async () => {
         const controller = new AbortController();
@@ -183,7 +193,7 @@ describe("websocket engine signals", () => {
     });
 
     test("an aborted call is forgotten: nothing is left pending to be sent again", async () => {
-        const opened = await openEngine();
+        const opened = await openEngine({ reconnect: true });
         const controller = new AbortController();
 
         // One call which stays pending, and one which is abandoned
@@ -191,20 +201,29 @@ describe("websocket engine signals", () => {
         const abandoned = opened.send({ method: "health" }, { signal: controller.signal });
         kept.catch(() => {});
 
-        const socket = MockSocket.current;
-
-        // Control: asked to send what is pending, the engine sends both
-        opened.ready();
-        expect(ids(socket, "version")).toHaveLength(2);
-        expect(ids(socket, "health")).toHaveLength(2);
-
         controller.abort(new Error("client went away"));
         await caught(abandoned);
 
+        // The connection drops and comes back: what is still pending is sent on the new socket
+        const reconnected = nextConnected(opened);
+        MockSocket.current.close();
+        await reconnected;
         opened.ready();
 
-        expect(ids(socket, "version")).toHaveLength(3);
-        expect(ids(socket, "health")).toHaveLength(2);
+        expect(ids(MockSocket.current, "version")).toHaveLength(1);
+        expect(ids(MockSocket.current, "health")).toHaveLength(0);
+    });
+
+    test("a call written to a socket is not written to it again when it becomes ready", async () => {
+        const opened = await openEngine();
+
+        // Written while the connection is being restored, before the engine is told it is ready
+        const pending = opened.send({ method: "version" });
+        pending.catch(() => {});
+
+        opened.ready();
+
+        expect(ids(MockSocket.current, "version")).toHaveLength(1);
     });
 
     test("a response arriving after the abort is ignored", async () => {

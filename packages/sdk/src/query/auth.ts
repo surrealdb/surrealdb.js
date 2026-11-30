@@ -22,6 +22,9 @@ interface AuthOptions extends AbortOptions {
 export class AuthPromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    /** The operation this builder performs, a name which does not change across releases */
+    readonly operation = "auth";
+
     #connection: ConnectionController;
     #options: AuthOptions;
 

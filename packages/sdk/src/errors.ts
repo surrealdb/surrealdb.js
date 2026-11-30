@@ -2,7 +2,7 @@ import { Duration, type SqonError } from "@surrealdb/sqon";
 import type { Feature } from "./internal/feature";
 import type { ApiResponse } from "./query/api";
 import type { Session, StandardSchemaV1 } from "./types";
-import { markSymbol, SERVER_ERROR_SYMBOL, SURREAL_ERROR_SYMBOL } from "./utils/symbols";
+import { hasSymbol, markSymbol, SERVER_ERROR_SYMBOL, SURREAL_ERROR_SYMBOL } from "./utils/symbols";
 
 /**
  * The base error class for all SurrealDB SDK errors.
@@ -12,6 +12,31 @@ export class SurrealError extends Error {
         super(message, options);
         markSymbol(this, SURREAL_ERROR_SYMBOL);
     }
+}
+
+/**
+ * Whether a value is an error thrown by this SDK.
+ *
+ * Unlike `instanceof SurrealError`, this holds across copies of the SDK, as when an application
+ * and a library it depends on each install their own. Tell the kinds apart by `name`, which every
+ * error class sets.
+ *
+ * @param value The value to check
+ */
+export function isSurrealError(value: unknown): value is SurrealError {
+    return hasSymbol(value, SURREAL_ERROR_SYMBOL);
+}
+
+/**
+ * Whether a value is an error the server reported: a `ServerError` or one of its subclasses.
+ *
+ * Unlike `instanceof ServerError`, this holds across copies of the SDK. Tell the kinds apart by
+ * `kind`, and read `details` for what the server said about it.
+ *
+ * @param value The value to check
+ */
+export function isServerError(value: unknown): value is ServerError {
+    return hasSymbol(value, SERVER_ERROR_SYMBOL);
 }
 
 /**
@@ -34,6 +59,20 @@ export class SurrealSqonError extends SurrealError {
 export class CallTerminatedError extends SurrealError {
     override name = "CallTerminatedError";
     override message = "The call has been terminated because the connection was closed";
+
+    /**
+     * Whether the request had been written to the connection before it closed.
+     *
+     * `true` means the server may have received it, and a write may have been applied, so it is
+     * not safe to repeat without first reading back what happened. `false` means it never left
+     * the client, and repeating it is safe. `undefined` when the engine cannot tell.
+     */
+    readonly sent: boolean | undefined;
+
+    constructor(options?: { sent?: boolean }) {
+        super();
+        this.sent = options?.sent;
+    }
 }
 
 /**
@@ -110,6 +149,9 @@ export class ConnectionUnavailableError extends SurrealError {
     override name = "ConnectionUnavailableError";
     override message =
         "You must be connected to a SurrealDB instance before performing this operation";
+
+    /** Always `false`: this is reported before anything is written, so repeating it is safe. */
+    readonly sent = false;
 }
 
 /**
@@ -612,6 +654,27 @@ export class LiveSubscriptionError extends SurrealError {
             super("Live subscription failed to listen");
             this.cause = messageOrCause;
         }
+    }
+}
+
+/**
+ * Thrown by the iteration of a live subscription whose buffer was bounded with
+ * `.buffer(capacity, "error")` and filled up, because the reader fell behind.
+ *
+ * The notifications held when it filled up are read first; this error follows them. Nothing
+ * after it is delivered to that iteration, as a notification has been lost.
+ */
+export class LiveOverflowError extends SurrealError {
+    override name = "LiveOverflowError";
+
+    /** The capacity which was exceeded */
+    readonly capacity: number;
+
+    constructor(capacity: number) {
+        super(
+            `A live subscription received more than ${capacity} notifications before they were read`,
+        );
+        this.capacity = capacity;
     }
 }
 
