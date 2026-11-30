@@ -1,0 +1,48 @@
+{
+    "name": "@surrealdb/effect",
+    "version": "0.1.0",
+    "type": "module",
+    "license": "Apache-2.0",
+    "description": "Effect support for the SurrealDB JavaScript SDK.",
+    "homepage": "https://github.com/surrealdb/surrealdb.js/tree/main/packages/effect",
+    "keywords": [
+        "surrealdb",
+        "effect",
+        "database",
+        "client"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/surrealdb/surrealdb.js.git"
+    },
+    "scripts": {
+        "build": "bun run build.ts",
+        "deploy": "bun run ../../scripts/publish.ts"
+    },
+    "devDependencies": {
+        "@types/bun": "^1.2.21",
+        "effect": "4.1.5",
+        "surrealdb": "workspace:*"
+    },
+    "peerDependencies": {
+        "effect": "^4.1.5",
+        "surrealdb": "^2.3.0"
+    },
+    "types": "./dist/effect.d.ts",
+    "main": "./dist/effect.mjs",
+    "exports": {
+        ".": {
+            "types": "./dist/effect.d.ts",
+            "import": "./dist/effect.mjs"
+        },
+        "./schema": {
+            "types": "./dist/schema.d.ts",
+            "import": "./dist/schema.mjs"
+        }
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE"
+    ]
+}
