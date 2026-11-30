@@ -97,6 +97,13 @@ jobs:
       - name: Typecheck Agent Memory consumer
         run: bunx tsc --noEmit --project packages/tests/memory/typecheck/tsconfig.json
 
+      # The Effect package's declarations import the SDK's, which were downloaded above
+      - name: Build Effect package
+        run: bun run --cwd packages/effect build
+
+      - name: Typecheck Effect consumer
+        run: bunx tsc --noEmit --project packages/tests/effect/typecheck/tsconfig.json
+
   build-sdk:
     name: Build SDK
     runs-on: ubuntu-latest
@@ -377,6 +384,72 @@ jobs:
         with:
           report_paths: packages/tests/surrealdb/junit.xml
           check_name: Test Report (${{ matrix.surrealdb }} / ${{ matrix.engine }})
+          detailed_summary: true
+          include_passed: false
+          include_skipped: false
+          group_suite: true
+          skip_success_summary: true
+
+  test-effect:
+    name: Test Effect
+    needs: build-sdk
+    runs-on: ubuntu-latest
+    # Runs take about a minute, so 10 leaves ample headroom, as for the SDK's tests
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # A 2.x server, where sessions and interactive transactions are skipped, the latest 3.x,
+        # and 4.0
+        surrealdb: ["v2.3.7", "latest-v3.3", "v4.0.0"]
+    steps:
+      - name: Install SurrealDB ${{ matrix.surrealdb }}
+        run: |
+          case "${{ matrix.surrealdb }}" in
+            latest-v*)
+              line="${{ matrix.surrealdb }}"
+              line="${line#latest-}"
+              version=$(git ls-remote --tags --refs https://github.com/surrealdb/surrealdb "${line}.*" | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | awk -v line="${line}." 'index($0, line) == 1' | sort -V | tail -n 1)
+              if [ -z "$version" ]; then
+                echo "::error::Could not resolve the latest SurrealDB ${line} release."
+                exit 1
+              fi
+              echo "Resolved ${{ matrix.surrealdb }} to $version"
+              curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version "$version"
+              ;;
+            *)
+              curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version ${{ matrix.surrealdb }}
+              ;;
+          esac
+
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.2.21
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Download SDK build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sdk-build
+          path: packages/sdk/dist/
+
+      - name: Run tests
+        run: cd packages/tests/effect && bun test --preload ./global.ts --reporter=junit --reporter-outfile=junit.xml
+
+      - name: Publish Test Report
+        uses: mikepenz/action-junit-report@49b2ca06f62aa7ef83ae6769a2179271e160d8e4 # v6.3.1
+        if: success() || failure()
+        with:
+          report_paths: packages/tests/effect/junit.xml
+          check_name: Effect Test Report (${{ matrix.surrealdb }})
           detailed_summary: true
           include_passed: false
           include_skipped: false

@@ -1,0 +1,10 @@
+{
+    "extends": "../../../../tsconfig.json",
+    "compilerOptions": {
+        "paths": {
+            "@surrealdb/effect": ["../../../effect/dist/effect.d.ts"],
+            "surrealdb": ["../../../sdk/dist/surrealdb.d.ts"]
+        }
+    },
+    "include": ["check.ts"]
+}
