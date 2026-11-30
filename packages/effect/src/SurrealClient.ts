@@ -66,10 +66,7 @@ const openTransactionOf = (session: Sdk.SurrealSession) =>
         current && current.session === session ? current : undefined,
     );
 
-/**
- * Where a query runs: the open transaction of the current session, or the session. `session` is
- * the session either way, for the span's attributes.
- */
+/** Where a query runs: the current session's open transaction, or the session */
 const currentTarget: Effect.Effect<
     {
         readonly session: Sdk.SurrealSession;
@@ -91,10 +88,7 @@ const currentTarget: Effect.Effect<
     return { session, runOn: tx.transaction };
 });
 
-/**
- * Dies when the current session has an open transaction: `what` would act on the session outside
- * it, or nest a transaction, which 2.x cannot do.
- */
+/** Dies when the current session has an open transaction, which `what` would bypass or nest */
 const refuseInTransaction = (session: Sdk.SurrealSession, what: string) =>
     Effect.gen(function* () {
         if (yield* openTransactionOf(session)) {
@@ -123,10 +117,7 @@ const spanName = (builder: unknown): string =>
         ? `surrealdb.${builder.operation}`
         : "surrealdb.request";
 
-/**
- * Runs a 2.x call, abandoning it through its signal when the fiber is interrupted. The call is
- * made each time the Effect runs, so `Effect.retry` sends it again.
- */
+/** Runs a 2.x call, made afresh each run and abandoned when the fiber is interrupted */
 const run = <A>(
     make: (signal: AbortSignal) => PromiseLike<A>,
     span: string | ((call: PromiseLike<A>) => string),
@@ -180,11 +171,8 @@ export interface RequestOptions<S extends Schema.Top = never> {
 }
 
 /**
- * Runs a 2.x call on the current session, or on its open transaction, and answers what the server
- * answered: `unknown`, or what `schema` decodes it to.
- *
- * `f` is given a 2.x `withSignal()` view, so interrupting the fiber abandons the call. The whole
- * builder API works, and new builder methods need no release of this package.
+ * Runs a 2.x call on the current session or its open transaction. Answers `unknown`, or what
+ * `schema` decodes the answer to; interrupting the fiber abandons the call.
  *
  * ```ts
  * const people = yield* SurrealClient.request(
@@ -278,16 +266,13 @@ export interface Resubscribed {
 
 /** Options of {@link live} */
 export interface LiveOptions<S extends Schema.Top = never> {
-    /**
-     * Bounds the notifications held for a reader which falls behind: past `capacity`, drop the
-     * oldest, or with `"error"` fail the Stream with reason `LiveQueryError` once it has read what
-     * was held. Without it, a slow reader holds every notification it has not read.
-     */
+    /** Bounds the notifications held for a slow reader, which are unbounded by default */
     readonly buffer?: Sdk.LiveBufferOptions;
     /**
-     * What to do when a reconnect registers the live query again, which can miss changes:
-     * carry on (`"continue"`, the default), emit a {@link Resubscribed} marker (`"mark"`), or fail
-     * the Stream with reason `LiveQueryError` (`"fail"`).
+     * What to do when a reconnect registers the live query again, which can miss changes: carry
+     * on, emit a {@link Resubscribed} marker, or fail with reason `LiveQueryError`.
+     *
+     * @default "continue"
      */
     readonly resubscribe?: "continue" | "mark" | "fail";
     /** Decodes the `value` of each change, which is `unknown` without it */
@@ -299,10 +284,8 @@ type LiveElement<A, O> = O extends { readonly resubscribe: "mark" }
     : LiveChange<A>;
 
 /**
- * A live query as a Stream of changes.
- *
- * The subscription is read from the moment it is registered, so no notification is lost; leaving
- * or interrupting the Stream kills the live query on the server; a `KILLED` notification ends it.
+ * A live query as a Stream of changes. Leaving the Stream kills the live query, and a `KILLED`
+ * notification ends it.
  *
  * ```ts
  * yield* SurrealClient.live((db) => db.live(new Table("person")), { schema: Person }).pipe(
@@ -417,10 +400,7 @@ const resubscribed = () =>
 // Session calls
 // ---------------------------------------------------------------------------
 
-/**
- * Calls which change the session: never inside a transaction, and run to their end even when
- * interrupted, as 2.x leaves them out of `withSignal` so that their outcome is never in doubt.
- */
+/** Calls which change the session: never in a transaction, and run to their end when interrupted */
 const sessionCall = <A>(
     name: string,
     f: (session: Sdk.SurrealSession) => PromiseLike<A>,
@@ -436,7 +416,7 @@ const sessionCall = <A>(
 
 /**
  * Signs the current session in. A refused credential is reason `AuthenticationError` on SurrealDB
- * 3.0 and later; 2.x does not say an error is one, so there it is the `ServerError` it reported.
+ * 3.0 and later, and a `ServerError` on 2.x.
  */
 export const signin = (auth: Sdk.AnyAuth): Effect.Effect<Sdk.Tokens, SurrealError, SurrealClient> =>
     sessionCall("signin", (s) => s.signin(auth), { auth: true });
@@ -480,10 +460,7 @@ export const unset = (name: string): Effect.Effect<void, SurrealError, SurrealCl
 // Transactions
 // ---------------------------------------------------------------------------
 
-/**
- * Runs queries atomically in one request: the 2.x batch `transaction([...])`. Works over HTTP.
- * Answers one `unknown` result per query.
- */
+/** Runs queries atomically in one request, also over HTTP, answering one result per query */
 export const transaction = (
     queries: ReadonlyArray<Sdk.QueryLike>,
 ): Effect.Effect<ReadonlyArray<unknown>, SurrealError, SurrealClient> =>
@@ -498,15 +475,8 @@ export const transaction = (
     });
 
 /**
- * Runs `body` in an interactive transaction of the current session.
- *
- * Calls made through `request`, `stream` and `live` while it runs go to the transaction, whichever
- * Effect made them. It commits when `body` succeeds, uninterruptibly, and cancels when `body`
- * fails or is interrupted. To retry a conflict, wrap it in
- * `Effect.retry({ while: (error) => error.isRetryable })`: each attempt is a new transaction.
- *
- * Needs a WebSocket or embedded engine and a 3.0+ server; elsewhere it fails with reason
- * `UnsupportedError` before anything is sent.
+ * Runs `body` in an interactive transaction, which every call it makes goes to. Commits when `body`
+ * succeeds, and cancels when it fails or is interrupted.
  */
 export const withTransaction = <A, E, R>(
     body: Effect.Effect<A, E, R>,
@@ -546,10 +516,8 @@ export const withTransaction = <A, E, R>(
 // ---------------------------------------------------------------------------
 
 /**
- * Runs `body` on a new session of the connection, then closes it.
- *
- * A new session starts unauthenticated, with no namespace or database. With `fork: true` it is a
- * copy of the current session instead: its credentials, namespace, database and variables.
+ * Runs `body` on a new, unauthenticated session, then closes it. With `fork: true` the session is
+ * a copy of the current one.
  */
 export const withSession = <A, E, R>(
     body: Effect.Effect<A, E, R>,
@@ -616,8 +584,8 @@ export type SurrealEvent =
       };
 
 /**
- * The current session's `auth` and `using` events, and the connection's `error` events. A failure
- * to renew the session's token arrives only here, as reason `AuthenticationError`.
+ * The current session's `auth` and `using` events, and the connection's errors. A failed token
+ * renewal arrives only here.
  */
 export const events: Stream.Stream<SurrealEvent, never, SurrealClient> = Stream.unwrap(
     Effect.map(SurrealClient, ({ connection, session }) =>
@@ -644,10 +612,7 @@ export const events: Stream.Stream<SurrealEvent, never, SurrealClient> = Stream.
     ),
 );
 
-/**
- * Calls the connection itself, with no session: `health()`, `version()`, `import()`, `export()`.
- * Answers what 2.x types them to answer.
- */
+/** Calls the connection itself, with no session, such as `health()` or `version()` */
 export const connectionRequest = <A>(
     f: (connection: Sdk.Surreal) => PromiseLike<A>,
     options: { readonly span?: string } = {},
@@ -657,12 +622,8 @@ export const connectionRequest = <A>(
     );
 
 /**
- * Imports SurrealQL into the database, as a Stream of how much has been uploaded. The Stream ends
- * when the import is done, and fails with reason `ImportError` when statements of it failed.
- * Leaving the Stream early abandons the import.
- *
- * Progress is reported where 2.x can follow the upload (an HTTP or WebSocket connection, and a
- * stream or a large enough body); elsewhere the Stream ends with nothing in it once it is done.
+ * Imports SurrealQL, as a Stream of upload progress which ends when the import is done. Failed
+ * statements fail it with reason `ImportError`.
  */
 export const importSql = (
     input: string | Blob | ReadableStream,
@@ -688,10 +649,7 @@ export const importSql = (
         ),
     );
 
-/**
- * Exports the database as SurrealQL, as a Stream of the bytes of the export as they arrive, so
- * that a large one need not be held in memory. Leaving the Stream early abandons the export.
- */
+/** Exports the database as SurrealQL, as a Stream of its bytes as they arrive */
 export const exportSql = (
     options?: Partial<Sdk.SqlExportOptions>,
 ): Stream.Stream<Uint8Array, SurrealError, SurrealClient> =>
@@ -723,10 +681,7 @@ type WithRedacted<T> = {
     [K in keyof T]: T[K] extends string ? T[K] | Redacted.Redacted<string> : T[K];
 };
 
-/**
- * Any 2.x credential, with any of its string fields, and any value of its record access
- * `variables`, optionally `Redacted`
- */
+/** Any 2.x credential, with its string fields and record access `variables` optionally `Redacted` */
 export type Credentials = WithRedacted<Sdk.AnyAuth> | Sdk.Token | Redacted.Redacted<string>;
 
 /** Reveals every `Redacted` value, in the credentials and in plain objects inside them */
@@ -755,25 +710,20 @@ export interface LayerOptions<E = never, R = never> {
     /** Passed to `new Surreal(driver)`: engines, codecs, WebSocket and fetch implementations */
     readonly driver?: Sdk.DriverOptions;
     /**
-     * Passed to `connect(url, connect)`, except `authentication`, which `auth` replaces. The
-     * layer always sets `reconnect.resendPending` to `false`, so that a call cut off by a dropped
-     * connection fails with reason `ConnectionError` rather than being sent twice.
+     * Passed to `connect(url, connect)`, with `auth` in place of `authentication`. The layer always
+     * sets `reconnect.resendPending` to `false`.
      */
     readonly connect?: Omit<Sdk.ConnectOptions, "authentication">;
     /**
-     * Credentials, worked out each time 2.x asks for them: on connect, on every reconnect, and with
-     * `authWhen: "request"`, for each request. It runs with the services the layer was built with,
-     * not those of the calling fiber, so per-user identity belongs in `withSession` with `signin`.
-     * Its failure reaches callers as reason `AuthenticationError`, stage `resolver`.
+     * Credentials, worked out on connect and reconnect, or per request with `authWhen: "request"`.
+     * It runs with the layer's services, so per-user identity belongs in `withSession`.
      */
     readonly auth?: Effect.Effect<Credentials, E, R>;
     /** When `auth` is worked out @default "connect" */
     readonly authWhen?: "connect" | "request";
     /**
-     * Features the program needs, such as `Features.LiveQueries`. They are checked once connected,
-     * against both the engine and the server's version, and the layer fails with reason
-     * `UnsupportedError` when one is missing, so the program stops at startup rather than at its
-     * first call which needs it.
+     * Features the program needs, such as `Features.LiveQueries`, checked once connected. The layer
+     * fails with reason `UnsupportedError` when one is missing.
      */
     readonly requires?: ReadonlyArray<Feature>;
 }
@@ -863,8 +813,8 @@ export interface ClientConfig {
 }
 
 /**
- * {@link layer}, with its settings read from `Config`, as `PgClient.layerConfig` does. Engines are
- * code rather than configuration, so they are given separately.
+ * {@link layer}, with its settings read from `Config`. Engines are code, so they are given
+ * separately.
  *
  * ```ts
  * const Db = SurrealClient.layerConfig({

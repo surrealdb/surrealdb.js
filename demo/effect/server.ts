@@ -1,7 +1,6 @@
 /**
- * An HTTP API over the shop, served by Bun. Each request runs as an Effect on a runtime which holds
- * the one SurrealDB connection, and every failure becomes a status code: a domain error, a
- * `SurrealError` by its reason, or a timeout.
+ * An HTTP API over the shop, served by Bun, where each request runs as an Effect and every failure
+ * becomes a status code.
  */
 import type { SurrealClient, SurrealError } from "@surrealdb/effect";
 import type * as Cause from "effect/Cause";

@@ -1,9 +1,6 @@
 /**
- * Effect Schemas for the values SurrealDB answers with, for decoding records with
- * `SurrealClient.request(f, { schema })`.
- *
- * Each recognises the value classes of `surrealdb`, including those of another copy of the
- * package, as the classes' own `instanceof` does.
+ * Effect Schemas for the values SurrealDB answers with, recognising the value classes of any copy
+ * of `surrealdb`.
  *
  * ```ts
  * import * as SurrealSchema from "@surrealdb/effect/schema";

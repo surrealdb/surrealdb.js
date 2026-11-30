@@ -1,9 +1,6 @@
 /**
- * Runs the shop against an embedded SurrealDB and drives it as customers would: a rush of orders
- * for the last few lamps, watched live through the order feed.
- *
- * Set SURREAL_URL (and SURREAL_USER and SURREAL_PASS) to run it against a server instead, for
- * example `ws://127.0.0.1:8000/rpc`.
+ * Runs the shop on an embedded SurrealDB and drives it as customers would. Set SURREAL_URL, with
+ * SURREAL_USER and SURREAL_PASS, to use a server instead.
  */
 import { SurrealClient } from "@surrealdb/effect";
 import { createNodeEngines } from "@surrealdb/node";
@@ -29,8 +26,7 @@ const Db = SurrealClient.layerConfig(
             Config.map(Option.getOrUndefined),
         ),
     },
-    // Engines are code rather than configuration: ws:// and http://, and the embedded mem://,
-    // rocksdb:// and surrealkv://
+    // Engines are code rather than configuration
     { driver: { engines: { ...createRemoteEngines(), ...createNodeEngines() } } },
 );
 

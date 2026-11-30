@@ -1,8 +1,6 @@
 /**
- * The one failure type of `@surrealdb/effect`.
- *
- * Every rejection of the 2.x client becomes either a {@link SurrealError}, whose `reason` says what
- * happened, or a defect, for a programming error. The 2.x error is kept as each reason's `cause`.
+ * The one failure type of `@surrealdb/effect`. A 2.x rejection becomes a {@link SurrealError}, or a
+ * defect for a programming error.
  *
  * @module
  */
@@ -27,10 +25,7 @@ const ReasonFields = {
     message: Schema.optional(Schema.String),
 };
 
-/**
- * The server answered with an error. `kind` is the 2.x `ServerError.kind`, or `HTTP <status>` for a
- * request an HTTP endpoint refused, such as an import it could not read.
- */
+/** The server answered with an error. `kind` is the 2.x kind, or `HTTP <status>` */
 export class ServerError extends Schema.TaggedError<ServerError>(
     "@surrealdb/effect/SurrealError/ServerError",
 )("ServerError", { ...ReasonFields, kind: Schema.String }) {
@@ -40,10 +35,7 @@ export class ServerError extends Schema.TaggedError<ServerError>(
     }
 }
 
-/**
- * A credential was refused (`refused`), the credentials Effect of the layer failed (`resolver`), or
- * renewing the session's token failed (`renewal`).
- */
+/** A credential was refused, the layer's `auth` failed, or renewing the session's token failed */
 export class AuthenticationError extends Schema.TaggedError<AuthenticationError>(
     "@surrealdb/effect/SurrealError/AuthenticationError",
 )("AuthenticationError", {
@@ -86,10 +78,7 @@ export class ApiError extends Schema.TaggedError<ApiError>(
     "@surrealdb/effect/SurrealError/ApiError",
 )("ApiError", ReasonFields) {}
 
-/**
- * A live query could not be registered or listened to, or, with `capacity` set, a reader fell more
- * than `capacity` notifications behind a live query bounded to fail on overflow.
- */
+/** A live query failed, or with `capacity` set, a reader overflowed its buffer */
 export class LiveQueryError extends Schema.TaggedError<LiveQueryError>(
     "@surrealdb/effect/SurrealError/LiveQueryError",
 )("LiveQueryError", { ...ReasonFields, capacity: Schema.optional(Schema.Number) }) {}
@@ -169,10 +158,8 @@ export interface FromSdkOptions {
 }
 
 /**
- * Sorts a 2.x rejection into a {@link SurrealError}, or `undefined` for a programming error.
- *
- * 2.x errors are recognised with `isSurrealError` and `isServerError`, and told apart by `name`,
- * so that this holds when the application installs more than one copy of `surrealdb`.
+ * Sorts a 2.x rejection into a {@link SurrealError}, or `undefined` for a programming error. Works
+ * across copies of `surrealdb`, by name rather than `instanceof`.
  */
 export const fromSdkError = (
     error: unknown,
@@ -190,7 +177,6 @@ export const fromSdkError = (
     if (isSdkError(error)) {
         switch (nameOf(error)) {
             case "AuthResolverError":
-                // A credential resolved for a request which could not be is never sent
                 return of(new AuthenticationError({ ...base, stage: "resolver" }));
             case "AuthenticationError":
                 return of(new AuthenticationError({ ...base, stage: "renewal" }));
@@ -239,7 +225,7 @@ export const fromSdkError = (
         }
     }
 
-    // The TimeoutError of `AbortSignal.timeout()`, which a request timeout aborts with
+    // A request timeout aborts with a `TimeoutError`
     if (nameOf(error) === "TimeoutError") {
         return of(new TimeoutError({ ...base, delivery: deliveryOf(error) }));
     }

@@ -1,8 +1,6 @@
 /**
- * Effect support for the SurrealDB JavaScript SDK.
- *
- * `SurrealClient` holds the service, its layers and its operations; `SurrealError` the one failure
- * type, whose `reason` says what went wrong.
+ * Effect support for the SurrealDB JavaScript SDK: the `SurrealClient` service and its operations,
+ * and the one failure type, `SurrealError`.
  *
  * ```ts
  * import { Effect, Schema } from "effect";

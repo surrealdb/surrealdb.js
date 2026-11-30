@@ -1,8 +1,6 @@
 /**
- * The shop: products with limited stock, and orders which must never sell more than there is.
- *
- * Everything here is an Effect which needs `SurrealClient`, and fails with errors of its own
- * domain or with a `SurrealError`. Nothing here knows how the connection is made.
+ * The shop: products with limited stock, and orders which never sell more than there is. Nothing
+ * here knows how the connection is made.
  */
 import { SurrealClient, SurrealError } from "@surrealdb/effect";
 import * as SurrealSchema from "@surrealdb/effect/schema";
@@ -75,9 +73,8 @@ export const listProducts = SurrealClient.request((db) => db.select(products), {
 export const attempts = { count: 0 };
 
 /**
- * Places an order in one interactive transaction: read the stock, check it, take it, and record
- * the purchase. Two orders racing for the last items conflict, and the loser runs again in a new
- * transaction, where it sees the stock the winner left.
+ * Places an order in one interactive transaction. Racing orders conflict, and the loser runs again
+ * in a new transaction.
  */
 export const placeOrder = (productKey: string, quantity: number) =>
     SurrealClient.withTransaction(
@@ -126,9 +123,8 @@ export const placeOrder = (productKey: string, quantity: number) =>
     );
 
 /**
- * Every purchase as it is made. A reconnect which registers the live query again is marked, so a
- * reader knows to fetch what it may have missed; a reader which falls 256 purchases behind fails
- * rather than silently skipping some.
+ * Every purchase as it is made, with a marker after a reconnect. A reader 256 purchases behind
+ * fails rather than skipping some.
  */
 export const purchaseFeed = SurrealClient.live((db) => db.live(purchases), {
     schema: Purchase,
