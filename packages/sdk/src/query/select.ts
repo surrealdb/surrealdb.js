@@ -34,6 +34,8 @@ interface SelectOptions extends AbortOptions {
 export class SelectPromise<T, I, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    readonly operation = "select";
+
     #connection: ConnectionController;
     #options: SelectOptions;
 

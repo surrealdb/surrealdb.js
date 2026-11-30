@@ -43,7 +43,7 @@ export interface AbortOptions {
 /**
  * Create an `Error` with a given `name`, as a `DOMException` where the runtime has one.
  */
-function createNamedError(message: string, name: string): Error {
+export function createNamedError(message: string, name: string): Error {
     if (typeof DOMException === "function") {
         return new DOMException(message, name);
     }
@@ -107,10 +107,12 @@ export function assertTimeout(value: unknown, name: string): asserts value is nu
  *
  * @param sources The signals to combine, ignoring missing ones
  * @param timeout A delay in milliseconds after which to abort, where above zero
+ * @param timeoutReason Makes the reason a timeout aborts with, instead of a plain `TimeoutError`
  */
 export function abortScope(
     sources: readonly (AbortSignal | undefined)[],
     timeout?: number,
+    timeoutReason?: () => unknown,
 ): AbortScope {
     const signals = sources.filter((source): source is AbortSignal => source !== undefined);
     const cleanups: (() => void)[] = [];
@@ -119,13 +121,16 @@ export function abortScope(
     };
 
     if (timeout !== undefined && timeout > 0) {
-        if (typeof AbortSignal.timeout === "function") {
+        if (typeof AbortSignal.timeout === "function" && !timeoutReason) {
             signals.push(AbortSignal.timeout(timeout));
         } else {
             const controller = new AbortController();
             const timer = setTimeout(
                 () => {
-                    controller.abort(createNamedError("The operation timed out.", "TimeoutError"));
+                    controller.abort(
+                        timeoutReason?.() ??
+                            createNamedError("The operation timed out.", "TimeoutError"),
+                    );
                 },
                 Math.min(timeout, MAX_TIMER_DELAY),
             );

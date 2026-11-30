@@ -32,6 +32,8 @@ interface InsertOptions extends AbortOptions {
 export class InsertPromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    readonly operation = "insert";
+
     #connection: ConnectionController;
     #options: InsertOptions;
 

@@ -33,6 +33,8 @@ interface RunOptions extends AbortOptions {
 export class RunPromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    readonly operation = "run";
+
     #connection: ConnectionController;
     #options: RunOptions;
 

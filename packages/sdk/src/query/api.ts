@@ -12,6 +12,7 @@ import {
 } from "../internal/abort";
 import { apiInvocation } from "../internal/api-invocation";
 import { assertCredential } from "../internal/auth-provider";
+import { awaitConnection } from "../internal/connection-wait";
 import { DispatchedPromise } from "../internal/dispatched-promise";
 import { type MaybeJsonify, maybeJsonify } from "../internal/maybe-jsonify";
 import { validateWith } from "../internal/standard-schema";
@@ -56,6 +57,8 @@ export class ApiPromise<
     V extends boolean = false,
     J extends boolean = false,
 > extends DispatchedPromise<Collect<Res, V, J>> {
+    readonly operation = "api";
+
     #connection: ConnectionController;
     #options: ApiOptions<Req>;
 
@@ -296,12 +299,13 @@ export class ApiPromise<
 
         try {
             throwIfAborted(scope.signal);
-            await raceAbort(this.#connection.ready(), scope.signal);
+            const timeout = options.requestTimeout ?? this.#connection.requestTimeout;
+            const deadline = await awaitConnection(this.#connection, scope.signal, timeout);
 
-            // The request timeout is measured from here, as it is for a query
+            // The request is held to what the wait left of the timeout, as a query is
             request = abortScope(
                 [scope.signal],
-                options.requestTimeout ?? this.#connection.requestTimeout,
+                deadline === undefined ? timeout : Math.max(1, deadline - Date.now()),
             );
             const { signal } = request;
             throwIfAborted(signal);

@@ -30,6 +30,22 @@ async function lives(surreal: Surreal): Promise<string[]> {
     return Object.keys(info?.lives ?? {});
 }
 
+/**
+ * The live queries left once the kills in flight have landed. A kill is sent when a subscription
+ * ends, and the server answers it some time later, more on a busy machine, so a fixed wait races
+ * it: this waits for the table to empty, up to five seconds.
+ */
+async function livesSettled(surreal: Surreal): Promise<string[]> {
+    let left = await lives(surreal);
+
+    for (const deadline = Date.now() + 5_000; left.length > 0 && Date.now() < deadline; ) {
+        await Bun.sleep(100);
+        left = await lives(surreal);
+    }
+
+    return left;
+}
+
 /** A connection whose credentials are resolved for each request, on a database which has the table */
 async function connectResolving(resolve: () => SystemAuth | Promise<SystemAuth>) {
     const admin = await createSurreal();
@@ -83,10 +99,9 @@ describe.if(SURREAL_PROTOCOL === "ws")(
 
             controller.abort(new Error("the request went away"));
             await reading;
-            await Bun.sleep(100);
 
             expect(subscription.isAlive).toBe(false);
-            expect(await lives(surreal)).toEqual([]);
+            expect(await livesSettled(surreal)).toEqual([]);
         });
 
         test("aborting while the credential is being resolved registers nothing, and the connection carries on", async () => {
@@ -115,7 +130,7 @@ describe.if(SURREAL_PROTOCOL === "ws")(
             release(root);
             await Bun.sleep(200);
 
-            expect(await lives(surreal)).toEqual([]);
+            expect(await livesSettled(surreal)).toEqual([]);
             expect(await surreal.query("RETURN 1").collect()).toEqual([1]);
         });
     },

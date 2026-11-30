@@ -34,6 +34,8 @@ interface RelateOptions extends AbortOptions {
 export class RelatePromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    readonly operation = "relate";
+
     #connection: ConnectionController;
     #options: RelateOptions;
 

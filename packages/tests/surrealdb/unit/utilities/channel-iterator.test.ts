@@ -84,4 +84,58 @@ describe("ChannelIterator", () => {
         expect(cleaned).toBe(1);
         expect(await channel.next()).toEqual({ value: undefined, done: true });
     });
+
+    test("a capacity drops the oldest value by default", async () => {
+        const channel = new ChannelIterator<number>(undefined, { capacity: 2 });
+
+        channel.submit(1);
+        channel.submit(2);
+        channel.submit(3);
+        channel.close();
+
+        const received: number[] = [];
+        for await (const value of channel) received.push(value);
+
+        expect(received).toEqual([2, 3]);
+    });
+
+    test('a capacity with "error" hands over what it holds, then fails', async () => {
+        const overflow = new Error("full");
+        const channel = new ChannelIterator<number>(undefined, {
+            capacity: 2,
+            onOverflow: "error",
+            overflowError: () => overflow,
+        });
+
+        channel.submit(1);
+        channel.submit(2);
+        channel.submit(3);
+        channel.submit(4);
+
+        expect((await channel.next()).value).toBe(1);
+        expect((await channel.next()).value).toBe(2);
+        await expect(channel.next()).rejects.toBe(overflow);
+        expect(await channel.next()).toEqual({ value: undefined, done: true });
+    });
+
+    test("closing hands over what is held, then ends", async () => {
+        const channel = new ChannelIterator<number>();
+
+        channel.submit(1);
+        channel.close();
+        channel.submit(2);
+
+        expect((await channel.next()).value).toBe(1);
+        expect(await channel.next()).toEqual({ value: undefined, done: true });
+    });
+
+    test("failing a channel gives the error to a reader already waiting", async () => {
+        const channel = new ChannelIterator<number>();
+        const waiting = channel.next();
+        const error = new Error("gone");
+
+        channel.fail(error);
+
+        await expect(waiting).rejects.toBe(error);
+    });
 });

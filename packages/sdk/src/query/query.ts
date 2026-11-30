@@ -7,10 +7,10 @@ import {
     abortScope,
     addSignal,
     assertTimeout,
-    raceAbort,
     throwIfAborted,
 } from "../internal/abort";
 import { assertCredential } from "../internal/auth-provider";
+import { awaitConnection } from "../internal/connection-wait";
 import { isCredentialed, markCredentialed } from "../internal/credentialed";
 import { DispatchedPromise } from "../internal/dispatched-promise";
 import { type MaybeJsonify, maybeJsonify } from "../internal/maybe-jsonify";
@@ -56,6 +56,8 @@ interface QueryOptions extends AbortOptions {
      * The kinds of trace to ask the server to report with the answer. See `Query.trace()`.
      */
     trace?: readonly TraceKind[];
+    /** When the first request must be answered by, set by a caller which already waited */
+    deadline?: number;
 }
 
 type Collect<T extends unknown[], J extends boolean> = T extends []
@@ -73,6 +75,11 @@ export class Query<
     R extends unknown[] = unknown[],
     J extends boolean = false,
 > extends DispatchedPromise<Collect<R, J>> {
+    /** `"gql"` for a GraphQL query, `"query"` otherwise */
+    get operation(): "query" | "gql" {
+        return this.#options.dialect === "gql" ? "gql" : "query";
+    }
+
     #connection: ConnectionController;
     #options: QueryOptions;
 
@@ -323,14 +330,16 @@ export class Query<
         queries: number[],
     ): Promise<Collect<T, J>> {
         throwIfAborted(signal);
-        await raceAbort(this.#connection.ready(), signal);
+        let deadline = await this.#awaitConnection(signal);
 
         const options = RetryContext.mergeOptions(this.#options.retry, this.#connection.retry);
         const context = new RetryContext(options, signal);
 
         return context.run(async () => {
             const { json } = this.#options;
-            const chunks = this.#open(signal);
+            const chunks = this.#open(signal, false, deadline);
+            // A retry gets a limit of its own, as it does without the wait counted
+            deadline = undefined;
             const responses: unknown[] = [];
             const failures: ServerError[] = [];
             const queryIndexes =
@@ -474,10 +483,10 @@ export class Query<
 
         try {
             throwIfAborted(scope.signal);
-            await raceAbort(this.#connection.ready(), scope.signal);
+            const deadline = await this.#awaitConnection(scope.signal);
 
             return {
-                chunks: this.#open(scope.signal, true),
+                chunks: this.#open(scope.signal, true, deadline),
                 abort: () => leaving.abort(),
                 dispose: scope.dispose,
             };
@@ -548,11 +557,11 @@ export class Query<
 
     async *#frames<T>(signal: AbortSignal | undefined): AsyncIterable<Frame<T, J>> {
         throwIfAborted(signal);
-        await raceAbort(this.#connection.ready(), signal);
+        const deadline = await this.#awaitConnection(signal);
 
         const { json } = this.#options;
         // Asked for, as opposed to accepted: see `stream()`.
-        const chunks = this.#open<T>(signal, true);
+        const chunks = this.#open<T>(signal, true, deadline);
 
         for await (const chunk of chunks) {
             if (chunk.error) {
@@ -620,10 +629,10 @@ export class Query<
         queries: number[],
     ): Promise<Responses<T, J>> {
         throwIfAborted(signal);
-        await raceAbort(this.#connection.ready(), signal);
+        const deadline = await this.#awaitConnection(signal);
 
         const { json } = this.#options;
-        const chunks = this.#open(signal);
+        const chunks = this.#open(signal, false, deadline);
         const collections: unknown[] = [];
         const traces: (QueryTrace | undefined)[] = [];
         const responses: QueryResponse[] = [];
@@ -709,6 +718,16 @@ export class Query<
         }
     }
 
+    /** Waits for the connection on this query's request timeout. See `awaitConnection`. */
+    #awaitConnection(signal: AbortSignal | undefined): Promise<number | undefined> {
+        return awaitConnection(
+            this.#connection,
+            signal,
+            this.#options.requestTimeout ?? this.#connection.requestTimeout,
+            this.#options.deadline,
+        );
+    }
+
     /**
      * Send the query as one request, and return the chunks of its answer.
      *
@@ -724,6 +743,7 @@ export class Query<
     #open<T = unknown>(
         signal: AbortSignal | undefined,
         stream = false,
+        deadline?: number,
     ): AsyncIterable<QueryChunk<T>> {
         const { query, transaction, session, credential, beforeSend, dialect, trace } =
             this.#options;
@@ -734,7 +754,11 @@ export class Query<
             throw new TypeError("A trace can only be asked for with a SurrealQL query");
         }
 
-        const timeout = this.#options.requestTimeout ?? this.#connection.requestTimeout;
+        // A deadline set before waiting for the connection leaves the request what remains of it
+        const timeout =
+            deadline !== undefined
+                ? Math.max(1, deadline - Date.now())
+                : (this.#options.requestTimeout ?? this.#connection.requestTimeout);
         const request = abortScope(signal ? [signal] : [], timeout);
 
         try {
