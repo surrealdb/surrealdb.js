@@ -27,26 +27,26 @@
 
 ## Documentation
 
-View the JavaScript SDK documentation [here](https://surrealdb.com/docs/sdk/javascript). This package wraps the SDK, so what the documentation says about queries, sessions, transactions, and live queries applies here too. The Effect API is described below.
+View the JavaScript SDK documentation [here](https://surrealdb.com/docs/sdk/javascript). Since this package wraps the SDK, everything it says about queries, sessions, transactions, and live queries applies here too. The Effect API is described below.
 
 ## What is this package?
 
-**`@surrealdb/effect`** brings the SurrealDB JavaScript SDK to [Effect](https://effect.website). It wraps the [`surrealdb`](https://www.npmjs.com/package/surrealdb) client rather than replacing it: every call is the SDK call you already know, run as an `Effect` that can be interrupted, timed out, and retried, and that fails with one typed error.
+**`@surrealdb/effect`** brings the [SurrealDB JavaScript SDK](https://www.npmjs.com/package/surrealdb) to [Effect](https://effect.website/). It works as an adapter that wraps the SDK with Effect primitives: run queries as an `Effect` that can be interrupted, timed out, and retried, and that fails with one typed error.
 
 The package provides:
 
-- **`SurrealClient` service** - one client per connection, provided by a `Layer` that connects when it is built and closes when it is released
-- **Requests** - run any query builder as an `Effect`, with the answer decoded by an Effect `Schema`
-- **Streams** - live queries, streamed results, imports and exports, connection status, and session events as `Stream`s
+- **`SurrealClient` service** - a connection provided by a `Layer`, which connects when built and closes when released
+- **Requests** - run any query builder as an `Effect`, and decode the result with an Effect `Schema`
+- **Streams** - consume live queries, streamed results, imports, exports, and connection events as `Stream`s
 - **Transactions** - interactive transactions that commit on success and cancel on failure or interruption
-- **Typed errors** - one `SurrealError`, whose `reason` says what went wrong and whether it is safe to retry
-- **Value schemas** - Schemas for `RecordId`, `DateTime`, `Decimal`, and the other SurrealQL types, from `@surrealdb/effect/schema`
+- **Typed errors** - a single `SurrealError`, which tells you what went wrong and whether a retry is safe
+- **Value schemas** - Schemas for `RecordId`, `DateTime`, `Decimal`, and other SurrealQL types
 
-Works wherever Effect and the SDK do: Node.js, Bun, Deno, and browsers. For embedded databases, pass an engine plugin to the client - see [Embedded databases](#embedded-databases).
+Works in Node.js, Bun, Deno, and browsers. For embedded databases, see [Embedded databases](#embedded-databases).
 
 ## How to install
 
-This package has peer dependencies on `surrealdb` and `effect`, so that your application holds a single copy of each. Install them:
+Install the package together with its peer dependencies, `surrealdb` and `effect`:
 
 ```sh
 # using npm
@@ -70,11 +70,11 @@ import { SurrealClient, SurrealError } from "@surrealdb/effect";
 
 ## Getting started
 
-In the example below you can see how to connect to SurrealDB with a layer, select records decoded by a schema, and run the program.
+The examples below show how to connect to SurrealDB, send queries, and handle errors.
 
 ### Connecting
 
-The first step is to create a layer for the client. The layer connects when it is built, signs in, selects a namespace and database, and closes the connection when it is released.
+Start by creating a layer. It connects, signs in, and selects a namespace and database when built, and closes the connection when released.
 
 ```ts
 import { SurrealClient } from "@surrealdb/effect";
@@ -95,17 +95,19 @@ const Db = SurrealClient.layer("wss://my-instance.aws-euw1.surreal.cloud", {
 });
 ```
 
-`connect` takes the SDK's `ConnectOptions`, and a `driver` option takes its `DriverOptions`, so every SDK option works here too. `auth` is an `Effect`, so credentials can come from a secrets service, and any of their fields, or of their record access `variables`, can be `Redacted`. It is worked out when connecting and on every reconnect, or with `authWhen: "request"`, for each request.
+`connect` accepts the SDK's `ConnectOptions`, and `driver` accepts its `DriverOptions`. `auth` is an `Effect`, so credentials can come from a secrets service, and any field can be `Redacted`. It runs on connect and on every reconnect, or before each request with `authWhen: "request"`.
 
-To stop at startup when the connection cannot do what the program needs, list those features in `requires`. The layer checks them once connected, against both the engine and the server's version, and fails with an `UnsupportedError` reason when one is missing:
+To fail at startup when the connection lacks a feature your program needs, list it in `requires`. The layer checks each feature against the engine and server version once connected:
 
 ```ts
+import { Features } from "surrealdb";
+
 const Db = SurrealClient.layer("ws://127.0.0.1:8000/rpc", {
     requires: [Features.LiveQueries, Features.Transactions],
 });
 ```
 
-To read the settings from configuration instead, use `layerConfig`:
+To read the connection settings from configuration, use `layerConfig`:
 
 ```ts
 import { Config } from "effect";
@@ -119,11 +121,11 @@ const Db = SurrealClient.layerConfig({
 });
 ```
 
-If your application already has a `Surreal` client, wrap it with `layerFromClient(db)`. The layer then leaves the client open when it is released.
+To reuse an existing `Surreal` client, wrap it with `layerFromClient(db)`. The client stays open when the layer is released.
 
 ### Sending queries
 
-`request` takes a function which builds an SDK query, and runs it as an `Effect`. Every query builder works, with all of its methods.
+`request` takes a function that builds an SDK query, and runs it as an `Effect`. Every query builder and method is supported.
 
 ```ts
 import { SurrealClient } from "@surrealdb/effect";
@@ -153,13 +155,13 @@ const program = Effect.gen(function* () {
 const adults = await Effect.runPromise(program.pipe(Effect.provide(Db)));
 ```
 
-The answer is decoded by the `schema`, and a record which does not match it fails the request. Without a `schema`, the answer is `unknown`.
+When you pass a `schema`, the result is decoded with it, and a record that does not match fails the request. Without one, the result is `unknown`.
 
-Each request runs in a span named after the query (`surrealdb.select`, `surrealdb.query`, and so on), with the namespace and database as attributes. Query text and bindings are never recorded. Pass `{ span: "..." }` to name the span yourself.
+Each request runs in a tracing span named after the query, such as `surrealdb.select`, with the namespace and database as attributes. Query text and bindings are never recorded. Pass `{ span: "..." }` to choose the name yourself.
 
 ### Handling errors
 
-Every operation fails with a `SurrealError`. Its `reason` says what went wrong, and its `isRetryable` says whether repeating the operation is safe.
+Every operation fails with a `SurrealError`. Its `reason` describes what went wrong, and `isRetryable` tells you whether the operation is safe to repeat.
 
 ```ts
 const program = SurrealClient.request((db) => db.select(new Table("person"))).pipe(
@@ -174,24 +176,24 @@ const program = SurrealClient.request((db) => db.select(new Table("person"))).pi
 
 | `reason._tag` | Description | Retryable |
 | --- | --- | --- |
-| `ServerError` | The server answered with an error. `kind` is its kind (most are `Internal` on SurrealDB 2.x), or `HTTP <status>` when an HTTP endpoint refused the request | For a transaction conflict |
-| `AuthenticationError` | A credential was refused (SurrealDB 3.0 and later), the layer's `auth` failed, or renewing the session failed | No |
-| `ConnectionError` | The connection failed. `delivery` says whether the request was sent | When it was never sent |
-| `TimeoutError` | A request's timeout ran out. `delivery` says whether the request was sent | When it was never sent |
-| `ProtocolError` | The server answered with something the protocol does not allow | No |
-| `UnsupportedError` | The engine or the server version cannot do this | No |
-| `DecodeError` | An answer did not match its schema | No |
-| `ImportError` | Statements of an import failed | No |
-| `ApiError` | A custom API answered unsuccessfully | No |
-| `LiveQueryError` | A live query failed, or a reader fell behind its buffer | No |
+| `ServerError` | The server returned an error. `kind` holds its kind (mostly `Internal` on SurrealDB 2.x), or `HTTP <status>` for a refused HTTP request | On a transaction conflict |
+| `AuthenticationError` | A credential was refused (SurrealDB 3.0+), the layer's `auth` failed, or a session renewal failed | No |
+| `ConnectionError` | The connection failed. `delivery` tells you whether the request was sent | If never sent |
+| `TimeoutError` | The request timed out. `delivery` tells you whether the request was sent | If never sent |
+| `ProtocolError` | The server sent a response the protocol does not allow | No |
+| `UnsupportedError` | The engine or server version does not support the operation | No |
+| `DecodeError` | A result did not match its schema | No |
+| `ImportError` | One or more statements of an import failed | No |
+| `ApiError` | A custom API returned an unsuccessful response | No |
+| `LiveQueryError` | A live query failed, or a reader overflowed its buffer | No |
 
-The SDK error is the reason's `cause`. Mistakes in the program itself, such as an invalid expression, are defects rather than failures.
+The original SDK error is available as the reason's `cause`. Programming mistakes, such as an invalid expression, are defects rather than failures.
 
-The client never sends a request twice by itself. A request cut off by a dropped connection fails with `delivery: "outcome-unknown"`, because the server may have applied it, and you decide whether to repeat it. A request which timed out, or whose connection gave up, while it waited to be sent fails with `delivery: "never-sent"`, and is safe to repeat.
+The client never sends a request twice on its own. If the connection drops after a request was sent, it fails with `delivery: "outcome-unknown"`, since the server may have applied it, and you decide whether to repeat it. A request that fails before it was sent has `delivery: "never-sent"`, and is safe to retry.
 
 ### Transactions
 
-`withTransaction` runs an Effect in an interactive transaction. It commits when the Effect succeeds, and cancels when it fails or is interrupted.
+`withTransaction` runs an Effect inside an interactive transaction. The transaction commits when the Effect succeeds, and is cancelled when it fails or is interrupted.
 
 ```ts
 const a = new RecordId("account", "a");
@@ -209,13 +211,13 @@ const transfer = SurrealClient.withTransaction(
 );
 ```
 
-Every request made while the transaction is open goes to the transaction, including those made by Effects defined before it began. Use `withoutTransaction(effect)` to run something outside it.
+Every request made while the transaction is open runs inside it, even from Effects defined earlier. Use `withoutTransaction(effect)` to run something outside of it.
 
-Interactive transactions need a WebSocket or embedded connection, and SurrealDB 3.0 or later. Over HTTP, use `transaction([...])` instead, which runs a list of queries together in one request.
+Interactive transactions require a WebSocket or embedded connection, and SurrealDB 3.0 or later. Over HTTP, use `transaction([...])` to run a list of queries atomically in a single request.
 
 ### Subscribing to live queries
 
-`live` runs a live query as a `Stream` of changes. Leaving or interrupting the stream kills the live query.
+`live` turns a live query into a `Stream` of changes. The live query is killed when the stream ends or is interrupted.
 
 ```ts
 import { Stream } from "effect";
@@ -225,7 +227,7 @@ const watch = SurrealClient.live((db) => db.live(new Table("person")), { schema:
 );
 ```
 
-A reader which is slower than the changes arrive holds every change it has not read. To bound that, use `buffer`:
+By default, changes are buffered without limit while the reader catches up. Use `buffer` to set a limit:
 
 ```ts
 // Hold at most 256 changes, and fail rather than lose any
@@ -234,11 +236,11 @@ SurrealClient.live((db) => db.live(new Table("person")), {
 });
 ```
 
-When the connection drops and comes back, the SDK registers the live query again, and changes made in between are not replayed. Use `resubscribe: "mark"` to receive a `RESUBSCRIBED` element at that point, so you can read the records again, or `resubscribe: "fail"` to end the stream instead.
+After a reconnect, the SDK registers the live query again, but changes made in the meantime are not replayed. Use `resubscribe: "mark"` to receive a `RESUBSCRIBED` element at that point so you can reload the records, or `resubscribe: "fail"` to end the stream instead.
 
 ### Streaming results
 
-`stream` reads the rows of a query as they arrive, instead of waiting for the whole answer:
+`stream` returns the rows of a query as they arrive, rather than waiting for the full result:
 
 ```ts
 const names = SurrealClient.stream((db) => db.select(new Table("person")).rows(), {
@@ -246,7 +248,7 @@ const names = SurrealClient.stream((db) => db.select(new Table("person")).rows()
 }).pipe(Stream.map((person) => person.name));
 ```
 
-Imports and exports are streams too. `importSql` reports the progress of the upload and ends when the import is done, and `exportSql` hands over the export as it arrives, so a large one is never held in memory.
+Imports and exports are streams too. `importSql` reports upload progress and ends when the import completes, and `exportSql` emits the export as it arrives, so large exports are never held in memory.
 
 ```ts
 // Copy a database's export into a file
@@ -263,7 +265,7 @@ const restore = SurrealClient.importSql(Bun.file("backup.surql")).pipe(
 
 ### Sessions and authentication
 
-`withSession` runs an Effect on a new session of the connection, and closes the session afterwards. A new session starts unauthenticated. Pass `fork: true` to copy the current session's credentials, namespace, database, and variables instead.
+`withSession` runs an Effect on a new, unauthenticated session, and closes the session afterwards. Pass `fork: true` to copy the current session's credentials, namespace, database, and variables instead.
 
 ```ts
 // Act as a record user, on a session of its own
@@ -281,13 +283,13 @@ const asUser = SurrealClient.withSession(
 );
 ```
 
-`signin`, `signup`, `authenticate`, `invalidate`, `use`, `set`, and `unset` change the current session. A refused credential fails with an `AuthenticationError`. SurrealDB 2.x does not say that an error is a refused credential, so there it fails with the `ServerError` the server reported.
+`signin`, `signup`, `authenticate`, `invalidate`, `use`, `set`, and `unset` modify the current session. A refused credential fails with an `AuthenticationError`, or with a `ServerError` on SurrealDB 2.x, which does not report the difference.
 
-To follow the connection, read `status`, a `Stream` of its status, or `events`, a `Stream` of the session's `auth` and `using` events and of the connection's errors. A failure to renew the session arrives only there.
+To monitor the connection, use `status`, a `Stream` of connection status changes, or `events`, a `Stream` of session and connection events. Failed session renewals are only reported through `events`.
 
 ### Cancelling queries and setting timeouts
 
-Every request can be interrupted, and interrupting it abandons the query. Use `Effect.timeout` to give up on a request, or on any larger operation:
+Every request can be interrupted, which abandons the query. Use `Effect.timeout` to give up on a request, or on any larger operation:
 
 ```ts
 // Give up after two seconds
@@ -296,11 +298,11 @@ const report = SurrealClient.request((db) => db.query("SELECT * FROM report")).p
 );
 ```
 
-As with the SDK, this stops waiting, and nothing more: the server may carry on. A request's own `.requestTimeout(ms)`, or the connection's `requestTimeout`, fails with a `TimeoutError` reason instead. Unlike the SDK's default, the layer counts the wait for a connection as part of that time, for signing in and authenticating too, so a request never waits longer than its timeout. Pass `requestTimeoutIncludesWait: false` in `connect` to start the timeout only once the request is sent.
+Note that this only stops waiting: the server may still complete the query. A query's `.requestTimeout(ms)`, or the connection's `requestTimeout`, fails with a `TimeoutError` reason instead. Unlike the SDK, the layer includes time spent waiting for a connection in the timeout, so a request never waits longer than its limit. Pass `requestTimeoutIncludesWait: false` in `connect` to restore the SDK's behaviour.
 
 ### Embedded databases
 
-To use an embedded database, pass the engines of [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) or [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) to the layer, with the SDK's remote engines:
+To use an embedded database, pass the engines from [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) or [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) to the layer, alongside the SDK's remote engines:
 
 ```ts
 import { createNodeEngines } from "@surrealdb/node";
@@ -318,7 +320,7 @@ const Db = SurrealClient.layer("mem://", {
 
 ## Value schemas
 
-`@surrealdb/effect/schema` provides Schemas for the values SurrealDB answers with. They decode to the SDK's own classes, without losing precision.
+`@surrealdb/effect/schema` provides Schemas for SurrealDB's value types. Values decode to the SDK's own classes, without losing precision.
 
 ```ts
 import * as SurrealSchema from "@surrealdb/effect/schema";
@@ -343,13 +345,13 @@ const Event = Schema.Struct({
 | Transactions | `SurrealClient.withTransaction()`, `SurrealClient.withoutTransaction()`, `SurrealClient.transaction()` |
 | Sessions | `SurrealClient.withSession()`, `signin()`, `signup()`, `authenticate()`, `invalidate()`, `use()`, `set()`, `unset()` |
 | Connection | `SurrealClient.status`, `SurrealClient.events`, `SurrealClient.importSql()`, `SurrealClient.exportSql()`, `SurrealClient.connectionRequest()` |
-| Errors | `SurrealError.SurrealError` and its reasons, `SurrealError.fromSdk()` for wrapping SDK calls of your own |
+| Errors | `SurrealError.SurrealError` and its reasons, `SurrealError.fromSdk()` for wrapping your own SDK calls |
 | Value schemas | `RecordId`, `RecordIdOf()`, `Table`, `DateTime`, `Duration`, `Uuid`, `Decimal` (from `@surrealdb/effect/schema`) |
 
 ## Requirements
 
-- ES modules (`import`) - CommonJS (`require`) is not supported, as Effect 4 is ES modules only
-- `effect` 4.1.5 or later, and `surrealdb` 2.3.0 or later (see `peerDependencies` in `package.json`)
+- ES modules only (`import`), as Effect 4 does not support CommonJS (`require`)
+- `effect` 4.1.5 or later, and `surrealdb` 2.3.0 or later
 - TypeScript 5.8 or later
 
 ## Contributing
