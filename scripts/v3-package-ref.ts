@@ -1,18 +1,20 @@
 /**
- * `bun run v3:package-ref <commit> [--tag <name>]`: the built `surrealdb` package at the root of
- * a commit of its own, so that Bun, which cannot install a package from a subdirectory of a git
- * repository, and pnpm both install it from git with no build step.
+ * `bun run v3:package-ref <commit> [--package sdk|node] [--tag <name>]`: a built package at the
+ * root of a commit of its own, so that Bun, which cannot install a package from a subdirectory of
+ * a git repository, and pnpm both install it from git with no build step. `--package sdk`, the
+ * default, packs `surrealdb`; `--package node` packs `@surrealdb/node`, the Node engine.
  *
  * From a clean clone of this repository at that commit it installs from the lockfile, builds
- * what the SDK needs (`build:sqon`, `build:connection`, `build:sdk`), drops the manifest's
- * scripts and development dependencies, and packs `packages/sdk` with `bun pm pack`. It then
- * writes, in this repository's object store, a commit with no parent whose tree is exactly the
- * packed package: the contents of the tarball's `package/` folder. It prints that commit.
+ * what the package needs (`build:sqon`, `build:connection`, `build:sdk`, and `build:node` for the
+ * engine), drops the manifest's scripts and development dependencies, and packs the package's
+ * directory with `bun pm pack`. It then writes, in this repository's object store, a commit with
+ * no parent whose tree is exactly the packed package: the contents of the tarball's `package/`
+ * folder. It prints that commit.
  *
  * It refuses a manifest with an install script or a dependency that does not resolve from npm
  * (`workspace:`, `file:`, `link:` or a path). With `--tag <name>` it tags the commit locally,
- * and refuses a name that is not one of the two `refNames` gives, or that is a tag already,
- * here or on `origin`: a tag never moves. It never pushes.
+ * and refuses a name that is not one of the two `refNames` gives for that package, or that is a
+ * tag already, here or on `origin`: a tag never moves. It never pushes.
  *
  * Consumers that build from source keep pnpm's
  * `github:benpsnyder/surrealdb.js#<ref>&path:/packages/sdk`, which `bun run v3:link` proves.
@@ -23,20 +25,88 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 
+/** The packages a ref can hold: each one's name, directory, builds and the prefix of its tags. */
+export const packages = {
+    sdk: {
+        name: "surrealdb",
+        directory: "packages/sdk",
+        builds: ["build:sqon", "build:connection", "build:sdk"],
+        prefix: "surrealdb",
+    },
+    node: {
+        name: "@surrealdb/node",
+        directory: "packages/node",
+        builds: ["build:sqon", "build:connection", "build:sdk", "build:node"],
+        prefix: "surrealdb-node",
+    },
+} as const;
+
+export type PackageName = keyof typeof packages;
+
+const isPackageName = (name: string): name is PackageName => Object.hasOwn(packages, name);
+
 /**
- * The two names a package ref may have: `surrealdb-<version>` for a released alpha, and
- * `surrealdb-<version>-<12-hex commit>` for a commit not yet released.
+ * The two names a package ref may have: `<prefix>-<version>` for a released alpha, and
+ * `<prefix>-<version>-<12-hex commit>` for a commit not yet released. The prefix is `surrealdb`
+ * for the SDK and `surrealdb-node` for the Node engine.
  */
-export const refNames = (version: string, commit: string) => ({
-    released: `surrealdb-${version}`,
-    unreleased: `surrealdb-${version}-${commit.slice(0, 12)}`,
+export const refNames = (version: string, commit: string, pkg: PackageName = "sdk") => ({
+    released: `${packages[pkg].prefix}-${version}`,
+    unreleased: `${packages[pkg].prefix}-${version}-${commit.slice(0, 12)}`,
 });
 
-/** Whether a tag is one of the two names for that version and commit. */
-export const isRefName = (name: string, version: string, commit: string): boolean => {
+/** Whether a tag is one of the two names for that package, version and commit. */
+export const isRefName = (
+    name: string,
+    version: string,
+    commit: string,
+    pkg: PackageName = "sdk",
+): boolean => {
     if (!/^[0-9a-f]{40}$/.test(commit)) return false;
-    const names = refNames(version, commit);
+    const names = refNames(version, commit, pkg);
     return name === names.released || name === names.unreleased;
+};
+
+/** What the command line asks for, or why it cannot be read. */
+export type Request =
+    | {
+          readonly ok: true;
+          readonly ref: string;
+          readonly pkg: PackageName;
+          readonly tag: string | undefined;
+      }
+    | { readonly ok: false; readonly problem: string };
+
+/** Reads `<commit> [--package sdk|node] [--tag <name>]`, in any order. */
+export const parseArgs = (args: ReadonlyArray<string>): Request => {
+    let ref: string | undefined;
+    let tag: string | undefined;
+    let pkg: PackageName = "sdk";
+    for (let index = 0; index < args.length; index++) {
+        const arg = args[index] ?? "";
+        if (arg === "--tag" || arg === "--package") {
+            const value = args[index + 1];
+            if (value === undefined || value.startsWith("--")) {
+                return { ok: false, problem: `${arg} takes a value` };
+            }
+            index++;
+            if (arg === "--tag") {
+                tag = value;
+            } else if (isPackageName(value)) {
+                pkg = value;
+            } else {
+                return { ok: false, problem: `--package is sdk or node, not ${value}` };
+            }
+        } else if (arg.startsWith("--")) {
+            return { ok: false, problem: `${arg} is not an option` };
+        } else if (ref === undefined) {
+            ref = arg;
+        } else {
+            return { ok: false, problem: `one commit, not ${ref} and ${arg}` };
+        }
+    }
+    if (ref === undefined) return { ok: false, problem: "a commit is needed" };
+    return { ok: true, ref, pkg, tag };
 };
 
 /** The lifecycle scripts a package manager runs when it installs a package. */
@@ -82,7 +152,7 @@ export const manifestProblems = (manifest: unknown): ReadonlyArray<string> => {
     return problems;
 };
 
-/** The manifest packed into a ref: the SDK's, without its scripts and development dependencies. */
+/** The manifest packed into a ref: the package's, without its scripts and development dependencies. */
 export const refManifest = (manifest: Record<string, unknown>): Record<string, unknown> => {
     const { scripts: _scripts, devDependencies: _dev, ...rest } = manifest;
     return rest;
@@ -133,14 +203,14 @@ const tagExists = (name: string): boolean => {
 };
 
 if (import.meta.main) {
-    const args = process.argv.slice(2);
-    const tagAt = args.indexOf("--tag");
-    const tag = tagAt >= 0 ? args[tagAt + 1] : undefined;
-    const ref = args.find((arg, index) => !arg.startsWith("--") && index !== tagAt + 1);
-    if (ref === undefined || (tagAt >= 0 && tag === undefined)) {
-        console.error("usage: bun run v3:package-ref <commit> [--tag <name>]");
+    const request = parseArgs(process.argv.slice(2));
+    if (!request.ok) {
+        console.error(`v3:package-ref  ${request.problem}`);
+        console.error("usage: bun run v3:package-ref <commit> [--package sdk|node] [--tag <name>]");
         process.exit(2);
     }
+    const { ref, pkg, tag } = request;
+    const packed = packages[pkg];
     let commit: string;
     try {
         commit = run(["git", "rev-parse", "--verify", `${ref}^{commit}`], root);
@@ -154,12 +224,12 @@ if (import.meta.main) {
         const clone = join(work, "clone");
         run(["git", "clone", "--quiet", "--no-checkout", root, clone], work);
         run(["git", "checkout", "--quiet", "--detach", commit], clone);
-        const sdk = join(clone, "packages/sdk");
-        const manifest = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
+        const directory = join(clone, packed.directory);
+        const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
         const version: string = manifest.version;
         if (tag !== undefined) {
-            if (!isRefName(tag, version, commit)) {
-                const names = refNames(version, commit);
+            if (!isRefName(tag, version, commit, pkg)) {
+                const names = refNames(version, commit, pkg);
                 console.error(
                     `v3:package-ref  ${tag} is neither ${names.released} nor ${names.unreleased}`,
                 );
@@ -172,24 +242,27 @@ if (import.meta.main) {
         }
 
         run(["bun", "ci"], clone);
-        for (const build of ["build:sqon", "build:connection", "build:sdk"]) {
+        for (const build of packed.builds) {
             run(["bun", "run", build], clone);
         }
         writeFileSync(
-            join(sdk, "package.json"),
+            join(directory, "package.json"),
             `${JSON.stringify(refManifest(manifest), null, 4)}\n`,
         );
-        const packed = join(work, "packed");
-        mkdirSync(packed);
-        run(["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", packed], sdk);
-        const tarball = readdirSync(packed).find((file) => file.endsWith(".tgz"));
+        const tarballs = join(work, "packed");
+        mkdirSync(tarballs);
+        run(
+            ["bun", "pm", "pack", "--ignore-scripts", "--quiet", "--destination", tarballs],
+            directory,
+        );
+        const tarball = readdirSync(tarballs).find((file) => file.endsWith(".tgz"));
         if (tarball === undefined) {
             console.error("v3:package-ref  bun pm pack wrote no tarball");
             throw new Stop(1);
         }
         const unpacked = join(work, "unpacked");
         mkdirSync(unpacked);
-        run(["tar", "-xzf", join(packed, tarball), "-C", unpacked], work);
+        run(["tar", "-xzf", join(tarballs, tarball), "-C", unpacked], work);
         const tree = join(unpacked, "package");
         const problems = manifestProblems(
             JSON.parse(readFileSync(join(tree, "package.json"), "utf8")),
@@ -206,7 +279,7 @@ if (import.meta.main) {
         };
         run(["git", "add", "--all", "--force", "."], tree, index);
         const treeId = run(["git", "write-tree"], tree, index);
-        const message = `surrealdb ${version}, built from ${commit}`;
+        const message = `${packed.name} ${version}, built from ${commit}`;
         const refCommit = run(["git", "commit-tree", treeId, "-m", message], root);
         if (tag !== undefined) run(["git", "tag", tag, refCommit], root);
         console.log(`v3:package-ref  ${message}`);

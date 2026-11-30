@@ -24,7 +24,12 @@ import {
     Table,
     WebSocketTransport,
 } from "surrealdb";
-import { isSurrealError, SurrealClient } from "../../../../sdk/src/promise/index.ts";
+import {
+    type CallOptions,
+    isSurrealError,
+    type PromiseSession,
+    SurrealClient,
+} from "../../../../sdk/src/promise/index.ts";
 
 const Person = Schema.Struct({ id: Schema.instanceOf(RecordId), name: Schema.String });
 const person = new Table("person");
@@ -255,6 +260,20 @@ const effectSessions = Effect.scoped(
     }),
 );
 
+// ---- A library's program, on the client or session its caller passes in
+
+const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
+    db.runEffect(
+        Effect.flatMap(Effect.service(Surreal), (surreal) => surreal.select(table)),
+        options,
+    );
+
+const countOnSession = async () => {
+    await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
+    await using other = await db.newSession({ database: Database("b") });
+    return [await rowsOf(db, new Table("person")), await rowsOf(other, new Table("person"))];
+};
+
 /** Every example, so that each is used. Their types are checked where they are written. */
 export const examples: ReadonlyArray<unknown> = [
     effectConnect,
@@ -280,4 +299,5 @@ export const examples: ReadonlyArray<unknown> = [
     promiseErrors,
     promiseSessions,
     effectSessions,
+    countOnSession,
 ];

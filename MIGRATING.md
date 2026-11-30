@@ -695,3 +695,13 @@ const tenant = <S>(db: PromiseSession<S>) => db.query("RETURN $tenant");
 ```
 
 A program in the Effect API runs with the client's services through `db.runEffect(program)`. It may need `Surreal` and what the layer provided, and nothing else.
+
+A session has the same `runEffect`, and its program's `Surreal` is that session. So a library whose core is Effect, with a Promise API for its own users, runs its programs on whatever client or session its user passes in, with the same `signal`, `timeout` and `requestTimeout` as any other call:
+
+```ts
+const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
+    db.runEffect(
+        Effect.flatMap(Effect.service(Surreal), (surreal) => surreal.select(table)),
+        options,
+    );
+```

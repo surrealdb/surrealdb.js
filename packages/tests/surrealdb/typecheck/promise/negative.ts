@@ -14,7 +14,12 @@ import {
     statement,
     Table,
 } from "surrealdb";
-import { type Failures, isSurrealError, SurrealClient } from "surrealdb/promise";
+import {
+    type Failures,
+    isSurrealError,
+    type PromiseSessionHandle,
+    SurrealClient,
+} from "surrealdb/promise";
 
 declare const http: SurrealClient<never>;
 declare const db: SurrealClient<Capability.All>;
@@ -80,6 +85,18 @@ db.runEffect(Effect.service(Clock));
 declare const withClock: SurrealClient<Capability.All | Clock>;
 withClock.select(person, { decoder: NeedsClock });
 withClock.runEffect(Effect.service(Clock));
+// A session runs a program with the client's services, and with no other.
+declare const session: PromiseSessionHandle<Capability.All>;
+// @ts-expect-error a program on a session that needs a service the client's layer did not provide
+session.runEffect(Effect.service(Clock));
+declare const sessionWithClock: PromiseSessionHandle<Capability.All | Clock>;
+sessionWithClock.runEffect(Effect.service(Clock));
+declare const onSurreal: Effect.Effect<number, never, Surreal>;
+session.runEffect(onSurreal);
+declare const needsLive: Effect.Effect<void, never, Surreal | Capability.Live>;
+// @ts-expect-error a program over HTTP that needs a capability its transport does not provide
+(await SurrealClient.connect("http://127.0.0.1:8000/rpc")).runEffect(needsLive);
+(await SurrealClient.connect("ws://127.0.0.1:8000/rpc")).runEffect(needsLive);
 
 // ---- Decision 36: an object that may hold a decoder is never taken for plain options.
 

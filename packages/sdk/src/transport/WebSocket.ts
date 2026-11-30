@@ -1306,10 +1306,13 @@ const openWith = <Owner>(
                 }
                 attempts = 0;
                 yield* SubscriptionRef.set(status, "connected");
-                Deferred.doneUnsafe(started, Exit.void);
-                // Published, what was owed is told: it is let go of in the same turn.
+                // Published, what was owed is told: it is let go of in the same turn. The reports
+                // go out before the first readiness is told: a waiter of `ready` may run inside
+                // `doneUnsafe` and subscribe there, and the first handshake's report, of a socket
+                // nothing was restored on, is no restore of the client's (decision 24).
                 owed.clear();
                 for (const report of shaken.reports) PubSub.publishUnsafe(restored, report);
+                Deferred.doneUnsafe(started, Exit.void);
                 yield* socket.ended;
             }),
         );

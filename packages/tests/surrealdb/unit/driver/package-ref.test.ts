@@ -1,6 +1,6 @@
 /**
- * Tests of the pure parts of `bun run v3:package-ref` (decision 3): the names a package ref may
- * have, and the check of the manifest it packs. The ref itself is made from a clean clone, which
+ * Tests of the pure parts of `bun run v3:package-ref` (decision 3): its command line, the names a
+ * ref of the SDK or of the Node engine may have, and the check of the manifest it packs. The ref itself is made from a clean clone, which
  * takes an install and a build.
  */
 import { describe, expect, test } from "bun:test";
@@ -9,6 +9,8 @@ import { resolve } from "node:path";
 import {
     isRefName,
     manifestProblems,
+    packages,
+    parseArgs,
     refManifest,
     refNames,
 } from "../../../../../scripts/v3-package-ref.ts";
@@ -35,6 +37,87 @@ describe("a package ref is named by its version", () => {
         expect(isRefName("surrealdb-3.0.0-alpha.2-aadc77d8e5be", "3.0.0-alpha.2", "HEAD")).toBe(
             false,
         );
+    });
+});
+
+describe("a ref of the Node engine is named apart from the SDK's", () => {
+    test("surrealdb-node, by its version, and twelve hex digits for a commit not yet released", () => {
+        expect(refNames("4.0.0", commit, "node")).toEqual({
+            released: "surrealdb-node-4.0.0",
+            unreleased: "surrealdb-node-4.0.0-aadc77d8e5be",
+        });
+    });
+
+    test("a name of one package is refused for the other", () => {
+        expect(isRefName("surrealdb-node-4.0.0", "4.0.0", commit, "node")).toBe(true);
+        expect(isRefName("surrealdb-node-4.0.0-aadc77d8e5be", "4.0.0", commit, "node")).toBe(true);
+        expect(isRefName("surrealdb-4.0.0", "4.0.0", commit, "node")).toBe(false);
+        expect(isRefName("surrealdb-node-4.0.0", "4.0.0", commit, "sdk")).toBe(false);
+        expect(isRefName("surrealdb-node-4.0.0", "4.0.0", commit)).toBe(false);
+        expect(isRefName("surrealdb-node-4.0.0-aadc77d8", "4.0.0", commit, "node")).toBe(false);
+    });
+
+    test("the engine is built after what it imports, and packed from its own directory", () => {
+        expect(packages.node).toEqual({
+            name: "@surrealdb/node",
+            directory: "packages/node",
+            builds: ["build:sqon", "build:connection", "build:sdk", "build:node"],
+            prefix: "surrealdb-node",
+        });
+        const manifest = JSON.parse(
+            readFileSync(resolve(root, packages.node.directory, "package.json"), "utf8"),
+        );
+        expect(manifest.name).toBe(packages.node.name);
+        expect(manifestProblems(manifest)).toContain("scripts.prepare runs on install");
+        const packed = refManifest(manifest);
+        expect(manifestProblems(packed)).toEqual([]);
+        expect(packed).toHaveProperty("peerDependencies", manifest.peerDependencies);
+        expect(packed).toHaveProperty("exports", manifest.exports);
+    });
+});
+
+describe("the command line", () => {
+    test("the SDK is the default, and --package node asks for the engine", () => {
+        expect(parseArgs(["HEAD"])).toEqual({ ok: true, ref: "HEAD", pkg: "sdk", tag: undefined });
+        expect(parseArgs(["HEAD", "--package", "node", "--tag", "surrealdb-node-4.0.0"])).toEqual({
+            ok: true,
+            ref: "HEAD",
+            pkg: "node",
+            tag: "surrealdb-node-4.0.0",
+        });
+        expect(parseArgs(["--package", "sdk", "HEAD"])).toEqual({
+            ok: true,
+            ref: "HEAD",
+            pkg: "sdk",
+            tag: undefined,
+        });
+    });
+
+    test("an unknown package, an option with no value, a second commit and no commit are refused", () => {
+        expect(parseArgs(["HEAD", "--package", "wasm"])).toEqual({
+            ok: false,
+            problem: "--package is sdk or node, not wasm",
+        });
+        expect(parseArgs(["HEAD", "--package"])).toEqual({
+            ok: false,
+            problem: "--package takes a value",
+        });
+        expect(parseArgs(["HEAD", "--tag", "--package", "node"])).toEqual({
+            ok: false,
+            problem: "--tag takes a value",
+        });
+        expect(parseArgs(["HEAD", "main"])).toEqual({
+            ok: false,
+            problem: "one commit, not HEAD and main",
+        });
+        expect(parseArgs(["--package", "node"])).toEqual({
+            ok: false,
+            problem: "a commit is needed",
+        });
+        expect(parseArgs(["HEAD", "--pakage", "node"])).toEqual({
+            ok: false,
+            problem: "--pakage is not an option",
+        });
     });
 });
 

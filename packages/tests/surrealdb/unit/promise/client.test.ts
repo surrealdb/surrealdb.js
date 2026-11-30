@@ -19,7 +19,14 @@ import {
 } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
-import { fakeConnection, fakeLayer, fakeLayerWithAll, fakeRenewal, type Reached } from "./fake.ts";
+import {
+    fakeConnection,
+    fakeLayer,
+    fakeLayerForking,
+    fakeLayerWithAll,
+    fakeRenewal,
+    type Reached,
+} from "./fake.ts";
 import { queryError, reason } from "./support.ts";
 
 const person = new Table("person");
@@ -236,6 +243,56 @@ describe("decision 14: a method runs the core's operation of the same name", () 
         expect(version).toBe("3.3.4");
         expect(await db.status()).toBe("connected");
         expect(await db.version()).toBe("3.3.4");
+    });
+});
+
+describe("decision 14: a program runs on the client or the session it was given to", () => {
+    const selected = Effect.flatMap(Effect.service(SurrealService), (surreal) =>
+        surreal.select(person),
+    );
+
+    test("a session's program reaches that session, and the connection for what only it has", async () => {
+        const onClient: Array<Reached> = [];
+        const onSession: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayerForking(onClient, onSession));
+        await using session = await db.fork();
+        await session.runEffect(selected);
+        expect(onSession).toEqual([{ name: "select", args: [person] }]);
+        expect(onClient).toEqual([]);
+        const version = await session.runEffect(
+            Effect.flatMap(Effect.service(SurrealService), (surreal) => surreal.version),
+        );
+        expect(version).toBe("3.3.4");
+        await session.runEffect(
+            Effect.flatMap(Effect.service(SurrealService), (surreal) =>
+                Effect.scoped(surreal.newSession()),
+            ),
+        );
+        expect(onClient).toEqual([{ name: "newSession", args: [] }]);
+        await db.runEffect(selected);
+        expect(onClient).toEqual([
+            { name: "newSession", args: [] },
+            { name: "select", args: [person] },
+        ]);
+        expect(onSession).toEqual([{ name: "select", args: [person] }]);
+    });
+
+    test("a session's program settles as the facade's calls do", async () => {
+        await using db = await Facade.SurrealClient.connect(fakeLayerForking([], []));
+        const session = await db.fork();
+        const error = queryError("no");
+        expect(await reason(session.runEffect(Effect.fail(error)))).toBe(error);
+        const timedOut = await reason(session.runEffect(Effect.never, { timeout: 5 }));
+        expect(timedOut).toBeInstanceOf(DOMException);
+        expect(timedOut).toMatchObject({ name: "TimeoutError" });
+        const controller = new AbortController();
+        const aborted = reason(session.runEffect(Effect.never, { signal: controller.signal }));
+        controller.abort("stop");
+        expect(await aborted).toBe("stop");
+        await db.close();
+        const closed = await reason(session.runEffect(selected));
+        expect(closed).toBeInstanceOf(SurrealConnectionUnavailableError);
+        expect(closed).toMatchObject({ reason: "closed" });
     });
 });
 

@@ -57,6 +57,8 @@ import {
     type StringRecordId,
     Surreal,
     type SurrealDecodeError,
+    type SurrealQueryError,
+    type SurrealUsageError,
     statement,
     surql,
     Table,
@@ -108,13 +110,14 @@ type Added =
     | "renewalChanges"
     /** A session's tokens and selection are values and streams on the core (ruling 4). */
     | SessionAdded
-    /** A Promise program uses this to run an Effect program with the client's services. */
-    | "runEffect"
     /** A client and a second session are closed by their owner; in the core, by their scope. */
     | "close";
 
-/** What the facade adds to a session's operations: the loops of its two watched values. */
-type SessionAdded = "tokensChanges" | "usingChanges";
+/**
+ * What the facade adds to a session's operations: the loops of its two watched values, and the
+ * way a Promise program runs an Effect program on the session, with the client's services.
+ */
+type SessionAdded = "tokensChanges" | "usingChanges" | "runEffect";
 
 export type Coverage = [
     Assert<Types.Equals<Exclude<Named<Connection>, Named<Full>>, never>>,
@@ -159,7 +162,15 @@ const name = statement({
     classify: false,
 });
 
+/** A program the facade runs: on the client and on a session it answers and fails as it does. */
+declare const program: Effect.Effect<number, SurrealUsageError | SurrealQueryError, Surreal>;
+declare const handle: PromiseSessionHandle<Capability.All>;
+const ranOnClient = db.runEffect(program);
+const ranOnSession = handle.runEffect(program);
+
 export type Equality = [
+    Assert<Same<typeof ranOnClient, typeof program>>,
+    Assert<Same<typeof ranOnSession, typeof program>>,
     Assert<Same<typeof selectDecoded, typeof coreSelectDecoded>>,
     Assert<Same<typeof selectPlain, typeof coreSelectPlain>>,
     Assert<Same<typeof createDecoded, typeof coreCreateDecoded>>,

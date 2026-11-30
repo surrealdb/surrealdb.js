@@ -426,6 +426,13 @@ const scoped = <A>(
 // Sessions
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The client as a session's program sees it: the connection, with every call of a session taken
+ * from `session`. A new object, frozen as the connection is; neither is changed.
+ */
+const asSurreal = (connection: Connection, session: Session): Connection =>
+    Object.freeze({ ...connection, ...session });
+
 class SessionFacade extends QueryableFacade {
     constructor(
         protected readonly session: Session,
@@ -519,6 +526,24 @@ class SessionFacade extends QueryableFacade {
         return runner.run(
             provided(Effect.suspend(() => session.withTransaction((tx) => inBody(tx), rest))),
             own,
+        );
+    };
+
+    /**
+     * Runs a program with the client's services and this session as `Surreal`: each call of the
+     * program's goes to this session, and what only the connection has (`newSession`, `status`,
+     * `version`, the transfers) is the connection's. It runs as every call of the facade does,
+     * with the call's `signal`, `timeout` and `requestTimeout`, and settles the same way.
+     */
+    readonly runEffect = <A, E, R>(program: Effect.Effect<A, E, R>, options?: CallOptions) => {
+        const session = this.session;
+        return this.runner.run(
+            provided(
+                Effect.flatMap(Effect.service(Surreal), (connection) =>
+                    Effect.provideService(Surreal)(asSurreal(connection, session))(program),
+                ),
+            ),
+            options,
         );
     };
 
@@ -700,8 +725,11 @@ class ClientFacade extends SessionFacade {
     readonly supports = (feature: ServerFeature): boolean => this.connection.supports(feature);
     readonly startup = (options?: CallOptions) => this.runner.run(this.connection.startup, options);
 
-    readonly runEffect = <A, E, R>(program: Effect.Effect<A, E, R>, options?: CallOptions) =>
-        this.runner.run(provided(program), options);
+    /** The client's session is the connection's own, which is `Surreal` already. */
+    override readonly runEffect = <A, E, R>(
+        program: Effect.Effect<A, E, R>,
+        options?: CallOptions,
+    ) => this.runner.run(provided(program), options);
 
     readonly close = (options?: CallOptions): Promise<void> => {
         if (this.#closed !== undefined) return this.#closed;

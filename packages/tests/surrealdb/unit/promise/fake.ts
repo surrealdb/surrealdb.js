@@ -127,3 +127,25 @@ export const fakeLayerWithAll = (
     script: Partial<Record<OperationName, Scripted>> = {},
 ): Layer.Layer<Surreal | Capability.All> =>
     fakeLayer(reached, script) as Layer.Layer<Surreal | Capability.All>; // type assertion: the scripted operations need no capability service; the type lets the facade's gated methods be called
+
+/**
+ * A layer whose connection forks a session of its own: what reaches the session is recorded in
+ * `onSession`, and the session has only a session's members, so a program on it that reaches a
+ * member only the connection has reaches the connection's, in `onClient`.
+ */
+export const fakeLayerForking = (
+    onClient: Array<Reached>,
+    onSession: Array<Reached>,
+): Layer.Layer<Surreal | Capability.All> => {
+    const {
+        newSession: _newSession,
+        status: _status,
+        version: _version,
+        health: _health,
+        supports: _supports,
+        startup: _startup,
+        ...session
+    } = fakeConnection(onSession);
+    const connection: Connection = { ...fakeConnection(onClient), fork: Effect.succeed(session) };
+    return Layer.succeed(Surreal, connection) as Layer.Layer<Surreal | Capability.All>; // type assertion: as for `fakeLayerWithAll`, the scripted operations need no capability service
+};

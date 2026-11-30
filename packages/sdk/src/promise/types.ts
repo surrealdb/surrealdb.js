@@ -462,6 +462,17 @@ type LiveForms<S, Fields, Options, Id> = {
 
 /** A session, as Promises. */
 export interface PromiseSession<S> extends PromiseQueryable<S> {
+    /**
+     * Runs an Effect program on this session, with the client's services. It may need `Surreal`
+     * and what the layer provided, and nothing else. Its `Surreal` is this session: each call it
+     * makes goes to this session, and what only the connection has is the connection's. It runs
+     * as the facade's own calls do: `signal`, `timeout` and `requestTimeout` bound it, it rejects
+     * with the instance it failed with, and after `close` it rejects at once.
+     */
+    readonly runEffect: <A, E, R extends S | Surreal>(
+        program: Effect.Effect<A, E, R>,
+        options?: CallOptions,
+    ) => SurrealPromise<A, E>;
     /** The session on the server: `undefined` for the connection's own session. */
     readonly id: SessionId | undefined;
     /** The namespace the session has selected, as the server answered it. */
@@ -684,14 +695,6 @@ export interface PromiseClient<S> extends PromiseSession<S>, AsyncDisposable {
      * once; starting `background` it waits for the start and rejects as the layer would have.
      */
     readonly startup: (options?: CallOptions) => SurrealPromise<void, StartupFailure>;
-    /**
-     * Runs an Effect program with the client's services. It may need `Surreal` and what the
-     * layer provided, and nothing else.
-     */
-    readonly runEffect: <A, E, R extends S | Surreal>(
-        program: Effect.Effect<A, E, R>,
-        options?: CallOptions,
-    ) => SurrealPromise<A, E>;
     /**
      * Closes the client, and never rejects. Calls made from now on reject at once with
      * `SurrealConnectionUnavailableError`. Then the client's scope closes: the connection settles

@@ -82,7 +82,7 @@ Amended by the remediation wave. The scan that refuses `BEGIN`, `COMMIT`, `CANCE
 
 Ruled at the second milestone review. `LIVE_ACTIONS` is exported as a run-time list, and the type `LiveAction` is derived from it.
 
-**14. Promise users get `surrealdb/promise`.** It is a facade over the same client, run by one `ManagedRuntime`. There is no second implementation. An `AbortSignal` becomes an interruption and rejects with the signal's reason. A typed failure rejects with the same error instance, so `instanceof` and `_tag` both work.
+**14. Promise users get `surrealdb/promise`.** It is a facade over the same client, run by one `ManagedRuntime`. There is no second implementation. An `AbortSignal` becomes an interruption and rejects with the signal's reason. A typed failure rejects with the same error instance, so `instanceof` and `_tag` both work. A library whose core is Effect runs its programs on the connection its caller gave it through `runEffect(program, options?)` of the client and of every session: the program may need `Surreal` and what the client's layer provided, and nothing else, and it runs as the facade's own calls do, with their `signal`, `timeout` and `requestTimeout`, the same settling and the same refusal after `close`. On a session, `Surreal` is that session: each call of a session goes to it, and what only the connection has, such as `newSession`, `status` and the transfers, is the connection's. The facade exposes no runtime, layer or context of its own.
 
 ## The driver
 
