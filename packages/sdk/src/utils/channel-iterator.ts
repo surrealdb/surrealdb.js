@@ -5,23 +5,16 @@ type Waiter<T> = {
 
 import { SurrealError } from "../errors";
 
-/**
- * What a bounded channel does with a value submitted while it is full: drop the oldest it holds to
- * make room, or stop accepting values and fail its iteration once what it holds has been read.
- */
+/** What a full channel does with a new value: drop its oldest, or fail once read */
 export type ChannelOverflow = "drop-oldest" | "error";
 
-/**
- * Options bounding the values a {@link ChannelIterator} holds for a reader which is slower than
- * the values are submitted.
- */
+/** Options bounding the values a {@link ChannelIterator} holds for a slow reader */
 export interface ChannelOptions {
-    /** The most values held at once. Without it, every value is held until it is read. */
+    /** The most values held at once, unbounded when absent */
     capacity?: number;
     /**
-     * What to do with a value submitted while the channel holds `capacity` values: drop the oldest
-     * to make room for it, or stop accepting values and end the iteration with the error returned
-     * by `overflowError` once the values already held have been read.
+     * What to do with a value submitted while full: drop the oldest, or end the iteration with
+     * `overflowError` once the values held have been read.
      *
      * @default "drop-oldest"
      */
@@ -39,10 +32,7 @@ export class ChannelIterator<T> implements AsyncIterable<T>, AsyncIterator<T> {
     #waiters: Waiter<T>[] = [];
     #cleanup?: () => void;
     #options: ChannelOptions;
-    /**
-     * Set when the channel was ended gracefully, by `close()` or `fail()`, or by an overflow: the
-     * values it holds are still read, and then the iteration ends, with the error if there is one.
-     */
+    /** Set when the channel ends gracefully: the values held are read first */
     #ending: { error?: unknown; failed: boolean } | undefined;
 
     constructor(cleanup?: () => void, options: ChannelOptions = {}) {
@@ -148,20 +138,19 @@ export class ChannelIterator<T> implements AsyncIterable<T>, AsyncIterator<T> {
         this.#end();
     }
 
-    /**
-     * Ends the channel once the values it holds have been read. Nothing submitted afterwards is
-     * accepted.
-     */
+    /** Lifts the bound on the values held, keeping those held already */
+    unbound(): void {
+        this.#options = { ...this.#options, capacity: undefined };
+    }
+
+    /** Ends the channel once the values it holds have been read */
     close(): void {
         if (this.#cancelled) return;
         this.#ending = { failed: false };
         this.#end();
     }
 
-    /**
-     * Ends the channel with an error, which the reader is given once it has read the values the
-     * channel holds. Nothing submitted afterwards is accepted.
-     */
+    /** Ends the channel with an error, given once the values it holds have been read */
     fail(error: unknown): void {
         if (this.#cancelled) return;
         this.#ending = { error, failed: true };

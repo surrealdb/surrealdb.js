@@ -7,11 +7,10 @@ import {
     abortScope,
     addSignal,
     assertTimeout,
-    raceAbort,
     throwIfAborted,
 } from "../internal/abort";
 import { assertCredential } from "../internal/auth-provider";
-import { type ConnectionWait, connectionWait } from "../internal/connection-wait";
+import { awaitConnection } from "../internal/connection-wait";
 import { isCredentialed, markCredentialed } from "../internal/credentialed";
 import { DispatchedPromise } from "../internal/dispatched-promise";
 import { type MaybeJsonify, maybeJsonify } from "../internal/maybe-jsonify";
@@ -57,10 +56,7 @@ interface QueryOptions extends AbortOptions {
      * The kinds of trace to ask the server to report with the answer. See `Query.trace()`.
      */
     trace?: readonly TraceKind[];
-    /**
-     * When the first request must be answered by, set by a caller which has already waited for
-     * the connection on the request timeout of its own, so that the limit is not started again.
-     */
+    /** When the first request must be answered by, set by a caller which already waited */
     deadline?: number;
 }
 
@@ -79,10 +75,7 @@ export class Query<
     R extends unknown[] = unknown[],
     J extends boolean = false,
 > extends DispatchedPromise<Collect<R, J>> {
-    /**
-     * The operation this builder performs, a name which does not change across releases: `"gql"`
-     * for a GraphQL query, `"query"` otherwise.
-     */
+    /** `"gql"` for a GraphQL query, `"query"` otherwise */
     get operation(): "query" | "gql" {
         return this.#options.dialect === "gql" ? "gql" : "query";
     }
@@ -337,16 +330,7 @@ export class Query<
         queries: number[],
     ): Promise<Collect<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#connectionWait(signal);
-        let deadline = waiting.deadline;
-
-        try {
-            await raceAbort(this.#connection.ready(), waiting.signal);
-        } catch (error) {
-            throw waiting.unsent(error);
-        } finally {
-            waiting.dispose();
-        }
+        let deadline = await this.#awaitConnection(signal);
 
         const options = RetryContext.mergeOptions(this.#options.retry, this.#connection.retry);
         const context = new RetryContext(options, signal);
@@ -499,17 +483,7 @@ export class Query<
 
         try {
             throwIfAborted(scope.signal);
-            const waiting = this.#connectionWait(scope.signal);
-
-            try {
-                await raceAbort(this.#connection.ready(), waiting.signal);
-            } catch (error) {
-                throw waiting.unsent(error);
-            } finally {
-                waiting.dispose();
-            }
-
-            const { deadline } = waiting;
+            const deadline = await this.#awaitConnection(scope.signal);
 
             return {
                 chunks: this.#open(scope.signal, true, deadline),
@@ -583,17 +557,7 @@ export class Query<
 
     async *#frames<T>(signal: AbortSignal | undefined): AsyncIterable<Frame<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#connectionWait(signal);
-
-        try {
-            await raceAbort(this.#connection.ready(), waiting.signal);
-        } catch (error) {
-            throw waiting.unsent(error);
-        } finally {
-            waiting.dispose();
-        }
-
-        const { deadline } = waiting;
+        const deadline = await this.#awaitConnection(signal);
 
         const { json } = this.#options;
         // Asked for, as opposed to accepted: see `stream()`.
@@ -665,17 +629,7 @@ export class Query<
         queries: number[],
     ): Promise<Responses<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#connectionWait(signal);
-
-        try {
-            await raceAbort(this.#connection.ready(), waiting.signal);
-        } catch (error) {
-            throw waiting.unsent(error);
-        } finally {
-            waiting.dispose();
-        }
-
-        const { deadline } = waiting;
+        const deadline = await this.#awaitConnection(signal);
 
         const { json } = this.#options;
         const chunks = this.#open(signal, false, deadline);
@@ -764,9 +718,9 @@ export class Query<
         }
     }
 
-    /** Plans the wait for the connection, on this query's request timeout. See `connectionWait`. */
-    #connectionWait(signal: AbortSignal | undefined): ConnectionWait {
-        return connectionWait(
+    /** Waits for the connection on this query's request timeout. See `awaitConnection`. */
+    #awaitConnection(signal: AbortSignal | undefined): Promise<number | undefined> {
+        return awaitConnection(
             this.#connection,
             signal,
             this.#options.requestTimeout ?? this.#connection.requestTimeout,

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CallTerminatedError, ConnectionUnavailableError, WebSocketEngine } from "surrealdb";
-import { MockSocket, mockContext, mockState } from "./__helpers__/mock-socket";
+import { rejection } from "./__helpers__/mock-client";
+import { MockSocket, mockContext, mockState, nextConnected } from "./__helpers__/mock-socket";
 
 let engine: WebSocketEngine | undefined;
 
@@ -22,25 +23,6 @@ async function openEngine(reconnect: ReconnectOption): Promise<WebSocketEngine> 
     await connected;
 
     return opened;
-}
-
-function nextConnected(opened: WebSocketEngine): Promise<void> {
-    return new Promise<void>((resolve) => {
-        const unsubscribe = opened.subscribe("connected", () => {
-            unsubscribe();
-            resolve();
-        });
-    });
-}
-
-async function caught(promise: Promise<unknown>): Promise<unknown> {
-    try {
-        await promise;
-    } catch (error) {
-        return error;
-    }
-
-    throw new Error("Expected the promise to reject");
 }
 
 /** Drops the current socket and waits for the engine to open the next one, then readies it. */
@@ -65,7 +47,9 @@ describe("reconnect resend", () => {
 
     test("with resendPending false a written call fails, saying it was sent", async () => {
         const opened = await openEngine({ resendPending: false });
-        const outcome = caught(opened.send({ method: "query", params: ["UPDATE a SET n += 1"] }));
+        const outcome = rejection(
+            opened.send({ method: "query", params: ["UPDATE a SET n += 1"] }),
+        );
 
         const next = await reconnect(opened);
         const error = await outcome;
@@ -98,7 +82,7 @@ describe("reconnect resend", () => {
 
     test("a call ended by a closed connection says whether it was written", async () => {
         const opened = await openEngine(false);
-        const written = caught(opened.send({ method: "query", params: ["RETURN 1"] }));
+        const written = rejection(opened.send({ method: "query", params: ["RETURN 1"] }));
 
         MockSocket.current.close();
 
@@ -109,7 +93,9 @@ describe("reconnect resend", () => {
 
     test("a call refused for want of a connection was never sent", async () => {
         const opened = new WebSocketEngine(mockContext());
-        const error = (await caught(opened.send({ method: "ping" }))) as ConnectionUnavailableError;
+        const error = (await rejection(
+            opened.send({ method: "ping" }),
+        )) as ConnectionUnavailableError;
 
         expect(error).toBeInstanceOf(ConnectionUnavailableError);
         expect(error.sent).toBe(false);

@@ -14,10 +14,10 @@ import {
     UnsupportedFeatureError,
     UnsupportedVersionError,
 } from "../errors";
-import { abortScope, assertTimeout, raceAbort, throwIfAborted } from "../internal/abort";
+import { abortScope, assertTimeout, throwIfAborted } from "../internal/abort";
 import { assertCredential, invokeProvider, parseAuthentication } from "../internal/auth-provider";
 import { backoffDelay } from "../internal/backoff";
-import { connectionWait } from "../internal/connection-wait";
+import { awaitConnection } from "../internal/connection-wait";
 import type { Feature } from "../internal/feature";
 import { getSessionFromState } from "../internal/get-session-from-state";
 import { ReconnectContext } from "../internal/reconnect";
@@ -273,22 +273,12 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     /**
-     * Before a sign-in, sign-up, authentication or refresh made by the caller, waits for the
-     * connection within the request timeout, when the connection counts that wait towards it.
-     * Otherwise such a call waits for a reconnect however long it takes. Once written, the call is
-     * not bounded, so that whether it applied is never in doubt; calls the client makes itself to
-     * restore a session are never held here.
+     * Bounds a caller's auth call's wait for the connection by the request timeout, when
+     * `requestTimeoutIncludesWait` is set. Once written, the call itself is never cut short.
      */
     async #readyForCall(): Promise<void> {
-        const waiting = connectionWait(this, undefined, this.#state?.requestTimeout);
-        if (waiting.deadline === undefined) return;
-
-        try {
-            await raceAbort(this.ready(), waiting.signal);
-        } catch (error) {
-            throw waiting.unsent(error);
-        } finally {
-            waiting.dispose();
+        if (this.requestTimeoutIncludesWait) {
+            await awaitConnection(this, undefined, this.#state?.requestTimeout);
         }
     }
 

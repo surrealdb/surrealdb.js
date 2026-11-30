@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { BoundQuery, CallTerminatedError, WebSocketEngine } from "surrealdb";
-import { type MockRequest, MockSocket, mockContext, mockState } from "../__helpers__/mock-socket";
+import {
+    type MockRequest,
+    MockSocket,
+    mockContext,
+    mockState,
+    nextConnected,
+} from "../__helpers__/mock-socket";
 
 let engine: WebSocketEngine | undefined;
 
@@ -89,15 +95,6 @@ function ids(socket: MockSocket, method: string): string[] {
 }
 
 /** Resolves the next time the engine connects. */
-function nextConnected(opened: WebSocketEngine): Promise<void> {
-    return new Promise<void>((resolve) => {
-        const unsubscribe = opened.subscribe("connected", () => {
-            unsubscribe();
-            resolve();
-        });
-    });
-}
-
 describe("websocket engine signals", () => {
     test("a request which is not aborted is answered as before", async () => {
         const controller = new AbortController();

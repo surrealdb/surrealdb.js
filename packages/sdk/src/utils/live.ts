@@ -10,9 +10,10 @@ import type { AbortScope } from "../internal/abort";
 import { Query } from "../query";
 import type { LiveMessage, LiveResource, Session } from "../types";
 import { BoundQuery } from "./bound-query";
-import { ChannelIterator, type ChannelOverflow } from "./channel-iterator";
+import { ChannelIterator, type ChannelOptions, type ChannelOverflow } from "./channel-iterator";
+import { Publisher } from "./publisher";
 
-/** What a live subscription does when a reader's buffer is full. See `LiveBufferOptions`. */
+/** What a live subscription does when a reader's buffer is full */
 export type LiveOverflow = ChannelOverflow;
 
 // Kill does not compute paramters yet :(
@@ -67,102 +68,67 @@ function watchAbort(
     };
 }
 
-/**
- * Bounds the notifications a live subscription holds for each reader which falls behind.
- */
+/** Bounds the notifications a live subscription holds for each reader which falls behind */
 export interface LiveBufferOptions {
     /** The most notifications held for one reader at once */
     capacity: number;
     /**
-     * What to do with a notification which arrives while a reader's buffer is full: drop the oldest
-     * to make room for it, or end that reader's iteration with a {@link LiveOverflowError} once it
-     * has read the notifications held.
+     * Drop the oldest notification when full, or end the reader's iteration with a
+     * {@link LiveOverflowError} once it has read those held.
      *
      * @default "drop-oldest"
      */
     onOverflow?: LiveOverflow;
 }
 
-/**
- * How many notifications are kept for a subscription which nobody has iterated yet, when its
- * buffer is not bounded. The oldest are dropped past it.
- */
+/** How many notifications an unbounded subscription keeps before its first reader arrives */
 const UNREAD_LIMIT = 1024;
 
 /**
- * Hands each notification of a live query to every reader of its subscription.
- *
- * Notifications which arrive before anything iterates the subscription are kept, and handed to the
- * first reader, so that one which is awaited, and then iterated after some other asynchronous work,
- * loses nothing in between.
+ * Hands each notification to every reader. The first reader's channel exists from the start, so
+ * nothing is lost before it iterates.
  */
 class LiveBroadcast<T> {
     #channels = new Set<ChannelIterator<LiveMessage<T>>>();
-    #buffer: LiveBufferOptions | undefined;
-    /** Kept until the first reader arrives, then `undefined` */
-    #unread: LiveMessage<T>[] | undefined = [];
-    /** Whether the unread notifications overflowed a buffer bounded with `"error"` */
-    #unreadOverflowed = false;
-    /** Whether the subscription has ended, so that a first reader arriving late ends after them */
+    #options: ChannelOptions | undefined;
+    /** The first reader's channel, until that reader arrives */
+    #first: ChannelIterator<LiveMessage<T>> | undefined;
     #closed = false;
-    #resubscribed = new Set<() => void>();
+    #resubscribed = new Publisher<{ resubscribed: [] }>();
 
     constructor(buffer?: LiveBufferOptions) {
-        this.#buffer = buffer;
+        this.#options = buffer && {
+            ...buffer,
+            overflowError: (capacity) => new LiveOverflowError(capacity),
+        };
+        this.#first = this.#open(this.#options ?? { capacity: UNREAD_LIMIT });
+    }
+
+    #open(options?: ChannelOptions): ChannelIterator<LiveMessage<T>> {
+        const channel = new ChannelIterator<LiveMessage<T>>(
+            () => this.#channels.delete(channel),
+            options,
+        );
+        this.#channels.add(channel);
+        return channel;
     }
 
     /** A reader: the first one is handed the notifications which arrived before it */
     attach(): ChannelIterator<LiveMessage<T>> {
-        const channel = new ChannelIterator<LiveMessage<T>>(
-            () => {
-                this.#channels.delete(channel);
-            },
-            this.#buffer && {
-                capacity: this.#buffer.capacity,
-                onOverflow: this.#buffer.onOverflow,
-                overflowError: (capacity) => new LiveOverflowError(capacity),
-            },
-        );
+        const first = this.#first;
+        this.#first = undefined;
 
-        const unread = this.#unread;
-        this.#unread = undefined;
-
-        for (const message of unread ?? []) {
-            channel.submit(message);
+        if (first) {
+            if (!this.#options) first.unbound();
+            return first;
         }
 
-        if (this.#unreadOverflowed && this.#buffer) {
-            channel.fail(new LiveOverflowError(this.#buffer.capacity));
-        } else if (this.#closed) {
-            channel.close();
-        } else {
-            this.#channels.add(channel);
-        }
-
+        const channel = this.#open(this.#options);
+        if (this.#closed) channel.close();
         return channel;
     }
 
     submit(message: LiveMessage<T>): void {
-        const unread = this.#unread;
-
-        if (unread) {
-            if (this.#unreadOverflowed) return;
-
-            const limit = this.#buffer?.capacity ?? UNREAD_LIMIT;
-
-            if (unread.length >= limit) {
-                if (this.#buffer?.onOverflow === "error") {
-                    this.#unreadOverflowed = true;
-                    return;
-                }
-
-                unread.shift();
-            }
-
-            unread.push(message);
-            return;
-        }
-
         for (const channel of this.#channels) {
             channel.submit(message);
         }
@@ -180,7 +146,6 @@ class LiveBroadcast<T> {
     /** Ends every reader at once */
     cancel(): void {
         this.#closed = true;
-        this.#unread = undefined;
 
         for (const channel of this.#channels) {
             channel.cancel();
@@ -188,14 +153,11 @@ class LiveBroadcast<T> {
     }
 
     onResubscribe(listener: () => void): () => void {
-        this.#resubscribed.add(listener);
-        return () => this.#resubscribed.delete(listener);
+        return this.#resubscribed.subscribe("resubscribed", listener);
     }
 
     resubscribed(): void {
-        for (const listener of this.#resubscribed) {
-            listener();
-        }
+        this.#resubscribed.publish("resubscribed");
     }
 }
 
@@ -239,13 +201,8 @@ export abstract class LiveSubscription<T = Record<string, unknown>>
     abstract [Symbol.asyncIterator](): AsyncIterator<LiveMessage<T>>;
 
     /**
-     * Listen for the live query being registered again after the connection was re-established.
-     *
-     * A managed subscription re-registers its live query on reconnect, under a new id. The server
-     * does not replay what changed while the connection was down, so notifications may have been
-     * missed in between: a reader which needs every change reads the records again here. The
-     * listener is called once the query is registered again, before any notification of the new
-     * registration is delivered. An unmanaged subscription is never re-registered.
+     * Listen for a managed live query being registered again after a reconnect, when changes may
+     * have been missed. It is called before any notification of the new registration.
      *
      * @param listener Called each time the live query is registered again
      * @returns A function which stops listening

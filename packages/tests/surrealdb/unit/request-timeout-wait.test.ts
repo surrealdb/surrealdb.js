@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { type Surreal, Table } from "surrealdb";
+import { rejection } from "./__helpers__/mock-client";
 import { connectFake, type FakeEngine, hang } from "./__helpers__/mock-engine";
 
 let opened: Surreal | undefined;
@@ -13,16 +14,6 @@ async function connect(options: Parameters<typeof connectFake>[0]) {
     const connected = await connectFake(options);
     opened = connected.db;
     return connected;
-}
-
-async function caught(promise: PromiseLike<unknown>): Promise<unknown> {
-    try {
-        await promise;
-    } catch (error) {
-        return error;
-    }
-
-    throw new Error("Expected the promise to reject");
 }
 
 /** Takes the connection down, as an engine does while it reconnects */
@@ -54,7 +45,7 @@ describe("requestTimeoutIncludesWait", () => {
         reconnecting(engine);
 
         const started = performance.now();
-        const error = (await caught(db.query("RETURN 1"))) as Error;
+        const error = (await rejection(db.query("RETURN 1"))) as Error;
 
         expect(error.name).toBe("TimeoutError");
         expect(performance.now() - started).toBeLessThan(500);
@@ -64,9 +55,21 @@ describe("requestTimeoutIncludesWait", () => {
         const { db, engine } = await connect({ requestTimeoutIncludesWait: true });
         reconnecting(engine);
 
-        const error = (await caught(db.select(new Table("person")).requestTimeout(30))) as Error;
+        const error = (await rejection(db.select(new Table("person")).requestTimeout(30))) as Error;
 
         expect(error.name).toBe("TimeoutError");
+    });
+
+    test("when set, a custom API call still waiting for the connection times out, unsent", async () => {
+        const { db, engine } = await connect({ requestTimeoutIncludesWait: true });
+        reconnecting(engine);
+
+        const error = (await rejection(db.api().get("/status").requestTimeout(30))) as Error & {
+            sent?: boolean;
+        };
+
+        expect(error.name).toBe("TimeoutError");
+        expect(error.sent).toBe(false);
     });
 
     test("when set, a batch transaction still waiting for the connection times out", async () => {
@@ -76,7 +79,7 @@ describe("requestTimeoutIncludesWait", () => {
         });
         reconnecting(engine);
 
-        const error = (await caught(db.transaction(["RETURN 1"]))) as Error;
+        const error = (await rejection(db.transaction(["RETURN 1"]))) as Error;
 
         expect(error.name).toBe("TimeoutError");
     });
@@ -93,7 +96,7 @@ describe("requestTimeoutIncludesWait", () => {
         reconnecting(engine);
 
         const started = performance.now();
-        const outcome = caught(db.transaction(["RETURN 1"]));
+        const outcome = rejection(db.transaction(["RETURN 1"]));
 
         // The connection comes back two thirds of the way through the limit
         await Bun.sleep(200);
@@ -114,7 +117,7 @@ describe("requestTimeoutIncludesWait", () => {
         });
         reconnecting(engine);
 
-        const error = (await caught(db.query("RETURN 1"))) as Error & { sent?: boolean };
+        const error = (await rejection(db.query("RETURN 1"))) as Error & { sent?: boolean };
 
         expect(error.name).toBe("TimeoutError");
         expect(error.sent).toBe(false);
@@ -128,7 +131,7 @@ describe("requestTimeoutIncludesWait", () => {
         reconnecting(engine);
 
         const signal = AbortSignal.timeout(30);
-        const error = (await caught(db.query("RETURN 1").signal(signal))) as Error & {
+        const error = (await rejection(db.query("RETURN 1").signal(signal))) as Error & {
             sent?: boolean;
         };
 
@@ -150,7 +153,7 @@ describe("requestTimeoutIncludesWait", () => {
         ];
 
         for (const call of calls) {
-            const error = (await caught(call)) as Error & { sent?: boolean };
+            const error = (await rejection(call)) as Error & { sent?: boolean };
             expect(error.name).toBe("TimeoutError");
             expect(error.sent).toBe(false);
         }

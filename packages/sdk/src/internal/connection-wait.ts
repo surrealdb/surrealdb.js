@@ -1,69 +1,52 @@
-import { abortScope } from "./abort";
+import { abortScope, createNamedError, raceAbort } from "./abort";
 
-/**
- * How a request waits for the connection: the signal to wait with, the deadline the request after
- * the wait is held to, and the means to let go of the wait's timer.
- */
-export interface ConnectionWait {
-    readonly signal: AbortSignal | undefined;
-    /** When the request must be answered by, or `undefined` when it gets the whole limit */
-    readonly deadline: number | undefined;
-    dispose(): void;
-    /**
-     * Marks a failure of the wait as never sent, when it is the wait's own timeout: nothing had been
-     * written yet. The caller's own reason is left alone, as it may be shared with other calls.
-     */
-    unsent(error: unknown): unknown;
+/** What {@link awaitConnection} needs of a connection */
+export interface Awaitable {
+    readonly requestTimeoutIncludesWait: boolean;
+    ready(): Promise<void>;
+}
+
+/** The `TimeoutError` of a wait for the connection, whose request was never sent */
+function unsentTimeout(): Error {
+    return Object.assign(createNamedError("The operation timed out.", "TimeoutError"), {
+        sent: false,
+    });
 }
 
 /**
- * Says on a timeout of the wait for the connection that its request was never sent, as a
- * `CallTerminatedError` does with `sent`.
- */
-function markUnsent(error: unknown, signal: AbortSignal | undefined): unknown {
-    if (
-        typeof error === "object" &&
-        error !== null &&
-        error !== signal?.reason &&
-        (error as { name?: unknown }).name === "TimeoutError"
-    ) {
-        Object.defineProperty(error, "sent", { value: false, enumerable: true });
-    }
-
-    return error;
-}
-
-/**
- * Plan the wait for the connection.
+ * Wait for the connection, and return the deadline the request after the wait is held to.
  *
- * A connection which counts the wait towards the request timeout bounds it by the timeout, and the
- * deadline it sets holds the request after it to what remains. A deadline given by the caller, set
- * by an earlier wait for the same call, is kept rather than started again, so a call never spends
- * its limit twice. Otherwise the wait is bounded by the signal alone, and the request gets the
- * whole limit, as it does by default.
+ * The wait is bounded by `timeout` when the connection counts it towards the request timeout, or
+ * by an earlier `deadline` of the same call, which is kept so a call never spends its limit twice.
+ * Otherwise it is bounded by the signal alone, and `undefined` gives the request the whole limit.
  *
- * @param connection The connection, for whether it counts the wait
+ * @param connection The connection to wait for
  * @param signal The signal of the call
  * @param timeout The request timeout of the call, if any
  * @param deadline A deadline already set for the call
  */
-export function connectionWait(
-    connection: { readonly requestTimeoutIncludesWait: boolean },
+export async function awaitConnection(
+    connection: Awaitable,
     signal: AbortSignal | undefined,
     timeout: number | undefined,
     deadline?: number,
-): ConnectionWait {
-    const unsent = (error: unknown) => markUnsent(error, signal);
+): Promise<number | undefined> {
+    const until =
+        deadline ??
+        (timeout && connection.requestTimeoutIncludesWait ? Date.now() + timeout : undefined);
 
-    if (deadline !== undefined) {
-        const scope = abortScope(signal ? [signal] : [], Math.max(1, deadline - Date.now()));
-        return { signal: scope.signal, deadline, dispose: scope.dispose, unsent };
+    if (until === undefined) {
+        await raceAbort(connection.ready(), signal);
+        return undefined;
     }
 
-    if (!timeout || !connection.requestTimeoutIncludesWait) {
-        return { signal, deadline: undefined, dispose: () => {}, unsent };
+    const scope = abortScope([signal], Math.max(1, until - Date.now()), unsentTimeout);
+
+    try {
+        await raceAbort(connection.ready(), scope.signal);
+    } finally {
+        scope.dispose();
     }
 
-    const scope = abortScope(signal ? [signal] : [], timeout);
-    return { signal: scope.signal, deadline: Date.now() + timeout, dispose: scope.dispose, unsent };
+    return until;
 }

@@ -118,12 +118,8 @@ export class ManagedLivePromise<T> extends DispatchedPromise<LiveSubscription<T>
     }
 
     /**
-     * Bound the notifications the subscription holds for each reader which falls behind.
-     *
-     * Without it, a reader which is slower than the notifications arrive holds every one it has not
-     * read yet. With it, at most `capacity` are held for each reader: past that, the oldest is
-     * dropped, or with `"error"` that reader's iteration ends with a `LiveOverflowError` once it
-     * has read the notifications held.
+     * Bound the notifications held for each reader which falls behind, which are unbounded by
+     * default. Past `capacity`, the oldest is dropped, or with `"error"` the reader fails.
      *
      * @param capacity The most notifications held for one reader
      * @param onOverflow What to do when a reader's buffer is full
@@ -251,7 +247,7 @@ export class UnmanagedLivePromise extends DispatchedPromise<LiveSubscription> {
     }
 
     /**
-     * Bound the notifications the subscription holds for each reader which falls behind. See
+     * Bound the notifications held for each reader which falls behind. See
      * `ManagedLivePromise.buffer()`.
      *
      * @param capacity The most notifications held for one reader

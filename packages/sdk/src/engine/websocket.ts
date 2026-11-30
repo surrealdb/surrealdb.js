@@ -217,9 +217,8 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                 // it again.
                 this.failStreams(new CallTerminatedError({ sent: true }));
 
-                // A call written to the socket which dropped may have been received, and so applied.
-                // Unless asked to, it is not sent again: it fails, saying it was sent, and the caller
-                // decides. A call which was never written waits for the next socket either way.
+                // A written call may have been applied, so unless asked to resend it, it fails as
+                // sent. A call never written waits for the next socket either way.
                 if (reconnect.options.resendPending === false) {
                     this.terminateWritten();
                 }
@@ -234,7 +233,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                     }
 
                     // No socket is coming back, so nothing in flight can be answered.
-                    this.terminatePending(new CallTerminatedError({ sent: true }));
+                    this.terminatePending();
 
                     this._state = undefined;
                     this.#active = false;
@@ -280,7 +279,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
         // can hold off for as long as its backoff: a caller awaiting a query when the connection
         // is closed under it learns that it died, instead of waiting on it for the life of the
         // process.
-        this.terminatePending(new CallTerminatedError({ sent: true }));
+        this.terminatePending();
 
         if (socketState === WebSocketImpl.OPEN || socketState === WebSocketImpl.CLOSING) {
             await this.#publisher.subscribeFirst("disconnected");
@@ -307,8 +306,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
         if (!socket) return;
 
         for (const call of this.#calls.values()) {
-            // Written to this socket already, while the connection was being restored: sending it
-            // again would send the same request twice under the same id.
+            // Written to this socket already, while restoring: sending it again would duplicate it
             if (call.socket === socket) continue;
 
             socket.send(new Uint8Array(wrapSqonError(() => this.#codec().encode(call.request))));
@@ -698,19 +696,16 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
      * two transports observably different, and one which reported nothing at
      * all would leave its caller waiting on it for the life of the process.
      */
-    private terminatePending(streamError: CallTerminatedError): void {
+    private terminatePending(): void {
         for (const call of this.#calls.values()) {
             call.reject(new CallTerminatedError({ sent: call.socket !== undefined }));
         }
 
         this.#calls.clear();
-        this.failStreams(streamError);
+        this.failStreams(new CallTerminatedError({ sent: true }));
     }
 
-    /**
-     * Fails the calls which were written to a socket that has gone, saying they were sent, and
-     * keeps those which were never written for the next socket.
-     */
+    /** Fails the calls written to a socket that has gone, and keeps the unwritten ones */
     private terminateWritten(): void {
         for (const [id, call] of this.#calls) {
             if (call.socket === undefined) continue;
