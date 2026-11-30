@@ -16,7 +16,6 @@ type ExportResult<T, R extends boolean> = R extends true ? Response : T;
 export class ExportPromise<R extends boolean = false> extends DispatchedPromise<
     ExportResult<string, R>
 > {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "export";
 
     #connection: ConnectionController;
@@ -176,7 +175,6 @@ export class ExportPromise<R extends boolean = false> extends DispatchedPromise<
 export class ExportModelPromise<R extends boolean = false> extends DispatchedPromise<
     ExportResult<Uint8Array, R>
 > {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "exportModel";
 
     #connection: ConnectionController;

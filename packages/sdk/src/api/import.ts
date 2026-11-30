@@ -12,7 +12,6 @@ import type { AuthOrToken, ProgressCallback } from "../types";
  * Like every other query, it does nothing until it is awaited, or has `.then()` called on it.
  */
 export class ImportPromise extends DispatchedPromise<void> {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "import";
 
     #connection: ConnectionController;

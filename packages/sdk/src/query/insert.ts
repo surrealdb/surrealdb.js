@@ -32,7 +32,6 @@ interface InsertOptions extends AbortOptions {
 export class InsertPromise<T, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "insert";
 
     #connection: ConnectionController;

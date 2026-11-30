@@ -8,6 +8,7 @@ import type { Field, Selection } from "../types/internal";
 import { type BoundQuery, Features, surql } from "../utils";
 import {
     type LiveBufferOptions,
+    type LiveOverflow,
     type LiveSubscription,
     ManagedLiveSubscription,
     UnmanagedLiveSubscription,
@@ -23,13 +24,14 @@ interface ManagedLiveOptions {
     session: Session;
     /** Kill the subscription when any of these abort, which a request scope sets */
     signals?: readonly AbortSignal[];
+    /** Bounds what the subscription holds for each reader, which `.buffer()` sets */
     buffer?: LiveBufferOptions;
 }
 
 /**
  * Check the arguments of `.buffer()`, which bound what a subscription holds for each reader.
  */
-function bufferOptions(capacity: number, onOverflow: "drop-oldest" | "error"): LiveBufferOptions {
+function bufferOptions(capacity: number, onOverflow: LiveOverflow): LiveBufferOptions {
     if (!Number.isInteger(capacity) || capacity < 1) {
         throw new SurrealError("A live buffer's capacity must be a whole number, 1 or greater");
     }
@@ -45,7 +47,6 @@ function bufferOptions(capacity: number, onOverflow: "drop-oldest" | "error"): L
  * A promise representing a managed `live` RPC call to the server.
  */
 export class ManagedLivePromise<T> extends DispatchedPromise<LiveSubscription<T>> {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "live";
 
     #connection: ConnectionController;
@@ -127,10 +128,7 @@ export class ManagedLivePromise<T> extends DispatchedPromise<LiveSubscription<T>
      * @param capacity The most notifications held for one reader
      * @param onOverflow What to do when a reader's buffer is full
      */
-    buffer(
-        capacity: number,
-        onOverflow: "drop-oldest" | "error" = "drop-oldest",
-    ): ManagedLivePromise<T> {
+    buffer(capacity: number, onOverflow: LiveOverflow = "drop-oldest"): ManagedLivePromise<T> {
         return new ManagedLivePromise(this.#connection, {
             ...this.#options,
             buffer: bufferOptions(capacity, onOverflow),
@@ -233,6 +231,7 @@ interface UnmanagedLiveOptions {
     session: Session;
     /** Kill the subscription when any of these abort, which a request scope sets */
     signals?: readonly AbortSignal[];
+    /** Bounds what the subscription holds for each reader, which `.buffer()` sets */
     buffer?: LiveBufferOptions;
 }
 
@@ -240,7 +239,6 @@ interface UnmanagedLiveOptions {
  * A promise representing an unmanaged `live` RPC call to the server.
  */
 export class UnmanagedLivePromise extends DispatchedPromise<LiveSubscription> {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "live";
 
     #connection: ConnectionController;
@@ -259,10 +257,7 @@ export class UnmanagedLivePromise extends DispatchedPromise<LiveSubscription> {
      * @param capacity The most notifications held for one reader
      * @param onOverflow What to do when a reader's buffer is full
      */
-    buffer(
-        capacity: number,
-        onOverflow: "drop-oldest" | "error" = "drop-oldest",
-    ): UnmanagedLivePromise {
+    buffer(capacity: number, onOverflow: LiveOverflow = "drop-oldest"): UnmanagedLivePromise {
         return new UnmanagedLivePromise(this.#connection, {
             ...this.#options,
             buffer: bufferOptions(capacity, onOverflow),

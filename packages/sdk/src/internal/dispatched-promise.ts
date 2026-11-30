@@ -30,6 +30,12 @@ export abstract class DispatchedPromise<T> extends Promise<T> {
 
     protected abstract dispatch(): Promise<T>;
 
+    /**
+     * The operation the builder performs (`"select"`, `"query"`, `"live"`, ...), a name which does
+     * not change across releases, for naming spans and logs.
+     */
+    abstract readonly operation: string;
+
     constructor() {
         super(NOOP);
 

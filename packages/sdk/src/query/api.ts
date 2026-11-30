@@ -56,7 +56,6 @@ export class ApiPromise<
     V extends boolean = false,
     J extends boolean = false,
 > extends DispatchedPromise<Collect<Res, V, J>> {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "api";
 
     #connection: ConnectionController;

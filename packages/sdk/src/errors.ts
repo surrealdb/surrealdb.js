@@ -81,6 +81,9 @@ export class CallTerminatedError extends SurrealError {
 export class ReconnectExhaustionError extends SurrealError {
     override name = "ReconnectExhaustionError";
     override message = "The reconnect attempts have been exhausted";
+
+    /** Always `false`: a call is refused with this before anything is written. */
+    readonly sent = false;
 }
 
 /**
@@ -122,6 +125,12 @@ export class StreamProtocolError extends SurrealError {
 export class UnexpectedConnectionError extends SurrealError {
     override name = "UnexpectedConnectionError";
     override message = "An unexpected connection error occurred";
+
+    /**
+     * Always `false`: this reports the connection failing, and a call is refused with it, while
+     * the connection is unusable, before anything is written.
+     */
+    readonly sent = false;
 
     constructor(cause: unknown) {
         super();

@@ -42,7 +42,6 @@ interface UpsertOptions extends AbortOptions {
 export class UpsertPromise<T, I, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
-    /** The operation this builder performs, a name which does not change across releases */
     readonly operation = "upsert";
 
     #connection: ConnectionController;

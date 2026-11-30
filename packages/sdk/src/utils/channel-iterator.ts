@@ -3,6 +3,14 @@ type Waiter<T> = {
     reject: (error: unknown) => void;
 };
 
+import { SurrealError } from "../errors";
+
+/**
+ * What a bounded channel does with a value submitted while it is full: drop the oldest it holds to
+ * make room, or stop accepting values and fail its iteration once what it holds has been read.
+ */
+export type ChannelOverflow = "drop-oldest" | "error";
+
 /**
  * Options bounding the values a {@link ChannelIterator} holds for a reader which is slower than
  * the values are submitted.
@@ -17,7 +25,7 @@ export interface ChannelOptions {
      *
      * @default "drop-oldest"
      */
-    onOverflow?: "drop-oldest" | "error";
+    onOverflow?: ChannelOverflow;
     /** The error to end the iteration with when `onOverflow` is `"error"` */
     overflowError?: (capacity: number) => unknown;
 }
@@ -121,7 +129,12 @@ export class ChannelIterator<T> implements AsyncIterable<T>, AsyncIterator<T> {
         if (capacity !== undefined && this.#queue.length >= capacity) {
             if (onOverflow === "error") {
                 // The values already held are still read; the error follows them
-                this.fail(this.#options.overflowError?.(capacity) ?? new Error("Overflow"));
+                this.fail(
+                    this.#options.overflowError?.(capacity) ??
+                        new SurrealError(
+                            `A channel received more than ${capacity} values before they were read`,
+                        ),
+                );
                 return;
             }
 

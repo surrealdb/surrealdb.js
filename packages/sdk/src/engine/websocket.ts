@@ -698,13 +698,13 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
      * two transports observably different, and one which reported nothing at
      * all would leave its caller waiting on it for the life of the process.
      */
-    private terminatePending(error: CallTerminatedError): void {
+    private terminatePending(streamError: CallTerminatedError): void {
         for (const call of this.#calls.values()) {
             call.reject(new CallTerminatedError({ sent: call.socket !== undefined }));
         }
 
         this.#calls.clear();
-        this.failStreams(error);
+        this.failStreams(streamError);
     }
 
     /**

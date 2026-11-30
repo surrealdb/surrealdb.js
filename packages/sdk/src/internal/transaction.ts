@@ -7,6 +7,7 @@ import { isVersionSupported } from "../utils/is-version-supported";
 import { abortScope, addSignal, assertTimeout, raceAbort, throwIfAborted } from "./abort";
 import { assertCredential } from "./auth-provider";
 import { assertTransactionSafe, joinQueries, resolveQueries } from "./compose-queries";
+import { connectionWait } from "./connection-wait";
 import { RetryContext } from "./retry";
 import { findRootCause } from "./root-cause";
 
@@ -119,33 +120,26 @@ export async function executeTransaction<R extends unknown[]>(
         }
 
         // What a transaction may hold depends on the version of the server. A connection which
-        // counts the wait for it towards the request timeout bounds the wait by the timeout too.
-        const timeout = options.requestTimeout ?? connection.requestTimeout;
-        const waiting =
-            timeout && connection.requestTimeoutIncludesWait
-                ? abortScope(scope.signal ? [scope.signal] : [], timeout)
-                : undefined;
+        // counts the wait for it towards the request timeout bounds the wait by the timeout too,
+        // and the first attempt is held to what remains of it.
+        const waiting = connectionWait(
+            connection,
+            scope.signal,
+            options.requestTimeout ?? connection.requestTimeout,
+        );
 
         try {
-            await raceAbort(connection.ready(), waiting?.signal ?? scope.signal);
+            await raceAbort(connection.ready(), waiting.signal);
+        } catch (error) {
+            throw waiting.unsent(error);
         } finally {
-            waiting?.dispose();
+            waiting.dispose();
         }
+
+        let deadline = waiting.deadline;
 
         assertTransactionSafe(resolved, "queries", {
             returnReplacesResults: !isModernTransaction(connection.serverVersion),
-        });
-
-        // A query like any other, which is abandoned by the signals and held to the request timeout
-        // on every attempt, so a retry gets the whole of it
-        const query = new Query(connection, {
-            query: wrapInTransaction(joinQueries(resolved)),
-            transaction: undefined,
-            session,
-            json: false,
-            signals: all,
-            requestTimeout: options.requestTimeout,
-            credential: options.as,
         });
 
         const context = new RetryContext(
@@ -154,6 +148,21 @@ export async function executeTransaction<R extends unknown[]>(
         );
 
         return await context.run(async () => {
+            // A query like any other, which is abandoned by the signals and held to the request
+            // timeout on every attempt, so a retry gets the whole of it. Only the first attempt is
+            // held to a deadline the wait for the connection set.
+            const query = new Query(connection, {
+                query: wrapInTransaction(joinQueries(resolved)),
+                transaction: undefined,
+                session,
+                json: false,
+                signals: all,
+                requestTimeout: options.requestTimeout,
+                credential: options.as,
+                deadline,
+            });
+            deadline = undefined;
+
             const responses = await query.responses();
             const cause = findRootCause(
                 responses.flatMap((r) => (r && !r.success ? [r.error] : [])),

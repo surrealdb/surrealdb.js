@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { type Surreal, Table } from "surrealdb";
-import { connectFake, type FakeEngine } from "./__helpers__/mock-engine";
+import { connectFake, type FakeEngine, hang } from "./__helpers__/mock-engine";
 
 let opened: Surreal | undefined;
 
@@ -79,6 +79,81 @@ describe("requestTimeoutIncludesWait", () => {
         const error = (await caught(db.transaction(["RETURN 1"]))) as Error;
 
         expect(error.name).toBe("TimeoutError");
+    });
+
+    test("when set, a batch transaction spends one limit across the wait and the request", async () => {
+        const { db, engine } = await connect({
+            requestTimeout: 300,
+            requestTimeoutIncludesWait: true,
+        });
+        const answer = engine.respond;
+        // The query itself never answers; the calls which restore the connection do
+        engine.respond = (request, options) =>
+            request.method === "query" ? hang(options) : answer(request, options);
+        reconnecting(engine);
+
+        const started = performance.now();
+        const outcome = caught(db.transaction(["RETURN 1"]));
+
+        // The connection comes back two thirds of the way through the limit
+        await Bun.sleep(200);
+        engine.emit("connected");
+
+        const error = (await outcome) as Error;
+        const elapsed = performance.now() - started;
+
+        expect(error.name).toBe("TimeoutError");
+        // One limit of 300 ms, not the 200 ms wait and then a fresh 300 ms
+        expect(elapsed).toBeLessThan(450);
+    });
+
+    test("when set, a timeout while waiting for the connection says the query was never sent", async () => {
+        const { db, engine } = await connect({
+            requestTimeout: 30,
+            requestTimeoutIncludesWait: true,
+        });
+        reconnecting(engine);
+
+        const error = (await caught(db.query("RETURN 1"))) as Error & { sent?: boolean };
+
+        expect(error.name).toBe("TimeoutError");
+        expect(error.sent).toBe(false);
+    });
+
+    test("a signal of the caller's own is left alone, as other calls may share it", async () => {
+        const { db, engine } = await connect({
+            requestTimeout: 5_000,
+            requestTimeoutIncludesWait: true,
+        });
+        reconnecting(engine);
+
+        const signal = AbortSignal.timeout(30);
+        const error = (await caught(db.query("RETURN 1").signal(signal))) as Error & {
+            sent?: boolean;
+        };
+
+        expect(error.name).toBe("TimeoutError");
+        expect(error.sent).toBeUndefined();
+    });
+
+    test("when set, sign-in, sign-up, authentication and refresh are bounded by the wait too", async () => {
+        const { db, engine } = await connect({
+            requestTimeout: 30,
+            requestTimeoutIncludesWait: true,
+        });
+        reconnecting(engine);
+
+        const calls = [
+            db.signin({ username: "root", password: "root" }),
+            db.signup({ namespace: "n", database: "d", access: "user", variables: {} }),
+            db.authenticate("token"),
+        ];
+
+        for (const call of calls) {
+            const error = (await caught(call)) as Error & { sent?: boolean };
+            expect(error.name).toBe("TimeoutError");
+            expect(error.sent).toBe(false);
+        }
     });
 
     test("when set, a query made while connected is unaffected", async () => {

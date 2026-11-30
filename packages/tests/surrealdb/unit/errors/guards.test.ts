@@ -5,8 +5,10 @@ import {
     isServerError,
     isSurrealError,
     NotFoundError,
+    ReconnectExhaustionError,
     ServerError,
     SurrealError,
+    UnexpectedConnectionError,
 } from "surrealdb";
 
 describe("isSurrealError and isServerError", () => {
@@ -53,5 +55,7 @@ describe("sent", () => {
 
     test("a refusal for want of a connection was never sent", () => {
         expect(new ConnectionUnavailableError().sent).toBe(false);
+        expect(new ReconnectExhaustionError().sent).toBe(false);
+        expect(new UnexpectedConnectionError(new Error("socket")).sent).toBe(false);
     });
 });

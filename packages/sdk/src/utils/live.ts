@@ -10,7 +10,10 @@ import type { AbortScope } from "../internal/abort";
 import { Query } from "../query";
 import type { LiveMessage, LiveResource, Session } from "../types";
 import { BoundQuery } from "./bound-query";
-import { ChannelIterator } from "./channel-iterator";
+import { ChannelIterator, type ChannelOverflow } from "./channel-iterator";
+
+/** What a live subscription does when a reader's buffer is full. See `LiveBufferOptions`. */
+export type LiveOverflow = ChannelOverflow;
 
 // Kill does not compute paramters yet :(
 function newKill(id: Uuid): BoundQuery {
@@ -77,7 +80,7 @@ export interface LiveBufferOptions {
      *
      * @default "drop-oldest"
      */
-    onOverflow?: "drop-oldest" | "error";
+    onOverflow?: LiveOverflow;
 }
 
 /**

@@ -11,6 +11,7 @@ import {
     throwIfAborted,
 } from "../internal/abort";
 import { assertCredential } from "../internal/auth-provider";
+import { type ConnectionWait, connectionWait } from "../internal/connection-wait";
 import { isCredentialed, markCredentialed } from "../internal/credentialed";
 import { DispatchedPromise } from "../internal/dispatched-promise";
 import { type MaybeJsonify, maybeJsonify } from "../internal/maybe-jsonify";
@@ -56,6 +57,11 @@ interface QueryOptions extends AbortOptions {
      * The kinds of trace to ask the server to report with the answer. See `Query.trace()`.
      */
     trace?: readonly TraceKind[];
+    /**
+     * When the first request must be answered by, set by a caller which has already waited for
+     * the connection on the request timeout of its own, so that the limit is not started again.
+     */
+    deadline?: number;
 }
 
 type Collect<T extends unknown[], J extends boolean> = T extends []
@@ -331,11 +337,13 @@ export class Query<
         queries: number[],
     ): Promise<Collect<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#waiting(signal);
+        const waiting = this.#connectionWait(signal);
         let deadline = waiting.deadline;
 
         try {
             await raceAbort(this.#connection.ready(), waiting.signal);
+        } catch (error) {
+            throw waiting.unsent(error);
         } finally {
             waiting.dispose();
         }
@@ -491,10 +499,12 @@ export class Query<
 
         try {
             throwIfAborted(scope.signal);
-            const waiting = this.#waiting(scope.signal);
+            const waiting = this.#connectionWait(scope.signal);
 
             try {
                 await raceAbort(this.#connection.ready(), waiting.signal);
+            } catch (error) {
+                throw waiting.unsent(error);
             } finally {
                 waiting.dispose();
             }
@@ -573,10 +583,12 @@ export class Query<
 
     async *#frames<T>(signal: AbortSignal | undefined): AsyncIterable<Frame<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#waiting(signal);
+        const waiting = this.#connectionWait(signal);
 
         try {
             await raceAbort(this.#connection.ready(), waiting.signal);
+        } catch (error) {
+            throw waiting.unsent(error);
         } finally {
             waiting.dispose();
         }
@@ -653,10 +665,12 @@ export class Query<
         queries: number[],
     ): Promise<Responses<T, J>> {
         throwIfAborted(signal);
-        const waiting = this.#waiting(signal);
+        const waiting = this.#connectionWait(signal);
 
         try {
             await raceAbort(this.#connection.ready(), waiting.signal);
+        } catch (error) {
+            throw waiting.unsent(error);
         } finally {
             waiting.dispose();
         }
@@ -750,26 +764,14 @@ export class Query<
         }
     }
 
-    /**
-     * The signal to wait for the connection with, and the deadline it sets.
-     *
-     * When the connection counts that wait towards the request timeout, the wait is bounded by the
-     * timeout too, and the deadline is returned for the request which follows to be held to.
-     * Otherwise the wait is bounded by the signal alone, and the request gets the whole limit.
-     */
-    #waiting(signal: AbortSignal | undefined): {
-        signal: AbortSignal | undefined;
-        deadline: number | undefined;
-        dispose: () => void;
-    } {
-        const timeout = this.#options.requestTimeout ?? this.#connection.requestTimeout;
-
-        if (!timeout || !this.#connection.requestTimeoutIncludesWait) {
-            return { signal, deadline: undefined, dispose: () => {} };
-        }
-
-        const scope = abortScope(signal ? [signal] : [], timeout);
-        return { signal: scope.signal, deadline: Date.now() + timeout, dispose: scope.dispose };
+    /** Plans the wait for the connection, on this query's request timeout. See `connectionWait`. */
+    #connectionWait(signal: AbortSignal | undefined): ConnectionWait {
+        return connectionWait(
+            this.#connection,
+            signal,
+            this.#options.requestTimeout ?? this.#connection.requestTimeout,
+            this.#options.deadline,
+        );
     }
 
     /**
