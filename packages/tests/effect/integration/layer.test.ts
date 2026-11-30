@@ -4,13 +4,14 @@ import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Surreal } from "surrealdb";
+import * as Redacted from "effect/Redacted";
+import { RecordId, Surreal } from "surrealdb";
 import {
     SURREAL_PASS,
     SURREAL_PORT,
     SURREAL_USER,
 } from "../../surrealdb/integration/__helpers__/env";
-import { NAMESPACE, url } from "../helpers";
+import { freshDatabase, layerFor, NAMESPACE, outcome, provision, url } from "../helpers";
 
 describe("layers", () => {
     test("layerConfig reads its settings from Config, and signs in", async () => {
@@ -67,5 +68,79 @@ describe("layers", () => {
 
         expect(client.status).toBe("connected");
         await client.close();
+    });
+});
+
+describe("credentials", () => {
+    test('authWhen "request" works the credentials out for requests, not when connecting', async () => {
+        let resolved = 0;
+        const Db = SurrealClient.layer(url(), {
+            auth: Effect.sync(() => {
+                resolved++;
+                return { username: SURREAL_USER, password: Redacted.make(SURREAL_PASS) };
+            }),
+            authWhen: "request",
+        });
+
+        const [connected, info] = await Effect.runPromise(
+            Effect.gen(function* () {
+                const connected = resolved;
+                const info = yield* SurrealClient.request((db) => db.query("INFO FOR ROOT"));
+                return [connected, info] as const;
+            }).pipe(Effect.provide(Db)),
+        );
+
+        expect(connected).toBe(0);
+        expect(resolved).toBeGreaterThan(0);
+        expect(info).toBeDefined();
+    });
+
+    test('a failing credentials Effect with authWhen "request" fails the request with reason AuthenticationError', async () => {
+        const exit = await Effect.runPromiseExit(
+            SurrealClient.request((db) => db.query("INFO FOR ROOT")).pipe(
+                Effect.provide(
+                    SurrealClient.layer(url(), {
+                        auth: Effect.fail("vault unavailable"),
+                        authWhen: "request",
+                    }),
+                ),
+            ),
+        );
+
+        expect(outcome(exit)).toBe("AuthenticationError");
+    });
+
+    test("Redacted values inside record access variables are revealed when signing in", async () => {
+        const database = freshDatabase();
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                yield* provision(database);
+                yield* SurrealClient.request((db) =>
+                    db.query(
+                        `DEFINE ACCESS account ON DATABASE TYPE RECORD
+                            SIGNIN (SELECT * FROM user WHERE name = $name AND crypto::argon2::compare(pass, $pass));
+                        CREATE user:ada SET name = 'ada', pass = crypto::argon2::generate('secret');`,
+                    ),
+                );
+            }).pipe(Effect.provide(layerFor(database))),
+        );
+
+        const name = await Effect.runPromise(
+            SurrealClient.request((db) => db.query("RETURN [$access, $auth]")).pipe(
+                Effect.provide(
+                    SurrealClient.layer(url(), {
+                        connect: { namespace: NAMESPACE, database },
+                        auth: Effect.succeed({
+                            namespace: NAMESPACE,
+                            database,
+                            access: "account",
+                            variables: { name: "ada", pass: Redacted.make("secret") },
+                        }),
+                    }),
+                ),
+            ),
+        );
+
+        expect(name).toEqual([["account", new RecordId("user", "ada")]]);
     });
 });

@@ -392,7 +392,7 @@ jobs:
 
   test-effect:
     name: Test Effect
-    needs: build-sdk
+    needs: [build-sdk, build-node]
     runs-on: ubuntu-latest
     # Runs take about a minute, so 10 leaves ample headroom, as for the SDK's tests
     timeout-minutes: 10
@@ -440,6 +440,13 @@ jobs:
         with:
           name: sdk-build
           path: packages/sdk/dist/
+
+      # For the tests on the embedded engine
+      - name: Download Node build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: node-build
+          path: packages/node/dist/
 
       - name: Run tests
         run: cd packages/tests/effect && bun test --preload ./global.ts --reporter=junit --reporter-outfile=junit.xml

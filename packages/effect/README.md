@@ -95,7 +95,7 @@ const Db = SurrealClient.layer("wss://my-instance.aws-euw1.surreal.cloud", {
 });
 ```
 
-`connect` takes the SDK's `ConnectOptions`, and a `driver` option takes its `DriverOptions`, so every SDK option works here too. `auth` is an `Effect`, so credentials can come from a secrets service, and any of their fields can be `Redacted`.
+`connect` takes the SDK's `ConnectOptions`, and a `driver` option takes its `DriverOptions`, so every SDK option works here too. `auth` is an `Effect`, so credentials can come from a secrets service, and any of their fields, or of their record access `variables`, can be `Redacted`. It is worked out when connecting and on every reconnect, or with `authWhen: "request"`, for each request.
 
 To read the settings from configuration instead, use `layerConfig`:
 
@@ -169,7 +169,7 @@ const program = SurrealClient.request((db) => db.select(new Table("person"))).pi
 | `ServerError` | The server answered with an error. `kind` is its kind (most are `Internal` on SurrealDB 2.x), or `HTTP <status>` when an HTTP endpoint refused the request | For a transaction conflict |
 | `AuthenticationError` | A credential was refused (SurrealDB 3.0 and later), the layer's `auth` failed, or renewing the session failed | No |
 | `ConnectionError` | The connection failed. `delivery` says whether the request was sent | When it was never sent |
-| `TimeoutError` | A `.requestTimeout()` ran out | When it was never sent |
+| `TimeoutError` | A request's timeout ran out. `delivery` says whether the request was sent | When it was never sent |
 | `ProtocolError` | The server answered with something the protocol does not allow | No |
 | `UnsupportedError` | The engine or the server version cannot do this | No |
 | `DecodeError` | An answer did not match its schema | No |
@@ -179,7 +179,7 @@ const program = SurrealClient.request((db) => db.select(new Table("person"))).pi
 
 The SDK error is the reason's `cause`. Mistakes in the program itself, such as an invalid expression, are defects rather than failures.
 
-The client never sends a request twice by itself. A request cut off by a dropped connection fails with `delivery: "outcome-unknown"`, because the server may have applied it, and you decide whether to repeat it.
+The client never sends a request twice by itself. A request cut off by a dropped connection fails with `delivery: "outcome-unknown"`, because the server may have applied it, and you decide whether to repeat it. A request which timed out, or whose connection gave up, while it waited to be sent fails with `delivery: "never-sent"`, and is safe to repeat.
 
 ### Transactions
 
@@ -288,7 +288,7 @@ const report = SurrealClient.request((db) => db.query("SELECT * FROM report")).p
 );
 ```
 
-As with the SDK, this stops waiting, and nothing more: the server may carry on. A request's own `.requestTimeout(ms)` fails with a `TimeoutError` reason instead.
+As with the SDK, this stops waiting, and nothing more: the server may carry on. A request's own `.requestTimeout(ms)`, or the connection's `requestTimeout`, fails with a `TimeoutError` reason instead. Unlike the SDK's default, the layer counts the wait for a connection as part of that time, for signing in and authenticating too, so a request never waits longer than its timeout. Pass `requestTimeoutIncludesWait: false` in `connect` to start the timeout only once the request is sent.
 
 ### Embedded databases
 

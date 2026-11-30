@@ -69,7 +69,9 @@ describe("fromSdkError", () => {
         const unavailable = SurrealError.fromSdkError(new ConnectionUnavailableError());
         const written = SurrealError.fromSdkError(new CallTerminatedError({ sent: true }));
         const unwritten = SurrealError.fromSdkError(new CallTerminatedError({ sent: false }));
-        const unknown = SurrealError.fromSdkError(new ReconnectExhaustionError());
+        const unknown = SurrealError.fromSdkError(new CallTerminatedError());
+        // A call waiting for a connection which never came back was never written
+        const exhausted = SurrealError.fromSdkError(new ReconnectExhaustionError());
 
         expect(unavailable?.reason._tag === "ConnectionError" && unavailable.reason.delivery).toBe(
             "never-sent",
@@ -82,6 +84,9 @@ describe("fromSdkError", () => {
         );
         expect(unknown?.reason._tag === "ConnectionError" && unknown.reason.delivery).toBe(
             "outcome-unknown",
+        );
+        expect(exhausted?.reason._tag === "ConnectionError" && exhausted.reason.delivery).toBe(
+            "never-sent",
         );
 
         expect(unavailable?.isRetryable).toBe(true);
@@ -119,10 +124,21 @@ describe("fromSdkError", () => {
         expect(reasonOf(unavailable)?._tag).toBe("ConnectionError");
     });
 
-    test("a timeout of a request is a TimeoutError", () => {
+    test("a timeout of a request is a TimeoutError, never sent when 2.x says so", () => {
         const timeout = new DOMException("The operation timed out.", "TimeoutError");
+        const waiting = Object.assign(
+            new DOMException("The operation timed out.", "TimeoutError"),
+            {
+                sent: false,
+            },
+        );
 
-        expect(reasonOf(timeout)?._tag).toBe("TimeoutError");
+        const reason = reasonOf(timeout);
+        expect(reason?._tag).toBe("TimeoutError");
+        expect(reason?._tag === "TimeoutError" && reason.delivery).toBe("outcome-unknown");
+        const unsent = reasonOf(waiting);
+        expect(unsent?._tag === "TimeoutError" && unsent.delivery).toBe("never-sent");
+        expect(unsent?.isRetryable).toBe(true);
     });
 
     test("errors from another copy of the SDK are recognised by their marks and names", () => {

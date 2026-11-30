@@ -21,6 +21,13 @@ const liveQueries = SurrealClient.request((db) => db.query("INFO FOR TABLE count
     schema: Schema.Tuple([Schema.Struct({ lives: Schema.Record(Schema.String, Schema.Unknown) })]),
 }).pipe(Effect.map(([info]) => Object.keys(info.lives).length));
 
+/** Waits until the server holds `count` live queries on the counter table */
+const liveQueriesReach = (count: number) =>
+    Effect.gen(function* () {
+        while ((yield* liveQueries) !== count) yield* Effect.sleep("25 millis");
+        return count;
+    }).pipe(Effect.timeout("5 seconds"));
+
 describe("live", () => {
     test("delivers each change in order, decoded by a schema", async () => {
         const values = await runWith(
@@ -29,7 +36,7 @@ describe("live", () => {
                 const fiber = yield* SurrealClient.live((db) => db.live(counter), {
                     schema: Counter,
                 }).pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
-                yield* Effect.sleep("300 millis");
+                yield* liveQueriesReach(1);
                 yield* write(1);
                 yield* write(2);
                 yield* write(3);
@@ -50,12 +57,10 @@ describe("live", () => {
                     Stream.runDrain,
                     Effect.forkChild,
                 );
-                yield* Effect.sleep("300 millis");
-                const during = yield* liveQueries;
+                const during = yield* liveQueriesReach(1);
                 yield* write(1);
                 yield* Fiber.join(fiber);
-                yield* Effect.sleep("300 millis");
-                return [during, yield* liveQueries];
+                return [during, yield* liveQueriesReach(0)];
             }),
         );
 
@@ -71,10 +76,9 @@ describe("live", () => {
                     Stream.runDrain,
                     Effect.forkChild,
                 );
-                yield* Effect.sleep("300 millis");
+                yield* liveQueriesReach(1);
                 yield* Fiber.interrupt(fiber);
-                yield* Effect.sleep("300 millis");
-                return yield* liveQueries;
+                return yield* liveQueriesReach(0);
             }),
         );
 
@@ -94,7 +98,7 @@ describe("live", () => {
                     Effect.exit,
                     Effect.forkChild,
                 );
-                yield* Effect.sleep("300 millis");
+                yield* liveQueriesReach(1);
                 for (let n = 1; n <= 20; n++) yield* write(n);
                 return yield* Fiber.join(fiber).pipe(Effect.timeout("10 seconds"));
             }),
@@ -117,7 +121,7 @@ describe("live", () => {
                     Stream.runCollect,
                     Effect.forkChild,
                 );
-                yield* Effect.sleep("300 millis");
+                yield* liveQueriesReach(1);
                 for (let n = 1; n <= 20; n++) yield* write(n);
                 return [...(yield* Fiber.join(fiber).pipe(Effect.timeout("10 seconds")))];
             }),

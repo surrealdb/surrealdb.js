@@ -15,7 +15,14 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as Sdk from "surrealdb";
 import { Surreal } from "surrealdb";
-import { DecodeError, fromSdk, fromSdkError, SurrealError } from "./SurrealError";
+import {
+    DecodeError,
+    type FromSdkOptions,
+    fromSdk,
+    fromSdkError,
+    LiveQueryError,
+    SurrealError,
+} from "./SurrealError";
 
 // ---------------------------------------------------------------------------
 // The service
@@ -57,11 +64,14 @@ const openTransactionOf = (session: Sdk.SurrealSession) =>
         current && current.session === session ? current : undefined,
     );
 
-/** Where a query runs: the open transaction of the current session, or the session */
-const target = Effect.gen(function* () {
+/**
+ * Where a query runs: the open transaction of the current session, or the session. `session` is
+ * the session either way, for the span's attributes.
+ */
+const currentTarget = Effect.gen(function* () {
     const { session } = yield* SurrealClient;
     const tx = yield* openTransactionOf(session);
-    if (!tx) return { session, on: session as Sdk.SurrealSession | Sdk.SurrealTransaction };
+    if (!tx) return { session, runOn: session as Sdk.SurrealSession | Sdk.SurrealTransaction };
     if (!tx.open) {
         return yield* Effect.die(
             new Error(
@@ -69,11 +79,22 @@ const target = Effect.gen(function* () {
             ),
         );
     }
-    return { session, on: tx.transaction as Sdk.SurrealSession | Sdk.SurrealTransaction };
+    return { session, runOn: tx.transaction as Sdk.SurrealSession | Sdk.SurrealTransaction };
 });
 
+/**
+ * Dies when the current session has an open transaction: `what` would act on the session outside
+ * it, or nest a transaction, which 2.x cannot do.
+ */
+const refuseInTransaction = (session: Sdk.SurrealSession, what: string) =>
+    Effect.gen(function* () {
+        if (yield* openTransactionOf(session)) {
+            return yield* Effect.die(new Error(`${what} cannot run inside a transaction`));
+        }
+    });
+
 /** Reads a field of a session, which 2.x refuses to answer before the connection exists */
-const field = (read: () => string | undefined): string | undefined => {
+const readSafely = (read: () => string | undefined): string | undefined => {
     try {
         return read();
     } catch {
@@ -83,8 +104,8 @@ const field = (read: () => string | undefined): string | undefined => {
 
 const attributes = (session: Sdk.SurrealSession) => ({
     "db.system.name": "surrealdb",
-    "db.namespace": field(() => session.namespace),
-    "db.surrealdb.database": field(() => session.database),
+    "db.namespace": readSafely(() => session.namespace),
+    "db.surrealdb.database": readSafely(() => session.database),
 });
 
 /** The span name of a 2.x builder, from the `operation` it names */
@@ -104,7 +125,7 @@ const run = <A>(
     make: (signal: AbortSignal) => PromiseLike<A>,
     span: string | ((call: PromiseLike<A>) => string),
     session: Sdk.SurrealSession,
-    context: { readonly auth?: boolean } = {},
+    context: FromSdkOptions = {},
 ): Effect.Effect<A, SurrealError> =>
     Effect.suspend(() => {
         const controller = new AbortController();
@@ -125,15 +146,19 @@ const run = <A>(
 const decodeError = (cause: Schema.SchemaError) =>
     new SurrealError({ reason: new DecodeError({ cause, message: cause.message }) });
 
+/** Decodes one value with a Schema, failing with reason `DecodeError` */
+const decodeWith =
+    <S extends Schema.Top>(schema: S) =>
+    (value: unknown): Effect.Effect<S["Type"], SurrealError, S["DecodingServices"]> =>
+        Schema.decodeUnknownEffect(schema)(value).pipe(Effect.mapError(decodeError));
+
 /** Decodes an answer with an Effect Schema, failing with reason `DecodeError` */
 export const decode =
     <S extends Schema.Top>(schema: S) =>
     <E, R>(
         self: Effect.Effect<unknown, E, R>,
     ): Effect.Effect<S["Type"], E | SurrealError, R | S["DecodingServices"]> =>
-        Effect.flatMap(self, (value) =>
-            Schema.decodeUnknownEffect(schema)(value).pipe(Effect.mapError(decodeError)),
-        );
+        Effect.flatMap(self, decodeWith(schema));
 
 // ---------------------------------------------------------------------------
 // Requests
@@ -174,8 +199,12 @@ export function request(
     options: RequestOptions<Schema.Top> = {},
 ): Effect.Effect<unknown, SurrealError, unknown> {
     const call = Effect.gen(function* () {
-        const { session, on } = yield* target;
-        return yield* run((signal) => f(on.withSignal(signal)), options.span ?? spanName, session);
+        const { session, runOn } = yield* currentTarget;
+        return yield* run(
+            (signal) => f(runOn.withSignal(signal)),
+            options.span ?? spanName,
+            session,
+        );
     });
 
     return options.schema ? decode(options.schema)(call) : call;
@@ -205,9 +234,9 @@ export function stream(
 ): Stream.Stream<unknown, SurrealError, unknown> {
     const elements = Stream.unwrap(
         Effect.gen(function* () {
-            const { on } = yield* target;
+            const { runOn } = yield* currentTarget;
             const controller = yield* abortOnRelease;
-            const iterable = f(on.withSignal(controller.signal));
+            const iterable = f(runOn.withSignal(controller.signal));
             return Stream.fromAsyncIterable(iterable, (error) => error).pipe(
                 Stream.catch((error) => Stream.fromEffect(fromSdk()(error))),
             );
@@ -215,11 +244,7 @@ export function stream(
     );
 
     const schema = options.schema;
-    return schema
-        ? Stream.mapEffect(elements, (element) =>
-              Schema.decodeUnknownEffect(schema)(element).pipe(Effect.mapError(decodeError)),
-          )
-        : elements;
+    return schema ? Stream.mapEffect(elements, (element) => decodeWith(schema)(element)) : elements;
 }
 
 const abortOnRelease = Effect.acquireRelease(
@@ -233,7 +258,7 @@ const abortOnRelease = Effect.acquireRelease(
 
 /** A 2.x live query builder: `db.live(...)` or `db.liveOf(...)` */
 export interface LiveRequest extends PromiseLike<Sdk.LiveSubscription<unknown>> {
-    buffer(capacity: number, onOverflow?: "drop-oldest" | "error"): LiveRequest;
+    buffer(capacity: number, onOverflow?: Sdk.LiveOverflow): LiveRequest;
 }
 
 /** A notification of a change to a record */
@@ -251,10 +276,7 @@ export interface LiveOptions<S extends Schema.Top = never> {
      * oldest, or with `"error"` fail the Stream with reason `LiveQueryError` once it has read what
      * was held. Without it, a slow reader holds every notification it has not read.
      */
-    readonly buffer?: {
-        readonly capacity: number;
-        readonly onOverflow?: "drop-oldest" | "error";
-    };
+    readonly buffer?: Sdk.LiveBufferOptions;
     /**
      * What to do when a reconnect registers the live query again, which can miss changes:
      * carry on (`"continue"`, the default), emit a {@link Resubscribed} marker (`"mark"`), or fail
@@ -301,13 +323,13 @@ export function live(
     const events = Stream.callback<LiveChange<unknown> | Resubscribed, SurrealError, SurrealClient>(
         (queue) =>
             Effect.gen(function* () {
-                const { session, on } = yield* target;
+                const { session, runOn } = yield* currentTarget;
                 const controller = yield* abortOnRelease;
 
                 const subscription = yield* Effect.acquireRelease(
                     run(
                         (signal) => {
-                            const builder = f(on.withSignal(controller.signal));
+                            const builder = f(runOn.withSignal(controller.signal));
                             const bounded = buffer
                                 ? builder.buffer(buffer.capacity, buffer.onOverflow)
                                 : builder;
@@ -371,20 +393,21 @@ export function live(
         (event): Effect.Effect<LiveChange<unknown> | Resubscribed, SurrealError, unknown> =>
             event.action === "RESUBSCRIBED"
                 ? Effect.succeed(event)
-                : Schema.decodeUnknownEffect(schema)(event.value).pipe(
+                : decodeWith(schema)(event.value).pipe(
                       Effect.map((value) => ({ ...event, value })),
-                      Effect.mapError(decodeError),
                   ),
     );
 }
 
+/** Ends a live Stream with `resubscribe: "fail"` when a reconnect registered the query again */
 const resubscribed = () =>
-    fromSdkError(
-        Object.assign(new Error("The live query was registered again after a reconnect"), {
-            name: "LiveSubscriptionError",
-            [Symbol.for("surrealdb.SurrealError")]: true,
+    new SurrealError({
+        reason: new LiveQueryError({
+            cause: undefined,
+            message:
+                "The live query was registered again after a reconnect, and may have missed changes",
         }),
-    ) as SurrealError;
+    });
 
 // ---------------------------------------------------------------------------
 // Session calls
@@ -397,15 +420,11 @@ const resubscribed = () =>
 const sessionCall = <A>(
     name: string,
     f: (session: Sdk.SurrealSession) => PromiseLike<A>,
-    context: { readonly auth?: boolean } = {},
+    context: FromSdkOptions = {},
 ): Effect.Effect<A, SurrealError, SurrealClient> =>
     Effect.gen(function* () {
         const { session } = yield* SurrealClient;
-        if (yield* openTransactionOf(session)) {
-            return yield* Effect.die(
-                new Error(`${name} changes the session, and cannot run inside a transaction`),
-            );
-        }
+        yield* refuseInTransaction(session, name);
         return yield* Effect.uninterruptible(
             run(() => f(session), `surrealdb.${name}`, session, context),
         );
@@ -466,11 +485,7 @@ export const transaction = (
 ): Effect.Effect<ReadonlyArray<unknown>, SurrealError, SurrealClient> =>
     Effect.gen(function* () {
         const { session } = yield* SurrealClient;
-        if (yield* openTransactionOf(session)) {
-            return yield* Effect.die(
-                new Error("transaction([...]) cannot run inside a transaction"),
-            );
-        }
+        yield* refuseInTransaction(session, "transaction([...])");
         return yield* run(
             (signal) => session.withSignal(signal).transaction([...queries]),
             "surrealdb.transaction",
@@ -494,9 +509,7 @@ export const withTransaction = <A, E, R>(
 ): Effect.Effect<A, E | SurrealError, R | SurrealClient> =>
     Effect.gen(function* () {
         const { session } = yield* SurrealClient;
-        if (yield* openTransactionOf(session)) {
-            return yield* Effect.die(new Error("Transactions cannot be nested"));
-        }
+        yield* refuseInTransaction(session, "withTransaction");
         return yield* Effect.acquireUseRelease(
             run(
                 (signal) => session.withSignal(signal).beginTransaction(),
@@ -568,21 +581,22 @@ export const withSession = <A, E, R>(
 
 const STATUS_EVENTS = ["connecting", "connected", "reconnecting", "disconnected"] as const;
 
+/** Runs `subscribe` while the Stream reads, and calls each stop it returns when it ends */
+const subscribed = (subscribe: () => ReadonlyArray<() => void>) =>
+    Effect.acquireRelease(Effect.sync(subscribe), (stops) =>
+        Effect.sync(() => stops.forEach((stop) => stop())),
+    );
+
 /** The status of the connection: the current one, then each change */
 export const status: Stream.Stream<Sdk.ConnectionStatus, never, SurrealClient> = Stream.unwrap(
     Effect.map(SurrealClient, ({ connection }) =>
         Stream.callback<Sdk.ConnectionStatus>((queue) =>
-            Effect.acquireRelease(
-                Effect.sync(() => {
-                    Queue.offerUnsafe(queue, connection.status);
-                    return STATUS_EVENTS.map((event) =>
-                        connection.subscribe(event, () =>
-                            Queue.offerUnsafe(queue, connection.status),
-                        ),
-                    );
-                }),
-                (stops) => Effect.sync(() => stops.forEach((stop) => stop())),
-            ),
+            subscribed(() => {
+                Queue.offerUnsafe(queue, connection.status);
+                return STATUS_EVENTS.map((event) =>
+                    connection.subscribe(event, () => Queue.offerUnsafe(queue, connection.status)),
+                );
+            }),
         ).pipe(Stream.changes),
     ),
 );
@@ -595,7 +609,11 @@ export type SurrealEvent =
           readonly namespace: string | null;
           readonly database: string | null;
       }
-    | { readonly _tag: "Error"; readonly error: SurrealError | unknown };
+    | {
+          readonly _tag: "Error";
+          /** A `SurrealError`, or the 2.x error itself when it is a programming error */
+          readonly error: SurrealError | Error;
+      };
 
 /**
  * The current session's `auth` and `using` events, and the connection's `error` events. A failure
@@ -604,27 +622,24 @@ export type SurrealEvent =
 export const events: Stream.Stream<SurrealEvent, never, SurrealClient> = Stream.unwrap(
     Effect.map(SurrealClient, ({ connection, session }) =>
         Stream.callback<SurrealEvent>((queue) =>
-            Effect.acquireRelease(
-                Effect.sync(() => [
-                    session.subscribe("auth", (tokens) =>
-                        Queue.offerUnsafe(queue, { _tag: "Auth", tokens }),
-                    ),
-                    session.subscribe("using", (using) =>
-                        Queue.offerUnsafe(queue, {
-                            _tag: "Using",
-                            namespace: using.namespace ?? null,
-                            database: using.database ?? null,
-                        }),
-                    ),
-                    connection.subscribe("error", (error) =>
-                        Queue.offerUnsafe(queue, {
-                            _tag: "Error",
-                            error: fromSdkError(error) ?? error,
-                        }),
-                    ),
-                ]),
-                (stops) => Effect.sync(() => stops.forEach((stop) => stop())),
-            ),
+            subscribed(() => [
+                session.subscribe("auth", (tokens) =>
+                    Queue.offerUnsafe(queue, { _tag: "Auth", tokens }),
+                ),
+                session.subscribe("using", (using) =>
+                    Queue.offerUnsafe(queue, {
+                        _tag: "Using",
+                        namespace: using.namespace ?? null,
+                        database: using.database ?? null,
+                    }),
+                ),
+                connection.subscribe("error", (error) =>
+                    Queue.offerUnsafe(queue, {
+                        _tag: "Error",
+                        error: fromSdkError(error) ?? error,
+                    }),
+                ),
+            ]),
         ),
     ),
 );
@@ -708,19 +723,29 @@ type WithRedacted<T> = {
     [K in keyof T]: T[K] extends string ? T[K] | Redacted.Redacted<string> : T[K];
 };
 
-/** Any 2.x credential, with any of its string fields optionally `Redacted` */
+/**
+ * Any 2.x credential, with any of its string fields, and any value of its record access
+ * `variables`, optionally `Redacted`
+ */
 export type Credentials = WithRedacted<Sdk.AnyAuth> | Sdk.Token | Redacted.Redacted<string>;
 
-const reveal = (credentials: Credentials): Sdk.AnyAuth | Sdk.Token => {
-    if (typeof credentials === "string") return credentials;
-    if (Redacted.isRedacted(credentials)) return Redacted.value(credentials) as string;
+/** Reveals every `Redacted` value, in the credentials and in plain objects inside them */
+const revealDeep = (value: unknown): unknown => {
+    if (Redacted.isRedacted(value)) return Redacted.value(value);
+    if (
+        typeof value !== "object" ||
+        value === null ||
+        Object.getPrototypeOf(value) !== Object.prototype
+    ) {
+        return value;
+    }
     return Object.fromEntries(
-        Object.entries(credentials).map(([key, value]) => [
-            key,
-            Redacted.isRedacted(value) ? Redacted.value(value) : value,
-        ]),
-    ) as Sdk.AnyAuth;
+        Object.entries(value).map(([key, field]) => [key, revealDeep(field)]),
+    );
 };
+
+const reveal = (credentials: Credentials): Sdk.AnyAuth | Sdk.Token =>
+    revealDeep(credentials) as Sdk.AnyAuth | Sdk.Token;
 
 /** Options of {@link layer} */
 export interface LayerOptions<E = never, R = never> {
@@ -779,6 +804,9 @@ export const layer = <E = never, R = never>(
                         connection.connect(url, {
                             ...options.connect,
                             reconnect: safeReconnect(options.connect?.reconnect),
+                            // A request's limit covers its wait for a connection, unless asked not to
+                            requestTimeoutIncludesWait:
+                                options.connect?.requestTimeoutIncludesWait ?? true,
                             authentication: resolve && {
                                 resolve,
                                 when: options.authWhen ?? "connect",
@@ -828,13 +856,16 @@ export const layerConfig = (
 ): Layer.Layer<SurrealClient, SurrealError | Config.ConfigError> =>
     Layer.unwrap(
         Effect.gen(function* () {
-            const c = yield* Config.unwrap(config);
-            return layer(c.url, {
+            const settings = yield* Config.unwrap(config);
+            return layer(settings.url, {
                 driver: options.driver,
-                connect: { namespace: c.namespace, database: c.database },
+                connect: { namespace: settings.namespace, database: settings.database },
                 auth:
-                    c.username && c.password
-                        ? Effect.succeed({ username: c.username, password: c.password })
+                    settings.username && settings.password
+                        ? Effect.succeed({
+                              username: settings.username,
+                              password: settings.password,
+                          })
                         : undefined,
             });
         }),

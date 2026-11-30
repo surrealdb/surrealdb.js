@@ -59,6 +59,28 @@ describe("request", () => {
         expect(outcome(exit)).toBe("DecodeError");
     });
 
+    test("a run() whose answer fails its returns() schema is reason DecodeError", async () => {
+        // A Standard Schema, as 2.x's builders take
+        const aString = {
+            "~standard": {
+                version: 1 as const,
+                vendor: "test",
+                validate: (value: unknown) =>
+                    typeof value === "string"
+                        ? { value }
+                        : { issues: [{ message: "Expected a string" }] },
+            },
+        };
+
+        const exit = await runWith(
+            SurrealClient.request((db) => db.run("string::len", ["abc"]).returns(aString)).pipe(
+                Effect.exit,
+            ),
+        );
+
+        expect(outcome(exit)).toBe("DecodeError");
+    });
+
     test("a server error is reason ServerError, with its kind", async () => {
         const error = await runWith(
             SurrealClient.request((db) => db.query("THROW 'nope'")).pipe(Effect.flip),

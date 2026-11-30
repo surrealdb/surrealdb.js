@@ -292,7 +292,7 @@ export const fromSdkError = (
 
     // The TimeoutError of `AbortSignal.timeout()`, which a request timeout aborts with
     if (nameOf(error) === "TimeoutError") {
-        return of(new TimeoutError({ ...base, delivery: "outcome-unknown" }));
+        return of(new TimeoutError({ ...base, delivery: deliveryOf(error) }));
     }
 
     return undefined;
