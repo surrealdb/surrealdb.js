@@ -1,4 +1,14 @@
 import {
+    Colour,
+    chunkFour,
+    formatArray,
+    INSPECT,
+    type Inspect,
+    type InspectOptions,
+    paint,
+    plural,
+} from "../internal/inspect.ts";
+import {
     GEOMETRY_COLLECTION_SYMBOL,
     GEOMETRY_LINE_SYMBOL,
     GEOMETRY_MULTI_LINE_SYMBOL,
@@ -106,6 +116,11 @@ export class GeometryPoint extends Geometry {
         return this.point[0] === geometry.point[0] && this.point[1] === geometry.point[1];
     }
 
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its coordinates. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(fmtPoint(this), Colour.yellow, options);
+    }
+
     clone(): GeometryPoint {
         return new GeometryPoint([...this.point]);
     }
@@ -173,6 +188,23 @@ export class GeometryLine extends Geometry {
         }
 
         return true;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its point count, or its points from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `Line(${plural(this.line.length, "point", "pts")})`
+                : formatArray<GeometryPoint>(options, {
+                      items: this.line,
+                      formatter: fmtPoint,
+                      ...(options.compact ? { chunking: chunkFour } : {}),
+                      prefix: "Line[",
+                      separator: " → ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
     }
 
     clone(): GeometryLine {
@@ -245,6 +277,26 @@ export class GeometryPolygon extends Geometry {
         return true;
     }
 
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its ring count, or its rings from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions, inspect: Inspect): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `Polygon(${plural(this.polygon.length, "ring")})`
+                : formatArray(options, {
+                      items: this.polygon,
+                      formatter: (l) =>
+                          depth === 2
+                              ? `Ring(${plural(l.line.length, "point", "pts")})`
+                              : inspect(l, { ...options, colors: false }).replace(/Line/, "Ring"),
+                      inline: 0,
+                      prefix: "Polygon[",
+                      separator: ", ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
+    }
+
     clone(): GeometryPolygon {
         return new GeometryPolygon(
             this.polygon.map((p) => p.clone()) as [GeometryLine, ...GeometryLine[]],
@@ -304,6 +356,22 @@ export class GeometryMultiPoint extends Geometry {
         }
 
         return true;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its point count, or its points from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `MultiPoint(${plural(this.points.length, "point")})`
+                : formatArray(options, {
+                      items: this.points,
+                      formatter: fmtPoint,
+                      prefix: "MultiPoint[",
+                      separator: ", ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
     }
 
     clone(): GeometryMultiPoint {
@@ -371,6 +439,26 @@ export class GeometryMultiLine extends Geometry {
         }
 
         return true;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its line count, or its lines from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions, inspect: Inspect): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `MultiLine(${plural(this.lines.length, "line")})`
+                : formatArray(options, {
+                      items: this.lines,
+                      formatter: (l) =>
+                          depth === 2
+                              ? `Line(${plural(l.line.length, "point", "pts")})`
+                              : inspect(l, { ...options, colors: false }),
+                      inline: 0,
+                      prefix: "MultiLine[",
+                      separator: ", ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
     }
 
     clone(): GeometryMultiLine {
@@ -445,6 +533,26 @@ export class GeometryMultiPolygon extends Geometry {
         return true;
     }
 
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its polygon count, or its polygons from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions, inspect: Inspect): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `MultiPolygon(${plural(this.polygons.length, "polygon")})`
+                : formatArray(options, {
+                      items: this.polygons,
+                      formatter: (p) =>
+                          depth === 2
+                              ? `Polygon(${plural(p.polygon.length, "ring")})`
+                              : inspect(p, { ...options, colors: false }),
+                      inline: 0,
+                      prefix: "MultiPolygon[",
+                      separator: ", ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
+    }
+
     clone(): GeometryMultiPolygon {
         return new GeometryMultiPolygon(
             this.polygons.map((p) => p.clone()) as [GeometryPolygon, ...GeometryPolygon[]],
@@ -502,6 +610,23 @@ export class GeometryCollection extends Geometry {
         }
 
         return true;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its member count, or its members from depth 2. */
+    [INSPECT](_depth: number, options: InspectOptions, inspect: Inspect): string {
+        const depth = options.depth ?? 0;
+        const text =
+            depth < 2
+                ? `Collection(${plural(this.collection.length, "geometry", "geometries")})`
+                : formatArray(options, {
+                      items: this.collection,
+                      formatter: (g) => inspect(g, { ...options, colors: false, depth: depth - 1 }),
+                      inline: 0,
+                      prefix: "Collection[",
+                      separator: ", ",
+                      suffix: "]",
+                  });
+        return paint(text, Colour.yellow, options);
     }
 
     clone(): GeometryCollection {
@@ -567,3 +692,8 @@ export type GeoJsonCollection = {
     type: "GeometryCollection";
     geometries: GeoJson[];
 };
+
+/** A point as 2.2.2's `util.inspect` form wrote it. */
+function fmtPoint(p: GeometryPoint): string {
+    return `(${p.point[0]}, ${p.point[1]})`;
+}

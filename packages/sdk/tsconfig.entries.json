@@ -1,0 +1,13 @@
+{
+    // Used to bundle the declarations of the 3.0 entries other than the core. The package's own
+    // name is mapped to the built core as it appears under node_modules, so the bundler treats
+    // it as a library and keeps it as an import instead of copying its types.
+    "extends": "../../tsconfig.json",
+    "compilerOptions": {
+        "isolatedDeclarations": false,
+        "types": ["bun"],
+        "paths": {
+            "surrealdb": ["../../node_modules/surrealdb/dist/index.d.ts"]
+        }
+    }
+}

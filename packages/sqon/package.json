@@ -1,6 +1,6 @@
 {
     "name": "@surrealdb/sqon",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "type": "module",
     "license": "Apache-2.0",
     "description": "SQON value types and codecs for SurrealDB.",
@@ -13,15 +13,19 @@
         "build": "bun run build.ts",
         "bench": "bun run src/codec/text/parser.bench.ts && bun run src/codec/shaped/shaped.bench.ts",
         "bench:shaped": "bun run src/codec/shaped/shaped.bench.ts",
-        "deploy": "bun run ../../scripts/publish.ts"
+        "bench:wire": "bun run src/codec/wire.bench.ts",
+        "deploy": "bun run ../../scripts/publish.ts",
+        "prepare": "bun ../../scripts/prepare.ts"
+    },
+    "engines": {
+        "node": ">=22.19.0"
     },
     "devDependencies": {
         "@types/bun": "^1.2.21",
         "mitata": "^1.0.34"
     },
     "peerDependencies": {
-        "typescript": "^5.0.0",
-        "tslib": "^2.6.3"
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta"
     },
     "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",

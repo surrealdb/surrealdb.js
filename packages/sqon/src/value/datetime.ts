@@ -1,5 +1,8 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidDateError } from "../errors.ts";
+import { DATE_SECONDS_LIMIT, formatIsoSeconds, parseDateTime } from "../internal/calendar.ts";
+import { NANOS_PER_SECOND, type SubSecond, split } from "../internal/epoch.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { DATETIME_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Duration } from "./duration.ts";
 import { Value } from "./value.ts";
@@ -8,7 +11,20 @@ import { Value } from "./value.ts";
 const NANOSECOND = 1n;
 const MICROSECOND = 1000n * NANOSECOND;
 const MILLISECOND = 1000n * MICROSECOND;
-const SECOND = 1000n * MILLISECOND;
+const SECOND = NANOS_PER_SECOND;
+
+/**
+ * The high-resolution clock of Node and Bun, `process.hrtime.bigint`, where the engine has one.
+ * It is read through `globalThis`, so the package needs no Node types to compile.
+ */
+const hrtime: (() => bigint) | undefined = (() => {
+    // A type assertion at a boundary: `process` is a global of some engines only, where
+    // `hrtime.bigint` gives a bigint; that it is a function is checked before it is used
+    const clock = (globalThis as { process?: { hrtime?: { bigint?: () => bigint } } }).process
+        ?.hrtime;
+    const read = clock?.bigint;
+    return typeof read === "function" ? () => read.call(clock) : undefined;
+})();
 
 export type DateTimeTuple = [number | bigint, number | bigint];
 
@@ -21,15 +37,15 @@ export class DateTime extends Value {
     }
 
     private readonly _seconds: bigint;
-    private readonly _nanoseconds: bigint;
+    /** Never negative: a moment before 1970 is the second below it and a fraction forwards */
+    private readonly _nanoseconds: SubSecond;
 
-    private static loadHr =
-        typeof process !== "undefined" && process.hrtime
-            ? {
-                  ns: process.hrtime.bigint(),
-                  ms: BigInt(Date.now()),
-              }
-            : undefined;
+    private static loadHr = hrtime
+        ? {
+              ns: hrtime(),
+              ms: BigInt(Date.now()),
+          }
+        : undefined;
 
     /**
      * Constructs a new DateTime with the current time, equivalent to `DateTime.now()`
@@ -87,27 +103,18 @@ export class DateTime extends Value {
             if (Number.isNaN(time)) {
                 throw new InvalidDateError(input);
             }
-            const s = BigInt(Math.floor(time / 1000));
-            const ns = BigInt((time % 1000) * 1000000);
-            this._seconds = s;
-            this._nanoseconds = ns;
+            [this._seconds, this._nanoseconds] = split(0n, BigInt(time) * MILLISECOND);
         } else if (typeof input === "string") {
             const [s, ns] = DateTime.parseString(input);
-            this._seconds = s;
-            this._nanoseconds = ns;
+            [this._seconds, this._nanoseconds] = split(s, ns);
         } else if (typeof input === "number") {
-            this._seconds = BigInt(Math.floor(input));
-            this._nanoseconds = 0n;
+            [this._seconds, this._nanoseconds] = split(BigInt(Math.floor(input)), 0n);
         } else if (typeof input === "bigint") {
-            this._seconds = input;
-            this._nanoseconds = 0n;
+            [this._seconds, this._nanoseconds] = split(input, 0n);
         } else {
             const s = typeof input[0] === "bigint" ? input[0] : BigInt(Math.floor(input[0] ?? 0));
             const ns = typeof input[1] === "bigint" ? input[1] : BigInt(Math.floor(input[1] ?? 0));
-
-            const totalSeconds = s + ns / SECOND;
-            this._seconds = totalSeconds;
-            this._nanoseconds = ns % SECOND;
+            [this._seconds, this._nanoseconds] = split(s, ns);
         }
         markSymbol(this, DATETIME_SYMBOL);
     }
@@ -131,6 +138,11 @@ export class DateTime extends Value {
         return this.toISOString();
     }
 
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its ISO text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toISOString(), Colour.purple, options);
+    }
+
     /**
      * Converts the datetime to a tuple
      */
@@ -142,10 +154,15 @@ export class DateTime extends Value {
      * Formats the datetime as an ISO 8601 string
      */
     toISOString(): string {
-        const totalMilliseconds =
-            Number(this._seconds) * 1000 + Number(this._nanoseconds) / 1000000;
-        const date = new Date(totalMilliseconds);
-        const isoString = date.toISOString();
+        // The whole seconds are formatted by Date and the fraction is written after them, so a
+        // moment before 1970 is never rounded into the wrong second. Past what `Date` holds,
+        // where it throws, the second is written by the same rule, so that a datetime can always
+        // be read out and the codecs refuse it as out of range rather than throw
+        const s = this._seconds;
+        const isoString =
+            s >= -DATE_SECONDS_LIMIT && s <= DATE_SECONDS_LIMIT
+                ? new Date(Number(s) * 1000).toISOString()
+                : formatIsoSeconds(s);
 
         if (this._nanoseconds === 0n) {
             return isoString;
@@ -173,46 +190,14 @@ export class DateTime extends Value {
      * @returns [seconds, nanoseconds] tuple
      */
     static parseString(input: string): [bigint, bigint] {
-        const isoRegex = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z?$/;
-        const match = input.match(isoRegex);
-
-        if (match) {
-            const [, year, month, day, hour, minute, second, fraction] = match;
-
-            const baseIsoString = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`;
-            const baseDate = new Date(baseIsoString);
-            const baseTimestamp = baseDate.getTime();
-
-            if (Number.isNaN(baseTimestamp)) {
-                throw new InvalidDateError(baseDate);
-            }
-
-            const seconds = BigInt(Math.floor(baseTimestamp / 1000));
-            let nanoseconds = 0n;
-
-            if (fraction) {
-                const fractionLength = fraction.length;
-                if (fractionLength <= 3) {
-                    nanoseconds = BigInt(fraction.padEnd(3, "0")) * 1000000n;
-                } else if (fractionLength <= 6) {
-                    nanoseconds = BigInt(fraction.padEnd(6, "0")) * 1000n;
-                } else {
-                    nanoseconds = BigInt(fraction.padEnd(9, "0"));
-                }
-            }
-
-            return [seconds, nanoseconds];
+        // Read by the server's rule, with no fallback to `Date.parse`: that rolled 2023-02-29
+        // into March, dropped every digit past the millisecond and read a time with no zone in
+        // the machine's own zone
+        const parsed = parseDateTime(input);
+        if (parsed === undefined) {
+            throw new InvalidDateError(`Invalid datetime format: ${input}`);
         }
-
-        const timestamp = Date.parse(input);
-
-        if (!Number.isNaN(timestamp)) {
-            const seconds = BigInt(Math.floor(timestamp / 1000));
-            const nanoseconds = BigInt((timestamp % 1000) * 1000000);
-            return [seconds, nanoseconds];
-        }
-
-        throw new InvalidDateError(`Invalid datetime format: ${input}`);
+        return [parsed[0], parsed[1]];
     }
 
     /**
@@ -223,15 +208,10 @@ export class DateTime extends Value {
      */
     add(duration: Duration): DateTime {
         const [durSeconds, durNanoseconds] = duration.toCompact();
-        let newSeconds = this._seconds + (durSeconds || 0n);
-        let newNanoseconds = this._nanoseconds + (durNanoseconds || 0n);
-
-        if (newNanoseconds >= SECOND) {
-            newSeconds += 1n;
-            newNanoseconds -= SECOND;
-        }
-
-        return new DateTime([newSeconds, newNanoseconds]);
+        return new DateTime([
+            this._seconds + (durSeconds || 0n),
+            this._nanoseconds + (durNanoseconds || 0n),
+        ]);
     }
 
     /**
@@ -242,15 +222,10 @@ export class DateTime extends Value {
      */
     sub(duration: Duration): DateTime {
         const [durSeconds, durNanoseconds] = duration.toCompact();
-        let newSeconds = this._seconds - (durSeconds || 0n);
-        let newNanoseconds = this._nanoseconds - (durNanoseconds || 0n);
-
-        if (newNanoseconds < 0n) {
-            newSeconds -= 1n;
-            newNanoseconds += SECOND;
-        }
-
-        return new DateTime([newSeconds, newNanoseconds]);
+        return new DateTime([
+            this._seconds - (durSeconds || 0n),
+            this._nanoseconds - (durNanoseconds || 0n),
+        ]);
     }
 
     /**
@@ -307,7 +282,7 @@ export class DateTime extends Value {
      */
     static fromEpochNanoseconds(ns: number | bigint): DateTime {
         const n = typeof ns === "bigint" ? ns : BigInt(Math.floor(ns));
-        return new DateTime([n / SECOND, n % SECOND]);
+        return new DateTime([0n, n]);
     }
 
     /**
@@ -344,8 +319,8 @@ export class DateTime extends Value {
      * Returns a new DateTime representing the current time
      */
     static now(): DateTime {
-        if (DateTime.loadHr) {
-            const diffNs = process.hrtime.bigint() - DateTime.loadHr.ns;
+        if (DateTime.loadHr && hrtime) {
+            const diffNs = hrtime() - DateTime.loadHr.ns;
             const totalNanoseconds = DateTime.loadHr.ms * 1000000n + diffNs;
             const seconds = totalNanoseconds / 1000000000n;
             const nanoseconds = totalNanoseconds % 1000000000n;

@@ -1,6 +1,6 @@
 {
     "name": "surrealdb",
-    "version": "2.2.2",
+    "version": "3.0.0-alpha.3",
     "type": "module",
     "license": "Apache-2.0",
     "description": "The official SurrealDB SDK for JavaScript.",
@@ -17,32 +17,44 @@
     },
     "scripts": {
         "build": "bun run build.ts",
-        "deploy": "bun run ../../scripts/publish.ts"
+        "deploy": "bun run ../../scripts/publish.ts",
+        "prepare": "bun ../../scripts/prepare.ts"
+    },
+    "engines": {
+        "node": ">=22.19.0"
     },
     "devDependencies": {
+        "@surrealdb/connection": "workspace:^",
+        "@surrealdb/sqon": "workspace:^",
         "@types/bun": "^1.2.21",
-        "@types/node": "^24.3.0",
-        "compare-versions": "^6.1.1"
+        "@types/node": "^24.3.0"
     },
     "peerDependencies": {
-        "typescript": "^5.0.0 || ^6.0.0",
-        "tslib": "^2.6.3"
+        "effect": "^4.1.7",
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta"
     },
     "dependencies": {
-        "@surrealdb/sqon": "workspace:^"
+        "@surrealdb/cbor": "2.0.0-alpha.4",
+        "uuidv7": "^1.0.1"
     },
-    "types": "./dist/surrealdb.d.ts",
-    "main": "./dist/surrealdb.mjs",
+    "types": "./dist/index.d.ts",
+    "main": "./dist/index.mjs",
     "exports": {
         ".": {
-            "node": {
-                "types": "./dist/surrealdb.d.ts",
-                "import": "./dist/surrealdb.server.mjs",
-                "require": "./dist/surrealdb.server.cjs"
-            },
-            "types": "./dist/surrealdb.d.ts",
-            "require": "./dist/surrealdb.cjs",
-            "import": "./dist/surrealdb.mjs"
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.mjs"
+        },
+        "./schema": {
+            "types": "./dist/schema.d.ts",
+            "default": "./dist/schema.mjs"
+        },
+        "./promise": {
+            "types": "./dist/promise.d.ts",
+            "default": "./dist/promise.mjs"
+        },
+        "./testing": {
+            "types": "./dist/testing.d.ts",
+            "default": "./dist/testing.mjs"
         }
     },
     "files": [

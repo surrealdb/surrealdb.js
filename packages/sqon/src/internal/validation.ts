@@ -1,14 +1,33 @@
 import { type Bound, BoundExcluded, BoundIncluded } from "../utils/range.ts";
 import { type RecordIdValue, Table, Uuid } from "../value/index.ts";
 
+const MIN_I64 = -(2n ** 63n);
+const MAX_I64 = 2n ** 63n - 1n;
+
+/**
+ * Whether `num` can be a record id key: the server's number keys are integers of `i64`. Its
+ * text reads digits past them as a string key, and it refuses a fraction, `NaN` and the
+ * infinities.
+ */
+export function isRecordIdNumber(num: number | bigint): boolean {
+    if (typeof num === "bigint") return num >= MIN_I64 && num <= MAX_I64;
+    // Every safe integer is within i64, which is nearly every key, so only the rest are widened
+    if (Number.isSafeInteger(num)) return true;
+    if (!Number.isInteger(num)) return false;
+    const whole = BigInt(num);
+    return whole >= MIN_I64 && whole <= MAX_I64;
+}
+
+/** Whether `v` can be the key of a record id: a number only when `isRecordIdNumber` says so */
 export function isValidIdPart(v: unknown): v is RecordIdValue {
     if (v instanceof Uuid) return true;
 
     switch (typeof v) {
         case "string":
+            return true;
         case "number":
         case "bigint":
-            return true;
+            return isRecordIdNumber(v);
         case "object":
             if (v === null) return false;
             if (Array.isArray(v)) return true;

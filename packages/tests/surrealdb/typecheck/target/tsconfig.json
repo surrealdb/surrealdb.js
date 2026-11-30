@@ -1,0 +1,7 @@
+{
+    // `bun run v3:target`: the examples and the negative cases of the target, against the real
+    // source of every entry, as `../tsconfig.json` maps them. They moved here from `v3/target`
+    // at the switch, when its declarations were deleted. `bun run v3:types` checks them too.
+    "extends": "../tsconfig.json",
+    "include": ["*.ts"]
+}

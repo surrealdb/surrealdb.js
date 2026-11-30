@@ -19,14 +19,15 @@
     "scripts": {
         "build": "bun run build.ts",
         "generate": "bun run generate.ts",
-        "deploy": "bun run ../../scripts/publish.ts"
+        "deploy": "bun run ../../scripts/publish.ts",
+        "prepare": "bun ../../scripts/prepare.ts"
     },
     "devDependencies": {
         "@types/bun": "^1.2.21",
         "openapi-typescript": "^7.10.0"
     },
     "peerDependencies": {
-        "typescript": "^5.0.0 || ^6.0.0"
+        "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta"
     },
     "types": "./dist/memory.d.ts",
     "main": "./dist/memory.mjs",

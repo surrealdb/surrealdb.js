@@ -12,6 +12,23 @@ export class StrictReader extends Reader {
     /** The additional information of the item read last: 25, 26 or 27 for a float */
     info = 0;
 
+    readonly #length: number;
+
+    constructor(buffer: Uint8Array) {
+        super(buffer);
+        this.#length = buffer.length;
+    }
+
+    /**
+     * Whether every byte has been read. The base reader keeps its place in `_pos`, which its
+     * declarations mark private; it is read here, at run time, rather than by provoking the
+     * exception a read past the end throws, which would cost every decode.
+     */
+    get atEnd(): boolean {
+        const position: unknown = Reflect.get(this, "_pos");
+        return typeof position === "number" && position >= this.#length;
+    }
+
     override readMajor(): [Major, number] {
         const head = super.readMajor();
         [this.major, this.info] = head;

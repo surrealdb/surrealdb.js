@@ -7,6 +7,8 @@
 <h1 align="center">SurrealDB JavaScript SDK</h1><br/>
 <p align="center">Connect to remote and embedded SurrealDB instances</p>
 
+> This is 3.0, an Effect-native port of the SDK, built on a contributor's fork. It is a proposal: SurrealDB has not reviewed or released it. See [`MIGRATING.md`](./MIGRATING.md) for the way from 2.x.
+
 <br>
 
 <p align="center">
@@ -58,6 +60,7 @@ This monorepo publishes several npm packages. Most applications only need **`sur
 | Package | npm | Description | Readme |
 | --- | --- | --- | --- |
 | **`surrealdb`** | [`surrealdb`](https://www.npmjs.com/package/surrealdb) | Official database client - connect, query, live subscriptions, sessions | [Read more](./packages/sdk/README.md) |
+| **`@surrealdb/connection`** | not published on its own | The connection machine the client runs; bundled into `surrealdb` | |
 | **`@surrealdb/sqon`** | [`@surrealdb/sqon`](https://www.npmjs.com/package/@surrealdb/sqon) | Value types, CBOR/JSON codecs, and core utilities (re-exported by `surrealdb`) | [Read more](./packages/sqon/README.md) |
 | **`@surrealdb/wasm`** | [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) | Embedded SurrealDB engine for browsers (`mem://`, `indxdb://`) | [Read more](./packages/wasm/README.md) |
 | **`@surrealdb/node`** | [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) | Embedded SurrealDB engine for Node.js, Bun, and Deno | [Read more](./packages/node/README.md) |
@@ -66,15 +69,38 @@ This monorepo publishes several npm packages. Most applications only need **`sur
 ### Quick start
 
 ```sh
-bun add surrealdb
+bun add surrealdb effect
 ```
+
+The client has two ways in, which run the same client.
+
+**The Effect API** (`surrealdb`): every operation returns an `Effect` or a `Stream`, and the client is a service you get by providing a layer.
 
 ```ts
+import * as Effect from "effect/Effect";
 import { Surreal } from "surrealdb";
 
-const db = new Surreal();
-await db.connect("wss://my-instance.aws-euw1.surreal.cloud");
+const program = Effect.gen(function* () {
+    const db = yield* Surreal;
+    return yield* db.query("RETURN 1");
+});
+
+await Effect.runPromise(
+    program.pipe(Effect.provide(Surreal.layerWebSocket("wss://my-instance.aws-euw1.surreal.cloud/rpc"))),
+);
 ```
+
+**The Promise facade** (`surrealdb/promise`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
+
+```ts
+import { SurrealClient } from "surrealdb/promise";
+
+const db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc");
+console.log(await db.query("RETURN 1"));
+await db.close();
+```
+
+The package has four entries: `surrealdb`, `surrealdb/schema` (Effect Schema decoders), `surrealdb/promise` and `surrealdb/testing` (a test transport).
 
 For installation options, connection setup, query examples, live queries, embedded engines, and TypeScript notes, see the [**`surrealdb` package readme**](./packages/sdk/README.md).
 
@@ -86,8 +112,8 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "^2.2.2",
-        "@surrealdb/node": "^3.2.0",
+        "surrealdb": "^3.0.0-0",
+        "@surrealdb/node": "^4.0.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases
         "@surrealdb/node-native": "4.0.0"
     }
@@ -116,7 +142,7 @@ This is a [Bun](https://bun.sh) project, not Node.js. It works across all major 
 
 ### TypeScript
 
-This SDK supports both TypeScript 5 and TypeScript 6. If you are using TypeScript 6, note that the default value for the `types` compiler option changed from auto-discovering all `@types/*` packages to `[]`. You may need to explicitly add the types you depend on in your `tsconfig.json`:
+We recommend TypeScript 7.1. The SDK also supports TypeScript 5, 6, and 7.0. Starting with TypeScript 6, the compiler defaults the `types` option to `[]`. List the ambient types your project uses in `tsconfig.json`:
 
 ```json
 {
@@ -171,13 +197,25 @@ and needs nothing.
 
 `bun run qc` - check code quality
 
-`bun run qts` - TypeScript type check
+`bun run qts` - TypeScript type check using 7.1 (currently the beta)
+
+`bun run qtsw` - TypeScript type check in watch mode
+
+Run `bun run build` before the first workspace type check to generate the embedded engine declarations.
+
+To check with another compiler version, run, for example, `bunx --package typescript@~5.8.0 tsc --noEmit`. Declaration bundling and Agent Memory code generation use the legacy TypeScript compiler API.
+
+VS Code's built-in language service uses the legacy workspace SDK. Run `bun run qts` for TypeScript 7.1 diagnostics.
 
 ### Run tests
 
-`bun run test` - WebSocket protocol
+`bun run test` - the 3.0 integration suite against a local `surreal` binary, over WebSocket, HTTP and both embedded engines
 
-`SURREAL_DEFAULT_PROTOCOL=http bun test` - HTTP protocol
+`bun run test:node`, `bun run test:wasm` - the tests of each embedded engine's layer, against the built engine, with no server
+
+`bun run v3:unit` - the tests that need no server
+
+`bun run test:conformance` - SurrealDB's protocol conformance scenarios
 
 ### PRs
 
@@ -192,11 +230,13 @@ For local development the [Bun extension](https://marketplace.visualstudio.com/i
 - `./biome.json` - code quality settings
 - `./scripts` - build and publish scripts
 - `./packages/sdk` - JavaScript SDK (`surrealdb` on npm)
+- `./packages/connection` - the connection machine the SDK bundles
 - `./packages/sqon` - SQON value types and codecs
 - `./packages/node` - embedded Node.js engine
 - `./packages/wasm` - embedded WebAssembly engine
 - `./packages/memory` - Agent Memory HTTP client
 - `./packages/tests` - test suite (`surrealdb/` for the SDK, `memory/` for Agent Memory)
+- `./v3` - the design of 3.0: its decisions, shape, and ledgers
 - `./demo/wasm` - WebAssembly demo
 - `./demo/node` - Node.js demo
 - `./demo/expo` - Expo / React Native demo

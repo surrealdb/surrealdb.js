@@ -1,11 +1,9 @@
+import * as Redacted from "effect/Redacted";
 import { Platform } from "react-native";
-import type { RootAuth } from "surrealdb";
+import { Database, isWebSocketUrl, Namespace, type WebSocketUrl } from "surrealdb";
 
 /**
  * Connection settings for the demo.
- *
- * This module has no runtime dependency on `surrealdb` - the only import is a type, which
- * is erased - so it can be read from anywhere without pulling in the SDK's module graph.
  *
  * `EXPO_PUBLIC_*` variables are inlined into the bundle by `babel-preset-expo` at build
  * time; they are not read from the environment at runtime. Changing one therefore requires
@@ -24,14 +22,22 @@ import type { RootAuth } from "surrealdb";
  */
 const DEFAULT_HOST = Platform.OS === "android" ? "10.0.2.2" : "localhost";
 
-/** The SurrealDB RPC endpoint. `/rpc` is appended by the SDK's `parseEndpoint`. */
-export const SURREAL_URL = process.env.EXPO_PUBLIC_SURREAL_URL ?? `ws://${DEFAULT_HOST}:8000`;
+const configuredUrl = process.env.EXPO_PUBLIC_SURREAL_URL ?? `ws://${DEFAULT_HOST}:8000/rpc`;
+
+/**
+ * The SurrealDB RPC endpoint. Only a `ws://` or `wss://` address is accepted: live queries need
+ * the WebSocket transport. A wrong scheme falls back to the default, and the UI shows the
+ * address in use.
+ */
+export const SURREAL_URL: WebSocketUrl = isWebSocketUrl(configuredUrl)
+    ? configuredUrl
+    : `ws://${DEFAULT_HOST}:8000/rpc`;
 
 /** The namespace the demo writes to. */
-export const SURREAL_NAMESPACE = process.env.EXPO_PUBLIC_SURREAL_NAMESPACE ?? "demo";
+export const SURREAL_NAMESPACE = Namespace(process.env.EXPO_PUBLIC_SURREAL_NAMESPACE ?? "demo");
 
 /** The database the demo writes to. */
-export const SURREAL_DATABASE = process.env.EXPO_PUBLIC_SURREAL_DATABASE ?? "demo";
+export const SURREAL_DATABASE = Database(process.env.EXPO_PUBLIC_SURREAL_DATABASE ?? "demo");
 
 /** The table the demo upserts into and runs its live query against. */
 export const DEMO_TABLE = "demo_items";
@@ -41,10 +47,13 @@ export const DEMO_TABLE = "demo_items";
  *
  * These are inlined into the JavaScript bundle, exactly like the URL above. That is fine
  * for a throwaway local demo and unacceptable for anything shipped: a real app
- * authenticates with a record access method (`db.signin({ access, variables })`) or a token
- * minted by your own backend, never with root credentials compiled into the client.
+ * authenticates with a record access method or a token minted by your own backend, never with
+ * root credentials compiled into the client.
+ *
+ * It is a provider, not a value: the client asks it again after a reconnect whose token is no
+ * longer valid.
  */
-export const SURREAL_CREDENTIALS: RootAuth = {
+export const SURREAL_CREDENTIALS = () => ({
     username: process.env.EXPO_PUBLIC_SURREAL_USERNAME ?? "root",
-    password: process.env.EXPO_PUBLIC_SURREAL_PASSWORD ?? "root",
-};
+    password: Redacted.make(process.env.EXPO_PUBLIC_SURREAL_PASSWORD ?? "root"),
+});

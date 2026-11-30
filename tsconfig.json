@@ -24,7 +24,13 @@
 
         "paths": {
             "surrealdb": ["./packages/sdk/src"],
+            "surrealdb/promise": ["./packages/sdk/src/promise"],
+            "surrealdb/schema": ["./packages/sdk/src/schema"],
+            "surrealdb/testing": ["./packages/sdk/src/testing"],
+            "@surrealdb/node": ["./packages/node/src-ts"],
+            "@surrealdb/wasm": ["./packages/wasm/src-ts"],
             "@surrealdb/sqon": ["./packages/sqon/src"],
+            "@surrealdb/connection": ["./packages/connection/src"],
             "@surrealdb/memory": ["./packages/memory/src"]
         }
     },
@@ -36,6 +42,17 @@
     // `paths` map above rather than through the built types a real consumer sees.
     //
     // The other three entries are TypeScript's defaults, which are dropped as soon as
-    // `exclude` is specified at all.
-    "exclude": ["node_modules", "bower_components", "jspm_packages", "demo/expo"]
+    // `exclude` is specified at all. `.worktrees` and `.claude` hold other checkouts of this
+    // repository, as `biome.json` also excludes: a check in the main checkout must not read them.
+    // `packages/tests/surrealdb/mapper` imports `.surql` files, which only its own tsconfig types,
+    // through a content mapper and `--runExternalCode` (decision 11).
+    "exclude": [
+        "node_modules",
+        "bower_components",
+        "jspm_packages",
+        "demo/expo",
+        ".worktrees",
+        ".claude",
+        "packages/tests/surrealdb/mapper"
+    ]
 }

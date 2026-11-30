@@ -1,0 +1,24 @@
+// The workspace type-check for a machine where the native packages are not built.
+//
+// TypeScript reports declaration errors (TS4023, TS4094, TS2883, TS5088 and the like) only for a
+// program with no other error. Without the native builds, the two demos fail to resolve their
+// imports, and those errors hide every declaration error of the workspace. CI builds the native
+// packages, so there `bun run qts` sees them. This config leaves out exactly those two files, so
+// that `bun run qts:unbuilt` reports what CI's `bun run qts` reports.
+//
+// `exclude` replaces the root one: keep its entries here.
+{
+    "extends": "./tsconfig.json",
+    "exclude": [
+        "node_modules",
+        "bower_components",
+        "jspm_packages",
+        "demo/expo",
+        ".worktrees",
+        ".claude",
+        "packages/tests/surrealdb/mapper",
+
+        "demo/node/demo.ts",
+        "demo/wasm/index.ts"
+    ]
+}

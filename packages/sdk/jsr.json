@@ -2,9 +2,16 @@
     "$schema": "https://jsr.io/schema/config-file.v1.json",
     "name": "@surrealdb/surrealdb",
     "license": "Apache-2.0",
-    "exports": "./src/index.ts",
+    "exports": {
+        ".": "./src/index.ts",
+        "./schema": "./src/schema/index.ts",
+        "./promise": "./src/promise/index.ts",
+        "./testing": "./src/testing/index.ts"
+    },
+    "imports": {
+        "surrealdb": "./src/index.ts"
+    },
     "publish": {
-        "include": ["src/**/*.ts", "README.md", "LICENSE", "SECURITY.md"],
-        "exclude": ["src/index.server.ts", "src/inspect"]
+        "include": ["src/**/*.ts", "README.md", "LICENSE", "SECURITY.md"]
     }
 }

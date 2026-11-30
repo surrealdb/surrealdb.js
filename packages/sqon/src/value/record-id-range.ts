@@ -1,5 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidRecordIdError } from "../errors.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { getRangeJoin } from "../internal/range.ts";
 import { isValidIdBound, isValidTable } from "../internal/validation.ts";
 import type { WidenRecordIdValue } from "../types/internal.ts";
@@ -75,6 +76,11 @@ class RecordIdRange<
         const beg = escapeRangeBound(this._beg);
         const end = escapeRangeBound(this._end);
         return `${tb}:${beg}${getRangeJoin(this._beg, this._end)}${end}`;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.blue, options);
     }
 
     /**

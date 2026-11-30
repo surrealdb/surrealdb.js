@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      # The 3.0 port is built on this branch, and other projects install from it.
+      - v3-effect
   pull_request:
   workflow_call:
 
@@ -19,7 +21,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -30,6 +32,65 @@ jobs:
       - name: Checking Code Quality
         run: bun run qc
 
+  # The gates of the 3.0 port. Each is a command in the root package.json; v3/TRACE.md says which
+  # rows each proves. The type tests are checked against the source here and against the built
+  # declarations under every compiler of the matrix in the typecheck job.
+  v3:
+    name: 3.0 Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # v3:parity reads the test files of 2.2.2 from its commit, so the history is needed.
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: The target declarations compile, and every negative case fails as marked
+        run: bun run v3:target
+
+      - name: Effect imports
+        run: bun run v3:imports
+
+      - name: Code rules
+        run: bun run v3:rules
+
+      - name: Every part of 2.2.2 has a row in v3/PARITY.md
+        run: bun run v3:parity
+
+      - name: Every defect of 2.2.2 marked fixed in v3/DEFECTS.md names a proof that exists
+        run: bun run v3:defects
+
+      - name: MIGRATING.md maps every 2.x call that has a row in v3/PARITY.md
+        run: bun run v3:migrating
+
+      - name: Type tests against the source
+        run: bun run v3:types
+
+      - name: Type tests against the built declarations
+        run: bun run v3:types:built
+
+      - name: Tests that need no server
+        run: bun run v3:unit
+
+      # The 3.0 column is measured; the 2.2.2 column is read from the committed v3/SIZE.md.
+      - name: The size of three programs beside 2.2.2
+        run: bun run v3:size
+
+
   # Publish SDK runs this same dry run before releasing to npm and JSR. Running it
   # here too means an import JSR cannot publish fails the PR, not the release.
   jsr:
@@ -39,7 +100,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -47,9 +108,14 @@ jobs:
       - name: Install dependencies
         run: bun ci
 
-      # JSR reads the built @surrealdb/sqon package to resolve the SDK's imports of it.
+      # JSR reads the built @surrealdb/sqon and @surrealdb/connection packages to resolve
+      # the core's imports of them. The entries' imports of `surrealdb` resolve to the
+      # source through the import map in packages/sdk/jsr.json.
       - name: Build SQON
         run: bun run build:sqon
+
+      - name: Build the connection machine
+        run: bun run build:connection
 
       - name: Dry run JSR publish
         working-directory: packages/sdk
@@ -60,21 +126,24 @@ jobs:
     needs:
       - build-sdk
       - build-memory
+      - build-node
+      - build-wasm
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        typescript: ["~5.8.0", "~6.0.0"]
+        # 5.9 is the floor of the 3.0 declarations (decision 7).
+        typescript: [preferred, "~7.0.0", "~6.0.0", "~5.9.0"]
     steps:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Install dependencies
-        run: bun install
+        run: bun ci
 
       - name: Download SDK build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -88,14 +157,63 @@ jobs:
           name: memory-build
           path: packages/memory/dist/
 
-      - name: Install TypeScript ${{ matrix.typescript }}
-        run: bun add --dev typescript@${{ matrix.typescript }}
+      - name: Download Node build
+        if: matrix.typescript == 'preferred'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: node-build
+          path: packages/node/dist/
 
-      - name: Typecheck SDK types
-        run: bunx tsc --noEmit --project packages/tests/surrealdb/typecheck/tsconfig.json
+      - name: Download WASM build
+        if: matrix.typescript == 'preferred'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: wasm-build
+          path: packages/wasm/dist/
 
-      - name: Typecheck Agent Memory consumer
-        run: bunx tsc --noEmit --project packages/tests/memory/typecheck/tsconfig.json
+      - name: Typecheck workspace
+        if: matrix.typescript == 'preferred'
+        run: bun run qts
+
+      - name: Typecheck Agent Memory consumers
+        env:
+          TYPESCRIPT_VERSION: ${{ matrix.typescript }}
+        shell: bash
+        run: |
+          if [[ "$TYPESCRIPT_VERSION" == preferred ]]; then
+            compiler=(bun run qts)
+          else
+            compiler=(bunx --package "typescript@$TYPESCRIPT_VERSION" tsc --noEmit)
+          fi
+          "${compiler[@]}" --version
+          "${compiler[@]}" --project packages/tests/memory/typecheck/tsconfig.json
+
+      - name: Download connection build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: connection-build
+          path: packages/connection/dist/
+
+      - name: Download SQON build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sqon-build
+          path: packages/sqon/dist/
+
+      # The 3.0 type tests against the built declarations: what a consumer of the branch sees,
+      # under each compiler from the floor of decision 7 up.
+      - name: Typecheck the 3.0 declarations
+        env:
+          TYPESCRIPT_VERSION: ${{ matrix.typescript }}
+        shell: bash
+        run: |
+          if [[ "$TYPESCRIPT_VERSION" == preferred ]]; then
+            compiler=(bun run qts)
+          else
+            compiler=(bunx --package "typescript@$TYPESCRIPT_VERSION" tsc --noEmit)
+          fi
+          "${compiler[@]}" --version
+          "${compiler[@]}" --project packages/tests/surrealdb/typecheck/tsconfig.built.json
 
   build-sdk:
     name: Build SDK
@@ -104,7 +222,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -129,6 +247,23 @@ jobs:
           retention-days: 1
           path: packages/sdk/dist/
 
+      # Built with the SDK, which depends on it. The 3.0 type tests read its declarations.
+      - name: Upload connection artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: connection-build
+          retention-days: 1
+          path: packages/connection/dist/
+
+      # Built with the SDK too. The 3.0 sources the type tests import resolve `@surrealdb/sqon`
+      # through the workspace to its declarations.
+      - name: Upload SQON artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sqon-build
+          retention-days: 1
+          path: packages/sqon/dist/
+
   build-memory:
     name: Build Agent Memory
     runs-on: ubuntu-latest
@@ -136,7 +271,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -169,7 +304,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -208,7 +343,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -247,7 +382,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -263,7 +398,7 @@ jobs:
           name: sdk-build
           path: packages/sdk/dist/
 
-      # Typechecks against dist/surrealdb.d.ts, exactly as a consumer would, rather
+      # Typechecks against dist/index.d.ts and dist/promise.d.ts, as a consumer would, rather
       # than against the sources the root tsconfig `paths` would otherwise redirect to.
       - name: Typecheck Expo demo
         run: bun run qts:expo
@@ -316,10 +451,11 @@ jobs:
       matrix:
         # The latest-* entries resolve the newest stable release of their line at run time, so new
         # releases are tested without a matrix bump. Nightly is the line after 4.0.
+        # The harness runs every target itself: WebSocket, HTTP and the embedded engines in memory,
+        # whose native addons come from their npm packages, so no engine is built here.
         surrealdb: ["v2.2.7", "v2.3.7", "latest-v2", "v3.0.0", "latest-v3.3", "v4.0.0", "nightly"]
-        engine: ["ws", "http"]
     steps:
-      - name: Install SurrealDB ${{ matrix.surrealdb }} over ${{ matrix.engine }} engine
+      - name: Install SurrealDB ${{ matrix.surrealdb }}
         run: |
           case "${{ matrix.surrealdb }}" in
             nightly)
@@ -352,7 +488,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -366,27 +502,176 @@ jobs:
           name: sdk-build
           path: packages/sdk/dist/
 
+      - name: Download connection build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: connection-build
+          path: packages/connection/dist/
+
+      - name: Download SQON build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sqon-build
+          path: packages/sqon/dist/
+
       - name: Run tests
-        run: cd packages/tests/surrealdb && bun test --preload ./global.ts --reporter=junit --reporter-outfile=junit.xml
-        env:
-          SURREAL_PROTOCOL: ${{ matrix.engine }}
+        run: bun run v3:integration --reporter=junit --reporter-outfile=junit.xml
 
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@49b2ca06f62aa7ef83ae6769a2179271e160d8e4 # v6.3.1
         if: success() || failure()
         with:
           report_paths: packages/tests/surrealdb/junit.xml
-          check_name: Test Report (${{ matrix.surrealdb }} / ${{ matrix.engine }})
+          check_name: Test Report (${{ matrix.surrealdb }})
           detailed_summary: true
           include_passed: false
           include_skipped: false
           group_suite: true
           skip_success_summary: true
 
+  # v3/GOAL.md, check 9: a pnpm project with default settings installs surrealdb from this
+  # commit of this repository on GitHub, builds it, and imports it under Node 22.19 from an ES
+  # module and a CommonJS file. Only on a push: the commit must be fetchable from GitHub.
+  link:
+    name: Install from git with pnpm
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Install pnpm
+        run: npm install --global pnpm@12.23.0
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Install this commit from GitHub and import it
+        run: bun run v3:link --remote --repo "${{ github.repository }}" --ref "${{ github.sha }}"
+
+  # One program, packages/tests/surrealdb/runtime/program.ts, run against the built SDK under
+  # each runtime (v3/GOAL.md, check 11): a connection with credentials, a query with a decoder,
+  # a transaction, a live query, a timeout, an interruption and the close, over WebSocket and
+  # HTTP. Only this program runs there; the suites run under Bun in the jobs above, under Node
+  # in the node-suites job, and in part in Chromium in the chromium-suites job. Chromium is the
+  # runner's Google Chrome, headless; workerd is fetched by bunx at the version its script pins.
+  runtime:
+    name: Runtime (${{ matrix.runtime }}, ${{ matrix.surrealdb }})
+    needs: build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [node, bun, deno, chromium, workerd]
+        surrealdb: [v3.3.4]
+        # The oldest server CI tests, on Node too (decision 8).
+        include:
+          - runtime: node
+            surrealdb: v2.2.7
+    steps:
+      - name: Install SurrealDB ${{ matrix.surrealdb }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version ${{ matrix.surrealdb }}
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        if: matrix.runtime == 'node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Install Deno 2.9.8
+        if: matrix.runtime == 'deno'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/deno.zip https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip
+          unzip -o /tmp/deno.zip -d "$HOME/.deno-bin"
+          echo "$HOME/.deno-bin" >> "$GITHUB_PATH"
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Download SDK build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sdk-build
+          path: packages/sdk/dist/
+
+      - name: Run the program
+        run: bun run v3:runtime:${{ matrix.runtime }}
+
+  # The suites of check 6, unchanged, under Node 22.19 (v3/GOAL.md, check 11): vitest, at the
+  # version scripts/v3-runtime-node-suites.ts pins and fetched by bunx, runs the bun:test files
+  # through the adapters of packages/tests/surrealdb/runtime/suites. The tests that hold only
+  # under Bun are listed there with their reasons. The server is the newest release the
+  # integration job tests. Both sets gate: a test that fails, or a failure outside any test,
+  # fails the job.
+  node-suites:
+    name: Suites on Node (${{ matrix.set }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [unit, integration]
+    steps:
+      - name: Install SurrealDB v3.3.4
+        if: matrix.set == 'integration'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The unit set reads the files of 2.2.2 from its commit, as the 3.0 Gates job does.
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: Run the suites under Node
+        run: bun run v3:runtime:node:suites ${{ matrix.set }}
+
   # The scenarios of the SurrealDB protocol's conformance suite, run against this SDK's
-  # build through the JavaScript driver of that suite. Both come from the
-  # surrealdb-protocol release which packages/tests pins as a dev dependency, fetched
-  # when dependencies are installed: nothing from it is committed here.
+  # build through the 3.0 driver in packages/tests/surrealdb/conformance. The suite comes from
+  # the surrealdb-protocol release which packages/tests pins as a dev dependency, fetched when
+  # dependencies are installed: nothing from it is committed here.
   conformance:
     name: Conformance
     needs: build-sdk
@@ -395,7 +680,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surrealdb: ["v3.3.4", "nightly"]
+        # The expected failures name each failure's step and message as SurrealDB 3.3 gives them,
+        # so the suite runs on that line.
+        surrealdb: ["v3.3.4"]
     steps:
       - name: Install SurrealDB ${{ matrix.surrealdb }}
         run: |
@@ -408,7 +695,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -423,19 +710,23 @@ jobs:
           name: sdk-build
           path: packages/sdk/dist/
 
-      # These scenarios are left out, so that any other failure fails the job. The first two
-      # fail on limits of this SDK which the suite records for it; the third expects a client
-      # on plain cbor, where this SDK speaks cbor.2 with a 4.0 server and reads sized numbers
-      # with their width:
-      #   query-values-survive-the-full-stack        an integral float reads back as an integer
-      #   deny-rpc-run-is-not-bypassed               run() is sent as a query, not the run method
-      #   query-sized-numbers-widen-over-plain-cbor  4.0 only
+      - name: Download connection build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: connection-build
+          path: packages/connection/dist/
+
+      - name: Download SQON build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sqon-build
+          path: packages/sqon/dist/
+
+      # A scenario the driver is known to fail is listed with its reason in
+      # packages/tests/surrealdb/conformance/expected.ts; any other failure, and a listed scenario
+      # that passes, fails the step.
       - name: Run the conformance suite
-        run: >-
-          bun node_modules/@surrealdb/protocol/conformance/runner/cli.ts
-          --driver "bun node_modules/@surrealdb/protocol/conformance/examples/surrealdb-js/driver.ts"
-          --filter '^(?!(query-values-survive-the-full-stack|deny-rpc-run-is-not-bypassed|query-sized-numbers-widen-over-plain-cbor)$)'
-          --report conformance.json
+        run: bun run test:conformance --report conformance.json
 
       - name: Upload the conformance report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -458,7 +749,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -479,7 +770,7 @@ jobs:
           path: packages/wasm/dist/
 
       - name: Run WASM tests
-        run: cd packages/tests/surrealdb && SURREAL_BACKEND=wasm bun test --preload ./global-wasm.ts --reporter=junit --reporter-outfile=junit.xml
+        run: cd packages/tests/surrealdb && bun test ./unit/engines/wasm.test.ts ./unit/engines/engine.test.ts --reporter=junit --reporter-outfile=junit.xml
 
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@49b2ca06f62aa7ef83ae6769a2179271e160d8e4 # v6.3.1
@@ -493,6 +784,150 @@ jobs:
           group_suite: true
           skip_success_summary: true
 
+  # The WASM engine's two layers in headless Chrome: the default worker script, an IndexedDB
+  # store, and the engine in the page's own thread (unit/engines/browser/worker.browser.ts).
+  test-wasm-browser:
+    name: Test WASM in a browser
+    needs: build-wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Download SDK build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sdk-build
+          path: packages/sdk/dist/
+
+      - name: Download WASM build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: wasm-build
+          path: packages/wasm/dist/
+
+      - name: Run the browser test
+        run: bun run v3:runtime:wasm-browser
+
+  # The suites in headless Chromium (v3/GOAL.md, check 11): each test file that needs no module
+  # and no global of Node or Bun is bundled for the browser, unchanged, and run in one page by
+  # scripts/v3-runtime-chromium-suites.ts, with vitest's expect at the version it pins, installed
+  # into a temporary folder. The browser is the runner's Google Chrome. The unit set is the unit
+  # and fault suites. The integration set is the files of integration/ whose only need of Node or
+  # Bun is the harness's host: the script starts the server, the newest release the integration
+  # job tests, and gives the page its addresses; the targets over ws and over http run there.
+  chromium-suites:
+    name: Suites in Chromium (${{ matrix.set }})
+    runs-on: ubuntu-latest
+    # Experimental until its exit code is clean on every push: it is extra coverage for check 11,
+    # and the suites under Bun in the test job are the gate. The integration set gates once it has
+    # passed on 25 pushes in a row, as the Node suites did before they gated.
+    continue-on-error: true
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [unit, integration]
+    steps:
+      - name: Install SurrealDB v3.3.4
+        if: matrix.set == 'integration'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: Run the suites in the page
+        run: bun run v3:runtime:chromium:suites ${{ matrix.set }}
+
+  # Check 14 of v3/GOAL.md (decision 11): packages/tests/surrealdb/mapper imports a .surql file
+  # through effect-surrealkit's content mapper, is type-checked with tsc --runExternalCode, the
+  # one program of this repository that runs a package's code while it is checked, and runs the
+  # statement with execute against the newest release the integration job tests.
+  # effect-surrealkit's JavaScript is not published, so it is built here from surrealkit's tag
+  # v1.0.0-rc.2, checked to be the commit recorded below, outside the checkout, and copied into
+  # the fixture's node_modules: it is no dependency of the workspace, and bun.lock is not touched.
+  # Experimental, and no other check depends on it: it gates once effect-surrealkit is published
+  # at a version whose statements are the SDK's protocol and the fixture installs it from there.
+  surql-mapper:
+    name: A .surql file through a content mapper
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    env:
+      SURREALKIT_TAG: v1.0.0-rc.2
+      SURREALKIT_COMMIT: 7f79b10092b64d6b04d2e354513d9af73f320dd5
+    steps:
+      - name: Install SurrealDB v3.3.4
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      # tsc starts the mapper with node; 22.21.1 is effect-surrealkit's floor for that.
+      - name: Install Node 22.21
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.21.1
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: Build effect-surrealkit from its tag
+        run: |
+          git clone --depth 1 --branch "$SURREALKIT_TAG" https://github.com/surrealdb/surrealkit "$RUNNER_TEMP/surrealkit"
+          test "$(git -C "$RUNNER_TEMP/surrealkit" rev-parse HEAD)" = "$SURREALKIT_COMMIT"
+          cd "$RUNNER_TEMP/surrealkit/packages/effect-surrealkit"
+          bun install --frozen-lockfile
+          bun run build
+          cd "$GITHUB_WORKSPACE"
+          bun packages/tests/surrealdb/mapper/install.ts "$RUNNER_TEMP/surrealkit/packages/effect-surrealkit"
+
+      - name: Type-check the fixture with the content mapper
+        working-directory: packages/tests/surrealdb/mapper
+        run: bun ../../../../node_modules/typescript-native/bin/tsc -p . --runExternalCode
+
+      - name: Run the fixture against the server
+        working-directory: packages/tests/surrealdb/mapper
+        run: bun test --preload ./node_modules/effect-surrealkit/dist/register.js ./surql.server.ts
+
   test-node:
     name: Test Node
     needs: build-node
@@ -504,7 +939,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -525,7 +960,7 @@ jobs:
           path: packages/node/dist/
 
       - name: Run Node tests
-        run: cd packages/tests/surrealdb && SURREAL_BACKEND=node bun test --preload ./global-node.ts --reporter=junit --reporter-outfile=junit.xml
+        run: cd packages/tests/surrealdb && bun test ./unit/engines/node.test.ts ./unit/engines/engine.test.ts --reporter=junit --reporter-outfile=junit.xml
 
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@49b2ca06f62aa7ef83ae6769a2179271e160d8e4 # v6.3.1
@@ -546,7 +981,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1

@@ -4,6 +4,7 @@ import { Duration } from "../../value/duration.ts";
 import { RecordId } from "../../value/record-id.ts";
 import { F16, F32, I8, I16, I32, SizedNumber, U8, U16, U32, U64 } from "../../value/sized.ts";
 import { Uuid } from "../../value/uuid.ts";
+import { isWellFormed } from "../wire.ts";
 import { isElement, Kind } from "./kinds.ts";
 
 /**
@@ -38,7 +39,9 @@ export function kindOf(value: unknown): Kind {
         case "boolean":
             return Kind.Bool;
         case "string":
-            return Kind.String;
+            // Text a column could not carry goes as one CBOR item, which the strict wire check
+            // refuses with the path to it
+            return isWellFormed(value) ? Kind.String : Kind.Dynamic;
         case "bigint":
             // Past the range of an `int` the CBOR codec refuses the value rather than sending
             // it. A dynamic column holds one CBOR item, so it is refused there in the same way
@@ -59,7 +62,13 @@ export function kindOf(value: unknown): Kind {
     if (value instanceof Duration) return Kind.Duration;
     if (value instanceof Uuid) return Kind.Uuid;
     if (value instanceof Decimal) return Kind.Decimal;
-    if (value instanceof RecordId) return Kind.Record;
+    if (value instanceof RecordId) {
+        // As for text: a record slice writes its table and a text key raw
+        const key = value.id;
+        return isWellFormed(value.table.name) && (typeof key !== "string" || isWellFormed(key))
+            ? Kind.Record
+            : Kind.Dynamic;
+    }
     if (value instanceof Uint8Array || value instanceof ArrayBuffer) return Kind.Bytes;
     if (Array.isArray(value)) return Kind.Array;
 
@@ -92,9 +101,16 @@ export function elementOf(value: unknown[]): Kind | "empty" | "mixed" {
     return element as Kind;
 }
 
-/** Whether every row is a plain object, which is the only thing an OBJECT root can hold */
+/**
+ * Whether every row is a plain object, which is the only thing an OBJECT root can hold. One
+ * with a symbol key is not: a shape names string keys only, and the key would be dropped. As one
+ * CBOR item it is refused by the strict wire check instead.
+ */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
     const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
+    return (
+        (proto === Object.prototype || proto === null) &&
+        Object.getOwnPropertySymbols(value).length === 0
+    );
 }

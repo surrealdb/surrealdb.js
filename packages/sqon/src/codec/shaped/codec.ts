@@ -107,7 +107,9 @@ export class ShapedCodec extends CborCodec {
     }
 
     override encode<T>(data: T): Uint8Array {
-        return super.encode(this.#shapeRows(data));
+        // The rows are shaped inside the guard too: a block refuses what its columns cannot
+        // carry by handing it to the CBOR encoder, and a cycle overflows the walk below
+        return this.guard(data, () => super.encode(this.#shapeRows(data)));
     }
 
     /**
@@ -126,7 +128,9 @@ export class ShapedCodec extends CborCodec {
         if (
             typeof value === "object" &&
             value !== null &&
-            Object.getPrototypeOf(value) === Object.prototype
+            Object.getPrototypeOf(value) === Object.prototype &&
+            // A clone would drop a symbol key: left as it is, the strict wire check refuses it
+            Object.getOwnPropertySymbols(value).length === 0
         ) {
             // Own enumerable keys only, as the CBOR encoder takes, so that the clone carries
             // the fields that encoder would have written and nothing off the prototype chain
