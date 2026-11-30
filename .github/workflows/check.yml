@@ -439,7 +439,9 @@ jobs:
 
   test:
     name: Test
-    needs: build-sdk
+    # The engine builds too: `integration/codec/installed-engines.test.ts` installs the built
+    # `surrealdb`, `@surrealdb/node` and `@surrealdb/wasm` as a user does.
+    needs: [build-sdk, build-node, build-wasm]
     runs-on: ubuntu-latest
     # Runs take about 4 minutes at most, so 10 leaves ample headroom. Without a
     # limit, a SurrealDB server that fails to start leaves every test waiting out
@@ -513,6 +515,18 @@ jobs:
         with:
           name: sqon-build
           path: packages/sqon/dist/
+
+      - name: Download Node build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: node-build
+          path: packages/node/dist/
+
+      - name: Download WASM build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: wasm-build
+          path: packages/wasm/dist/
 
       - name: Run tests
         run: bun run v3:integration --reporter=junit --reporter-outfile=junit.xml
@@ -659,11 +673,15 @@ jobs:
       - name: Install dependencies
         run: bun ci
 
-      - name: Build SQON, the connection machine and the SDK
+      # The engines too: `integration/codec/installed-engines.test.ts` installs the built
+      # `surrealdb`, `@surrealdb/node` and `@surrealdb/wasm` as a user does.
+      - name: Build SQON, the connection machine, the SDK and the engines
         run: |
           bun run build:sqon
           bun run build:connection
           bun run build:sdk
+          bun run build:node
+          bun run build:wasm
 
       - name: Run the suites under Node
         run: bun run v3:runtime:node:suites ${{ matrix.set }}

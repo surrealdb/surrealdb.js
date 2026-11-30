@@ -7,7 +7,7 @@ What the first alpha of 3.0 does not have. A row of `v3/PARITY.md` still marked 
 - Check 14 of `v3/GOAL.md` passes through an adapter: `effect-surrealkit`'s content mapper (surrealkit `v1.0.0-rc.2`) renders its own statement type, which the fixture adapts to 3.0's protocol. A mapper that renders the protocol itself, and a published `effect-surrealkit` the fixture's CI job can install, are outside this repository.
 - The regeneration of `bun.lock` with Bun 1.4.5: it waits until the Expo bundle and the Agent Memory build, which are outside this repository, survive the re-resolution it makes.
 
-## Known in 3.0.0-alpha.3, for alpha.4
+## Known in 3.0.0-alpha.4, for alpha.5
 
 - MEDIUM. Of the 650 `done` rows of `v3/PARITY.md`, 137 were sampled by breaking the code each cites and running its proof; the 33 whose proof did not fail are fixed, and about 510 are not yet sampled.
 - MEDIUM. In Chromium, 26 of the 57 integration test files run in the page, over WebSocket and HTTP, against a server the runner starts; the other 31 need Node or Bun, as `v3/TRACE.md` lists. Under Bun and Node 22.19 every file runs.

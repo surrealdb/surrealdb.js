@@ -23,10 +23,10 @@
  * (`release`).
  *
  * Shared by both engine packages; each gives `layer` what opens its engine, and releases it with
- * `release`. It goes to the core when the core exports the codec and the reader of a server error
- * it uses.
+ * `release`. It takes the codec, the value classes and the reader of a server error from
+ * `surrealdb`, which each engine's build keeps external, so there is one copy of each at run time
+ * and a value the engine decodes is the class `surrealdb` exports (decision 4).
  */
-import { CborCodec } from "@surrealdb/sqon";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Data from "effect/Data";
@@ -42,6 +42,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
     Capability,
+    CborCodec,
     isTransactionConflict,
     type LiveQueryId,
     type RpcMethod,
@@ -179,8 +180,8 @@ export type EngineCallFailure =
 export type EngineBeginFailure = EngineCallFailure | SurrealUnsupportedFeatureError;
 
 /**
- * The codec of the engines' wire, `cbor` as 2.2.2 sends it to them. The value classes are
- * recognised across copies of `@surrealdb/sqon`, so a `RecordId` of the core is encoded as one.
+ * The codec of the engines' wire, `cbor` as 2.2.2 sends it to them: the core's own, so what it
+ * decodes is an instance of the classes `surrealdb` exports, prototype and all.
  */
 const codec = new CborCodec({});
 

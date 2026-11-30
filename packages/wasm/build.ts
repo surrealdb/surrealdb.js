@@ -8,25 +8,26 @@
  * entry looks for it, and a declaration file. ES modules only.
  *
  * `surrealdb` and `effect` are peers and stay external, so the application has one copy of each.
- * `@surrealdb/sqon` is built in, as the core builds it in: the core does not export its codec.
- * The worker script reaches neither `surrealdb` nor `effect`.
+ * The value classes and the codec come from `surrealdb`, never from `@surrealdb/sqon`, so that a
+ * value the engine decodes is the class `surrealdb` exports: the build refuses a bundle that holds
+ * a module of sqon (`../node/bundle-guard.ts`, decision 4). The worker script reaches neither
+ * `surrealdb` nor `effect`, and passes the engine's bytes through without decoding them.
  */
 
-import { rolldown } from "rolldown";
+import { writeEngineBundle } from "../node/bundle-guard.ts";
 
 console.log("🔨 Generating the package bundles");
 
-const bundle = await rolldown({
-    input: "./src-ts/index.ts",
-    external: ["surrealdb", "@surrealdb/wasm-native", /^effect(\/|$)/],
-});
-await bundle.write({ format: "esm", file: "./dist/index.mjs" });
+await writeEngineBundle(
+    "./src-ts/index.ts",
+    ["surrealdb", "@surrealdb/wasm-native", /^effect(\/|$)/],
+    { format: "esm", file: "./dist/index.mjs" },
+);
 
-const worker = await rolldown({
-    input: "./src-ts/worker/worker-agent.ts",
-    external: ["@surrealdb/wasm-native"],
+await writeEngineBundle("./src-ts/worker/worker-agent.ts", ["@surrealdb/wasm-native"], {
+    format: "esm",
+    file: "./dist/worker-agent.mjs",
 });
-await worker.write({ format: "esm", file: "./dist/worker-agent.mjs" });
 
 const types = Bun.spawn(
     [

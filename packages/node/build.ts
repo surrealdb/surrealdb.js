@@ -7,20 +7,20 @@
  * build is a bundle and a declaration file. ES modules only.
  *
  * `surrealdb` and `effect` are peers and stay external, so the application has one copy of each;
- * the addon resolves its own binary. `@surrealdb/sqon` is built in, as the core builds it in: the
- * core does not export its codec.
+ * the addon resolves its own binary. The value classes and the codec come from `surrealdb`, never
+ * from `@surrealdb/sqon`, so that a value the engine decodes is the class `surrealdb` exports:
+ * the build refuses a bundle that holds a module of sqon (`bundle-guard.ts`, decision 4).
  */
 
-import { rolldown } from "rolldown";
+import { writeEngineBundle } from "./bundle-guard.ts";
 
 console.log("🔨 Generating the package bundle");
 
-const bundle = await rolldown({
-    input: "./src-ts/index.ts",
-    external: ["surrealdb", "@surrealdb/node-native", /^effect(\/|$)/],
-});
-
-await bundle.write({ format: "esm", file: "./dist/index.mjs" });
+await writeEngineBundle(
+    "./src-ts/index.ts",
+    ["surrealdb", "@surrealdb/node-native", /^effect(\/|$)/],
+    { format: "esm", file: "./dist/index.mjs" },
+);
 
 const types = Bun.spawn(
     [

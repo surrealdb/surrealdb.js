@@ -28,6 +28,8 @@ The records cite some rulings by number. Each is written below, in the decision 
 
 Each class, service key and sealed key of the client exists once, whatever entry loaded it. The core entry is built alone, and every other entry reaches it through the package's own name, which the build keeps as an import. An entry that pulled in a core module by a relative path, or a package that is built into the core, would get a second copy. `bun run v3:imports` refuses it on the source, where it also sees an import of a type, and the build refuses it on the bundle.
 
+Amended for alpha.4. The same holds for the engines: the value classes and the codec exist once at run time. `@surrealdb/node` and `@surrealdb/wasm` take `CborCodec` from `surrealdb`, which already exports every value, codec and error of `@surrealdb/sqon`, so no export is added. `surrealdb` stays external in their builds, and each build refuses a bundle that holds a module of `@surrealdb/sqon` (`packages/node/bundle-guard.ts`). Until alpha.3 they built sqon in, so a value an engine decoded was an instance of a copy of the class: it answered `instanceof`, which each value class decides by a brand every copy carries, but its prototype and constructor were not the class `surrealdb` exports.
+
 The new package is not called `@surrealdb/protocol`. That name belongs to SurrealDB's wire specification and conformance suite, which this repository already uses.
 
 **5. `effect` is a peer dependency, `^4.1.7`, never bundled.** Effect finds its running fiber through `globalThis` and matches services by string key, so an application must have one copy.

@@ -14,7 +14,7 @@
         "build:node": "turbo build --filter=@surrealdb/node --",
         "build:memory": "turbo build --filter=@surrealdb/memory",
         "deploy:memory": "turbo deploy --filter=@surrealdb/memory --",
-        "test": "bun run build:sqon && bun run build:connection && bun run build:sdk && bun run v3:integration",
+        "test": "bun run build:sqon && bun run build:connection && bun run build:sdk && bun run build:node && bun run build:wasm && bun run v3:integration",
         "test:wasm": "bun run build:sqon && bun run build:connection && bun run build:sdk && bun run build:wasm && cd packages/tests/surrealdb && bun test ./unit/engines/wasm.test.ts ./unit/engines/engine.test.ts",
         "test:node": "bun run build:sqon && bun run build:connection && bun run build:sdk && bun run build:node && cd packages/tests/surrealdb && bun test ./unit/engines/node.test.ts ./unit/engines/engine.test.ts",
         "test:memory": "cd packages/tests/memory && bun test",
