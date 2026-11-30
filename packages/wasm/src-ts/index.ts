@@ -55,13 +55,14 @@ export interface WasmEngineShape extends Transport.EngineShape {
 
 export const WasmEngine: WasmEngineShape = Object.freeze({
     layerLocal: (options: WasmEngineOptions) =>
-        engineLayer(openLocal(endpointOf(options.storage), options.engine)),
+        engineLayer((left) => openLocal(endpointOf(options.storage), options.engine, left)),
     layerWorker: (options: WasmWorkerOptions) =>
-        engineLayer(
+        engineLayer((left) =>
             openWorker(
                 options.createWorker ?? defaultWorker,
                 endpointOf(options.storage),
                 options.engine,
+                left,
             ),
         ),
 });

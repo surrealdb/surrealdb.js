@@ -20,6 +20,7 @@ import {
 } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { reason } from "../../unit/promise/support.ts";
+import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
@@ -33,7 +34,7 @@ const test = testOn(definedApis);
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

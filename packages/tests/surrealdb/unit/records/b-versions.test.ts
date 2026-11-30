@@ -25,6 +25,13 @@ describe("the supported versions", () => {
         expect(isVersionSupported("surrealdb-2.0.9")).toBe(false);
     });
 
+    test("versions compare by their numbers, not their text, at either end, as 2.2.2's collation does", () => {
+        // As text, 3.10.0 sorts before 3.3.0 and 3.9.0 after 3.10.0.
+        expect(isVersionSupported("surrealdb-3.10.0", "3.3.0")).toBe(true);
+        expect(isVersionSupported("surrealdb-3.9.0", "2.1.0", "3.10.0")).toBe(true);
+        expect(isVersionSupported("surrealdb-3.10.0", "2.1.0", "3.9.0")).toBe(false);
+    });
+
     test("an unsupported version fails with the version, the minimum and the maximum", async () => {
         const server = fakeServer({ version: "surrealdb-1.5.0" });
         const exit = await run(

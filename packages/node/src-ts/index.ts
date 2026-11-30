@@ -7,7 +7,8 @@
  * ```
  *
  * The engine opens when the layer is built and is freed when its scope closes; a file-backed
- * store is unlocked once the layer is gone. The layer provides the transport and the four
+ * store is unlocked once the layer is gone, or, when the close ended a call the engine still
+ * ran, once that call's statement ends. The layer provides the transport and the four
  * capabilities an engine has, named one by one, and fails only with `SurrealConnectError`.
  */
 import {
@@ -15,6 +16,7 @@ import {
     type QueryStream,
     SurrealNodeEngine,
 } from "@surrealdb/node-native";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { SurrealConnectError, type Transport } from "surrealdb";
 import {
@@ -22,6 +24,8 @@ import {
     type NativeEngine,
     type NativeFrames,
     NativeRejection,
+    type Running,
+    release,
 } from "./embedded/engine.ts";
 
 /**
@@ -51,8 +55,15 @@ const framesOf = (stream: QueryStream): NativeFrames => ({
     close: Effect.ignore(Effect.tryPromise({ try: () => stream.close(), catch: rejected })),
 });
 
-/** Opens the addon in the current scope, and frees it when the scope closes. */
-const open = (options: NodeEngineOptions) =>
+/** How long a close waits for the addon to close its storage, when it left no call running. */
+const releaseLimit = Duration.seconds(5);
+
+/**
+ * Opens the addon in the current scope, and frees it when the scope closes. A call the close
+ * ended still runs in the addon, which closes the storage only once it ends: the close does not
+ * wait for that (`release`).
+ */
+const open = (options: NodeEngineOptions, left: Running) =>
     Effect.gen(function* () {
         const failed = (cause: unknown) => new SurrealConnectError({ attempts: 1, cause });
         const engine = yield* Effect.acquireRelease(
@@ -62,7 +73,11 @@ const open = (options: NodeEngineOptions) =>
             }),
             // Resolves once the storage is closed, so a file-backed path is free again.
             (opened) =>
-                Effect.ignore(Effect.tryPromise({ try: () => opened.free(), catch: rejected })),
+                release(
+                    left,
+                    Effect.tryPromise({ try: () => opened.free(), catch: rejected }),
+                    releaseLimit,
+                ),
         );
         const receiver = yield* Effect.tryPromise({
             try: () => engine.notifications(),
@@ -95,6 +110,6 @@ export interface NodeEngineShape {
 }
 
 export const NodeEngine: NodeEngineShape = Object.freeze({
-    layer: (options: NodeEngineOptions) => engineLayer(open(options)),
+    layer: (options: NodeEngineOptions) => engineLayer((left) => open(options, left)),
     version: Effect.sync(() => SurrealNodeEngine.version()),
 });

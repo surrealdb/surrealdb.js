@@ -65,7 +65,7 @@ const scripted = (frames: ReadonlyArray<Readonly<Record<string, unknown>>>) => {
         import: () => Effect.void,
         export: () => Effect.succeed(""),
     };
-    return layer(Effect.succeed(native));
+    return layer(() => Effect.succeed(native));
 };
 
 describe("trace on streamed frames (2.x unit/streaming/trace.test.ts)", () => {

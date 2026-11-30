@@ -221,6 +221,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Schema.Null`
 - `Schema.Number`
 - `Schema.RedactedFromValue`
+- `Schema.SchemaError`
 - `Schema.String`
 - `Schema.Struct`
 - `Schema.Top`
@@ -230,6 +231,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Schema.declare`
 - `Schema.decodeTo`
 - `Schema.decodeUnknownEffect`
+- `Schema.encodeUnknownEffect`
 - `Schema.instanceOf`
 - `Schema.isNonEmpty`
 - `Schema.isUUID`

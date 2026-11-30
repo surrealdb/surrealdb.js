@@ -55,7 +55,9 @@ const scripted = (exported = "DEFINE TABLE a;", importing?: Effect.Effect<void>)
                     : Effect.succeed(exported);
             }),
     };
-    const layer = Surreal.layer().pipe(Layer.provideMerge(engineLayer(Effect.succeed(native))));
+    const layer = Surreal.layer().pipe(
+        Layer.provideMerge(engineLayer(() => Effect.succeed(native))),
+    );
     return { imported, exports, layer };
 };
 

@@ -23,6 +23,7 @@ import {
     Surreal,
     SurrealAuthResolverError,
 } from "../../../../sdk/src/index.ts";
+import { startHookLimit } from "../limits.ts";
 import { serverBefore } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
@@ -62,7 +63,7 @@ beforeAll(async () => {
             ),
         ),
     );
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

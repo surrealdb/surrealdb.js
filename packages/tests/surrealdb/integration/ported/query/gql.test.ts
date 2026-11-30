@@ -14,7 +14,6 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Surreal } from "surrealdb";
 import { remoteTargets, run, suite } from "../../harness.ts";
-import { experimentalGql } from "../../server-version.ts";
 
 const Names = Schema.Tuple([Schema.Array(Schema.Struct({ name: Schema.String }))]);
 
@@ -42,7 +41,6 @@ run(
         tests: [
             {
                 name: "match returns records",
-                server: experimentalGql,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* people;
@@ -59,7 +57,6 @@ run(
             },
             {
                 name: "match with bound variable",
-                server: experimentalGql,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* people;
@@ -77,7 +74,6 @@ run(
             },
             {
                 name: "responses reports success",
-                server: experimentalGql,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* db.query("CREATE person:alice SET name = 'Alice';");

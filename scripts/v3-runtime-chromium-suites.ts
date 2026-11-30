@@ -9,9 +9,18 @@
  * `process` needs what a page has not: it is not run, and the reason is printed. The page runs
  * the files one by one, posts each test's outcome, and the script prints the counts.
  *
- * The browser is `CHROME_BIN`, or the first Chromium, Chrome or Edge found. Needs the network
- * once, to install the three packages. The integration suite is not run here: its harness starts
- * the server from the test process, which a page cannot.
+ * - `unit` (the default): the files of `bun run v3:unit`, unit and fault.
+ * - `integration`: the files of `integration/`, against a server this script starts
+ *   (`SURREAL_EXECUTABLE_PATH` or the `surreal` on the path) and stops. A page cannot start a
+ *   process, so each bundle replaces the harness's host, `integration/harness-host.ts`, with
+ *   `runtime/suites/harness-host-page.ts`, which reads the server's addresses from the page's
+ *   query, cross-origin as in `v3:runtime:chromium`. The targets ` over ws` and ` over http` run;
+ *   ` over node` and ` over wasm` are skipped with their reason: the Node engine runs under Bun
+ *   and Node, and a page's engine is checked by `v3:runtime:wasm-browser`.
+ *
+ * A failure recorded in `chromium-findings.ts` for a file of the set must still fail, and any
+ * other failure fails the run. The browser is `CHROME_BIN`, or the first Chromium, Chrome or Edge
+ * found. Needs the network once, to install the three packages.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -21,8 +30,8 @@ import type { BunPlugin } from "bun";
 import type { Outcome } from "../packages/tests/surrealdb/runtime/suites/browser-runner.ts";
 import { bunOnlyTests } from "../packages/tests/surrealdb/runtime/suites/bun-only.ts";
 import { chromiumFindings } from "../packages/tests/surrealdb/runtime/suites/chromium-findings.ts";
-import { tests } from "./v3-runtime.ts";
-import { findBrowser } from "./v3-runtime-chromium.ts";
+import { startServer, tests } from "./v3-runtime.ts";
+import { findBrowser, pageUrl } from "./v3-runtime-chromium.ts";
 
 /** The runner's parts, at the version of the runner of `v3:runtime:node:suites`. */
 export const packages = ["@vitest/expect@4.1.10", "@vitest/spy@4.1.10", "chai@6.3.0"] as const;
@@ -34,8 +43,11 @@ export const needsOf = (text: string): string | undefined => {
     const node = /from "(node:[\w/]+)"/.exec(text)?.[1];
     if (node !== undefined) return `imports ${node}`;
     if (/\bBun\.\w/.test(text)) return "uses the global Bun";
-    const global = /\b(Buffer|setImmediate|global)\b(?!["'`])/.exec(text)?.[1];
-    if (global !== undefined) return `uses Node's ${global}`;
+    // Node's `global` is read as `global.name`: the word alone is English, as in "the global
+    // `WebSocket`" or a test named "global headers".
+    const global = /\b(Buffer|setImmediate)\b(?!["'`])|\b(global)\.\w/.exec(text);
+    const name = global?.[1] ?? global?.[2];
+    if (name !== undefined) return `uses Node's ${name}`;
     if (/\bprocess\.(env|argv|pid|exit|cwd|platform|execPath)\b/.test(text)) {
         return "uses Node's process";
     }
@@ -70,7 +82,26 @@ const filesUnder = (folder: string): ReadonlyArray<string> =>
         return statSync(path).isDirectory() ? filesUnder(path) : [path];
     });
 
+/** The folders of each set, under `packages/tests/surrealdb`. */
+export const sets = { unit: ["unit", "fault"], integration: ["integration"] } as const;
+
+/** The findings of the files of a set: the others are another set's, and judged there. */
+export const findingsOf = (
+    folders: ReadonlyArray<string>,
+    findings: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> =>
+    new Map(
+        [...findings].filter(([key]) => folders.some((folder) => key.startsWith(`${folder}/`))),
+    );
+
 if (import.meta.main) {
+    const set = process.argv[2] ?? "unit";
+    if (set !== "unit" && set !== "integration") {
+        console.error(`v3:runtime:chromium:suites  unknown set ${set}: unit or integration`);
+        process.exit(2);
+    }
+    const folders = sets[set];
+    const findings = findingsOf(folders, chromiumFindings);
     const browser = findBrowser(process.env.CHROME_BIN);
     if (browser === undefined) {
         console.error("v3:runtime  no browser found: set CHROME_BIN to a Chromium, Chrome or Edge");
@@ -94,12 +125,16 @@ if (import.meta.main) {
             build.onResolve({ filter: /^vitest$/ }, () => ({
                 path: join(suites, "browser-runner.ts"),
             }));
+            // The integration harness's host: the server the runner started, and no engine.
+            build.onResolve({ filter: /\/harness-host\.ts$/ }, () => ({
+                path: join(suites, "harness-host-page.ts"),
+            }));
             build.onResolve({ filter: /^(@vitest\/(expect|spy)|chai)$/ }, ({ path }) => ({
                 path: join(parts, path, path === "chai" ? "index.js" : "dist/index.js"),
             }));
             // A module of Node reached through an import the file's own text does not show: noted,
             // and the file is not run.
-            build.onResolve({ filter: /^node:/ }, ({ path }) => {
+            build.onResolve({ filter: /^(node:|bun$)/ }, ({ path }) => {
                 reached.add(path);
                 return { path, namespace: "node-module" };
             });
@@ -110,7 +145,7 @@ if (import.meta.main) {
         },
     };
 
-    const files = ["unit", "fault"]
+    const files = folders
         .flatMap((folder) => filesUnder(join(tests, folder)))
         .filter((path) => path.endsWith(".test.ts"))
         .sort();
@@ -140,7 +175,10 @@ if (import.meta.main) {
             target: "browser",
             format: "esm",
             plugins: [plugin],
-        }).catch((error: unknown) => ({ success: false as const, logs: [String(error)] }));
+        }).catch((error: unknown) => ({
+            success: false as const,
+            logs: error instanceof AggregateError ? error.errors.map(String) : [String(error)],
+        }));
         if (reached.size > 0) {
             notRun.push({ file, reason: `reaches ${[...reached].join(", ")}` });
             continue;
@@ -196,8 +234,7 @@ await fetch("/done", { method: "POST" });
                 results.push(result);
                 const failed = result.outcomes.filter(
                     (each) =>
-                        each.state === "failed" &&
-                        !chromiumFindings.has(`${result.file} > ${each.name}`),
+                        each.state === "failed" && !findings.has(`${result.file} > ${each.name}`),
                 );
                 console.log(
                     `${failed.length === 0 ? "pass" : "FAIL"}  ${result.file}  ${result.outcomes.length} tests`,
@@ -220,6 +257,15 @@ await fetch("/done", { method: "POST" });
             return new Response(null, { status: 404 });
         },
     });
+    const surreal = set === "integration" ? await startServer() : undefined;
+    const address = `http://127.0.0.1:${server.port}/`;
+    const url =
+        surreal === undefined
+            ? address
+            : `${pageUrl(server.port ?? 0, surreal)}&${new URLSearchParams({ version: surreal.version, pid: String(surreal.pid) })}`;
+    if (surreal !== undefined) {
+        console.log(`v3:runtime  ${set}, against ${surreal.version} at ${surreal.http}`);
+    }
     const version = Bun.spawnSync([browser, "--version"]).stdout.toString().trim();
     console.log(`v3:runtime  ${version || browser}, headless, ${bundled.length} files`);
     const chrome = Bun.spawn(
@@ -233,7 +279,7 @@ await fetch("/done", { method: "POST" });
             // a page from outside the machine.
             ...(process.env.CI === "true" ? ["--no-sandbox"] : []),
             `--user-data-dir=${join(out, "profile")}`,
-            `http://127.0.0.1:${server.port}/`,
+            url,
         ],
         { stdout: "ignore", stderr: "ignore" },
     );
@@ -244,6 +290,7 @@ await fetch("/done", { method: "POST" });
     chrome.kill();
     await chrome.exited;
     await server.stop(true);
+    await surreal?.stop();
     rmSync(out, { recursive: true, force: true });
     for (const { file, reason } of notRun) console.log(`not run  ${file}: ${reason}`);
     const outcomes = results.flatMap((each) =>
@@ -251,11 +298,11 @@ await fetch("/done", { method: "POST" });
     );
     const count = (state: Outcome["state"]) =>
         outcomes.filter((each) => each.state === state).length;
-    const { recorded, stale, unexpected } = judge(outcomes, chromiumFindings);
-    for (const key of recorded) console.log(`finding  ${key}: ${chromiumFindings.get(key)}`);
+    const { recorded, stale, unexpected } = judge(outcomes, findings);
+    for (const key of recorded) console.log(`finding  ${key}: ${findings.get(key)}`);
     for (const key of stale) console.log(`FAIL  recorded as a finding and did not fail: ${key}`);
     console.log(
-        `v3:runtime:chromium:suites  ${results.length} of ${files.length} files in the page: ${outcomes.length} tests, ${count("passed")} passed, ${count("failed")} failed (${recorded.length} of them recorded findings), ${count("skipped")} skipped; ${notRun.length} files not run`,
+        `v3:runtime:chromium:suites  ${set}: ${results.length} of ${files.length} files in the page: ${outcomes.length} tests, ${count("passed")} passed, ${count("failed")} failed (${recorded.length} of them recorded findings), ${count("skipped")} skipped; ${notRun.length} files not run`,
     );
     if (!done) console.log("v3:runtime  FAIL  the page did not finish within ten minutes");
     process.exit(

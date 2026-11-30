@@ -72,6 +72,7 @@ import {
     type Pull,
 } from "./live.ts";
 import { make } from "./machine.ts";
+import { readQueryError } from "./server-errors.ts";
 import {
     type Chunk,
     type FallbackCommand,
@@ -371,6 +372,20 @@ interface Socket<Owner> {
 /** What a call of the machine's own is for. */
 type Own = "ping" | "cancel" | "compensate";
 
+/**
+ * How many times a clean-up is sent, at most, while the server refuses it with a transaction
+ * conflict. A refused clean-up did nothing, so sending it again cannot do it twice; any other
+ * answer, and the last refusal, ends it (decision 21: bounded).
+ */
+export const CLEANUP_ATTEMPTS = 3;
+
+/** Whether an error the server sent is a transaction conflict: by its kind, never its message. */
+const isConflict = (error: CallError | undefined): boolean =>
+    error !== undefined &&
+    error.source === "server" &&
+    error.kind === "Query" &&
+    error.details?.kind === "TransactionConflict";
+
 /** Makes a connection in the `connecting` phase. Only `withConnection` calls it. */
 export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Owner> => {
     const core: ConnectionMachine<Owner, CallError> = make<Owner, CallError>();
@@ -384,6 +399,15 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
     const streamable = new Map<CallId<Owner>, StreamChoice>();
     /** The machine's own calls, which are never settled to the driver. */
     const own = new Map<CallId<Owner>, Own>();
+    /** The request of each clean-up in flight, its socket, and how many times it was sent. */
+    const cleanups = new Map<
+        CallId<Owner>,
+        {
+            readonly request: Request;
+            readonly generation: Generation<Owner>;
+            readonly attempt: number;
+        }
+    >();
     /** The clean-up of each user call that has one, until it settles or is withdrawn. */
     const compensations = new Map<CallId<Owner>, Compensate>();
     // The calls settled with a result that carry a clean-up, until they are withdrawn: one
@@ -413,6 +437,30 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
     const registerOwn = (purpose: Own, request: Request, generation: Generation<Owner>): void => {
         const made = core.register("socket", request, generation);
         if (made.accepted) own.set(made.id, purpose);
+    };
+
+    /** Registers a clean-up on its socket, as the attempt-th time it is sent. */
+    const registerCleanup = (
+        request: Request,
+        generation: Generation<Owner>,
+        attempt = 1,
+    ): void => {
+        const made = core.register("socket", request, generation);
+        if (!made.accepted) return;
+        own.set(made.id, "compensate");
+        cleanups.set(made.id, { request, generation, attempt });
+    };
+
+    /**
+     * Whether a clean-up's answer is the server's refusal by a transaction conflict: as an error
+     * of the call, or as the error of a statement of a query's answer.
+     */
+    const refusedByConflict = (outcome: SettleCommand<Owner, CallError>["outcome"]): boolean => {
+        if (outcome.kind === "server-error") return isConflict(outcome.error);
+        if (outcome.kind !== "result" || !Array.isArray(outcome.value)) return false;
+        return outcome.value.some((statement: unknown) =>
+            isConflict(readQueryError(options.values, statement)),
+        );
     };
 
     /**
@@ -454,6 +502,19 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
         out: Array<ConnectionCommand<Owner>>,
     ): void => {
         own.delete(command.id);
+        const cleanup = cleanups.get(command.id);
+        cleanups.delete(command.id);
+        // A clean-up the server refused with a conflict is sent again on its socket, a bounded
+        // number of times. One whose socket ended went with it.
+        if (
+            cleanup !== undefined &&
+            cleanup.attempt < CLEANUP_ATTEMPTS &&
+            openSocket(cleanup.generation) !== undefined &&
+            refusedByConflict(command.outcome)
+        ) {
+            registerCleanup(cleanup.request, cleanup.generation, cleanup.attempt + 1);
+            return;
+        }
         if (purpose !== "ping" || socket === undefined || at === undefined) return;
         const outcome = command.outcome;
         if (outcome.kind !== "result" && outcome.kind !== "server-error") return;
@@ -611,7 +672,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
                 if (owed !== undefined) {
                     open.late.delete(received.id);
                     const undo = received.answer.ok ? owed(received.answer.value) : undefined;
-                    if (undo !== undefined) registerOwn("compensate", undo, open.generation);
+                    if (undo !== undefined) registerCleanup(undo, open.generation);
                     return accepted(out);
                 }
                 return stepCore(
@@ -725,6 +786,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
                 streamable.clear();
                 compensations.clear();
                 answered.clear();
+                cleanups.clear();
                 return stepCore(input, undefined);
             case "tick": {
                 if (socket === undefined) return ignored("phase");
@@ -850,7 +912,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
                 made?.undo !== undefined &&
                 openSocket(made.generation) !== undefined
             )
-                registerOwn("compensate", made.undo, made.generation);
+                registerCleanup(made.undo, made.generation);
             return answer;
         }
         const open = socket;

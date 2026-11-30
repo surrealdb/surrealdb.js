@@ -15,7 +15,13 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { AccessName, AccessToken, Database, Namespace } from "../../../../sdk/src/Brand.ts";
+import {
+    AccessName,
+    AccessToken,
+    Database,
+    Namespace,
+    RefreshToken,
+} from "../../../../sdk/src/Brand.ts";
 import * as Capability from "../../../../sdk/src/Capability.ts";
 import {
     SurrealAuthResolverError,
@@ -290,6 +296,19 @@ describe("what a session shows of itself", () => {
         expect(Object.isFrozen(given)).toBe(false);
     });
 
+    test("use sends the namespace and the database it is given, in that order", async () => {
+        const { calls, using } = client(answered("signin", "t"));
+        const exit = await using((db) =>
+            Effect.gen(function* () {
+                yield* db.use({ namespace: Namespace("app"), database: Database("main") });
+                return [yield* db.namespace, yield* db.database];
+            }),
+        );
+        if (!Exit.isSuccess(exit)) throw new Error(Cause.pretty(exit.cause));
+        expect(calls.map((call) => [call.method, call.params])).toEqual([["use", ["app", "main"]]]);
+        expect(exit.value).toEqual([Namespace("app"), Database("main")]);
+    });
+
     test("its state is read as the server answered it, and a copy of its variables", async () => {
         const { using } = client(answered("signin", "t"));
         const exit = await using((db) =>
@@ -326,18 +345,22 @@ describe("reset and revoke", () => {
         const { calls, held, using } = client(answered("signin", "t"));
         await using((db) =>
             Effect.gen(function* () {
-                yield* db.use({ namespace: Namespace("app") });
+                yield* db.use({ namespace: Namespace("app"), database: Database("main") });
                 yield* db.set("who", "ada");
                 yield* db.signin(root);
                 yield* db.reset;
             }),
         );
         expect(calls.at(-1)?.method).toBe("reset");
-        expect(await held()).toMatchObject({
+        const after = await held();
+        expect(after).toMatchObject({
             namespace: undefined,
-            variables: {},
+            database: undefined,
             access: undefined,
+            refresh: undefined,
         });
+        // `toMatchObject` takes `{}` to match any object: the variables are compared whole.
+        expect(after?.variables).toEqual({});
     });
 
     test("revoke sends the session's tokens and forgets its refresh token", async () => {
@@ -352,6 +375,23 @@ describe("reset and revoke", () => {
         });
         expect((await held())?.refresh).toBeUndefined();
         expect((await held())?.access).toBeDefined();
+    });
+
+    test("revoke with tokens sends those tokens, not the session's, and keeps its own", async () => {
+        const { calls, held, using } = client(
+            answered("signin", { access: "a-1", refresh: "r-1" }),
+        );
+        const given = {
+            access: AccessToken(Redacted.make("a-2")),
+            refresh: RefreshToken(Redacted.make("r-2")),
+        };
+        const exit = await using((db) => Effect.andThen(db.signin(root), db.revoke(given)));
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(calls.at(-1)).toMatchObject({
+            method: "revoke",
+            params: [{ access: "a-2", refresh: "r-2" }],
+        });
+        expect((await held())?.refresh).toBeDefined();
     });
 
     test("authenticate as another identity lets go of the previous refresh token", async () => {
@@ -423,6 +463,12 @@ describe("pgsql and mysql", () => {
             Effect.gen(function* () {
                 yield* db.pgsql("SELECT 1");
                 yield* db.pgsql("SELECT $1", { variables: { _1: 1 } });
+                yield* db.pgsql("SELECT 1", { rowMode: "array", valueMode: "text" });
+                yield* db.mysql("SELECT 1", {
+                    atomic: true,
+                    isolation: "serializable",
+                    readOnly: true,
+                });
                 return yield* db.mysql(["SELECT 1", { text: "SELECT ?", vars: { _1: 2 } }], {
                     atomic: true,
                 });
@@ -432,6 +478,11 @@ describe("pgsql and mysql", () => {
         expect(calls.map((call) => [call.method, call.params])).toEqual([
             ["pgsql", ["SELECT 1"]],
             ["pgsql", ["SELECT $1", { _1: 1 }]],
+            ["pgsql", ["SELECT 1", null, { rowMode: "array", valueMode: "text" }]],
+            [
+                "mysql",
+                ["SELECT 1", null, { atomic: true, isolation: "serializable", readOnly: true }],
+            ],
             [
                 "mysql",
                 [["SELECT 1", { text: "SELECT ?", vars: { _1: 2 } }], null, { atomic: true }],

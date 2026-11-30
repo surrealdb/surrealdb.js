@@ -70,7 +70,7 @@ const messageOf = (error: unknown): string =>
     typeof error === "object" && error !== null ? String(Reflect.get(error, "message")) : "";
 
 describe("conflicts of a batch, on two connections", () => {
-    // 2.2.7 often commits both and reports nothing, so there is no loser to look at
+    // 2.2.7 often acknowledges both, loses one update and reports nothing, so there is no loser
     testOn(conflictsReported, mislabelledConflicts)(
         "without retry, the loser throws the conflict rather than a consequence of it",
         async () => {

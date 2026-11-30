@@ -34,6 +34,22 @@ describe("decision 34: address guards", () => {
         }
     });
 
+    test("a host with a space, a control or a forbidden character is rejected, wherever it parses", () => {
+        for (const host of ["not a host", "a\tb", "a\u007fb", "a<b", "a>b", "a^b", "a|b"]) {
+            for (const scheme of ["ws", "wss"]) {
+                expect(isWebSocketUrl(`${scheme}://${host}:8000/rpc`)).toBe(false);
+                expect(isWebSocketUrl(`${scheme}://user@${host}`)).toBe(false);
+            }
+            for (const scheme of ["http", "https"]) {
+                expect(isHttpUrl(`${scheme}://${host}`)).toBe(false);
+            }
+        }
+        // What is not the host may hold them, as the URL standard allows.
+        expect(isWebSocketUrl("ws://us er:p|w@db.example.com:8000/rpc")).toBe(true);
+        expect(isHttpUrl("http://db.example.com/a b?c=d e#f g")).toBe(true);
+        expect(isWebSocketUrl("ws://[::1]:8000/rpc")).toBe(true);
+    });
+
     test("a guard never throws", () => {
         for (const url of ["\u0000", "ws://\u0000", "http://%", "wss://a b"]) {
             expect(() => isWebSocketUrl(url)).not.toThrow();

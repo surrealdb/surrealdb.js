@@ -126,14 +126,16 @@ describe("a conflict is not sent again (decisions 21 and 37)", () => {
         expect(failureOf(exit)?._tag).toBe("SurrealQueryError");
         expect(transport.calls.filter(isLive)).toHaveLength(1);
     });
+});
 
-    test("a KILL the server reports as a conflict is logged, and is sent once", async () => {
+describe("a KILL refused with a conflict did nothing, and is sent again a bounded number of times (decision 21)", () => {
+    test("a KILL the server reports as a conflict each time is sent three times, then logged once", async () => {
         const logs = capturedLogs();
         const { operations, provide, kills } = setup([thenEnd([], "open")], {
             kill: () => Effect.succeed([failed("Query", "TransactionConflict", "conflict")]),
         });
         await Effect.runPromise(provide(operations.live(person)).pipe(Effect.provide(logs.layer)));
-        expect(kills()).toHaveLength(1);
+        expect(kills()).toHaveLength(3);
         expect(logs.lines.map((line) => String(line.message))).toStrictEqual([
             "surrealdb: kill failed, and is not tried again",
         ]);

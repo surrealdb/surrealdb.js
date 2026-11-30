@@ -33,13 +33,14 @@ import {
     Surreal,
     Table,
 } from "../../../../sdk/src/index.ts";
+import { startHookLimit } from "../limits.ts";
 import { streaming, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

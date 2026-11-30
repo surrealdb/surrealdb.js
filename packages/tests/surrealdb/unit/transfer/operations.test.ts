@@ -424,6 +424,22 @@ describe("exportModel", () => {
         expect(asked[0]?.body).toBeUndefined();
     });
 
+    test("exportModelStream asks /ml/export/<name>/<version> and streams the bytes", async () => {
+        const bytes = new Uint8Array([4, 5, 6]);
+        const { asked, layer } = scripted(() => answer(200, bytes));
+        const exit = await run(
+            layer,
+            withDb((db) =>
+                Stream.runCollect(db.exportModelStream({ name: "prediction", version: "1.0.0" })),
+            ),
+        );
+        expect(exit).toEqual(Exit.succeed([bytes]));
+        expect(asked).toHaveLength(1);
+        expect(asked[0]?.method).toBe("GET");
+        expect(asked[0]?.path).toBe("/ml/export/prediction/1.0.0");
+        expect(asked[0]?.body).toBeUndefined();
+    });
+
     test("a model's name and version are each one path segment", async () => {
         const { asked, layer } = scripted(() => answer(200, new Uint8Array()));
         await run(

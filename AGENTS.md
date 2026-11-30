@@ -16,8 +16,8 @@ Read these before changing anything, in this order:
 - **Stay in your lane.** Change only the paths `v3/GOAL.md` gives your lane. If you need a change elsewhere, say so in your hand-in. Do not make it.
 - **Never touch upstream.** Do not open, comment on or edit an issue or pull request in `surrealdb/surrealdb.js` or any other SurrealDB repository. Do not push to it.
 - **Never publish.** No `npm publish`, no `jsr publish`, no `deploy` script.
-- **Never force.** No force-push, no `git reset --hard` on a shared branch, no rebase of `v3-effect`. Fix a conflict by merging.
-- **Only the driver pushes `v3-effect`.** A lane commits to its own branch and hands in.
+- **Never force.** No force-push, no `git reset --hard` on a shared branch, no rebase of a pushed branch. Fix a conflict by merging. Only the fork's owner rewrites `v3-effect`.
+- **Work reaches `v3-effect` by pull request.** A lane commits to its own branch and hands in; the driver opens a pull request within this fork against `v3-effect`, and the fork's owner merges it, squashed. Each alpha is one commit on `v3-effect`, on top of `main`. Nobody pushes `v3-effect` directly.
 - **No new dependency without the driver.** The driver owns `package.json` dependency lists and `bun.lock`.
 - **The 2.x code is gone.** The switch in phase 3 deleted it and moved the 3.0 code into the directories `v3/SHAPE.md` names. Code goes there.
 - **A 2.x defect has a row.** A lane that fixes or finds a defect of 2.2.2 adds its row to [`v3/DEFECTS.md`](v3/DEFECTS.md), and marks it `fixed` only with a proof that exists. `bun run v3:defects` checks it. A defect in the new 3.0 code does not go there.

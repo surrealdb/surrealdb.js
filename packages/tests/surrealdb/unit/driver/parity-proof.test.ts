@@ -228,14 +228,46 @@ describe("--require-proof, reading a cited path in the checkout", () => {
 describe("--require-proof, a title a template gives", () => {
     const file = [
         // A template's slot, joined from two pieces so that this file holds no slot of its own.
-        ["test(`$", "{name} sends what 2.2.2 sends`, async () => {});"].join(""),
-        'test.each([["eq", eq]])("%s writes its value", () => {});',
+        'for (const name of ["a bearer key", "a record key"]) {',
+        ["    test(`$", "{name} sends what 2.2.2 sends`, async () => {});"].join(""),
+        "}",
+        'test.each([["eq", eq], ["ne", ne]])("%s writes its value", () => {});',
+        'test.each([[1], [2]])("case %d of 100%% is run", () => {});',
         'test("plain", () => {});',
+        'const elsewhere = "gt";',
+        "const operations = { select: 1, create: 2 };",
+        'test.each(Object.keys(operations))("%s: a shorter limit fails it", () => {});',
+        'for (const answer of ["sync", "async"]) {',
+        [
+            "    test(`answers $",
+            '{answer === "sync" ? "at once" : "later"} and decodes`, () => {});',
+        ].join(""),
+        "}",
     ].join("\n");
 
-    test("a template literal's or test.each's title matches what it gives, with any text in a slot", () => {
+    test("a template literal's or test.each's title matches what its table or loop gives", () => {
         expect(templatedTitleOf(file, "a bearer key sends what 2.2.2 sends")).toBe(true);
+        expect(templatedTitleOf(file, "a record key sends what 2.2.2 sends")).toBe(true);
         expect(templatedTitleOf(file, "eq writes its value")).toBe(true);
+        expect(templatedTitleOf(file, "ne writes its value")).toBe(true);
+        expect(templatedTitleOf(file, "case 2 of 100% is run")).toBe(true);
+        expect(templatedTitleOf(file, "create: a shorter limit fails it")).toBe(true);
+        // A literal inside the slot is a value it gives.
+        expect(templatedTitleOf(file, "answers at once and decodes")).toBe(true);
+        expect(templatedTitleOf(file, "answers later and decodes")).toBe(true);
+        // The template as written names the test, every case of it.
+        expect(templatedTitleOf(file, "%s writes its value")).toBe(true);
+    });
+
+    test("a slot matches no text the file does not write, and test.each's none outside its table", () => {
+        expect(templatedTitleOf(file, "an access key sends what 2.2.2 sends")).toBe(false);
+        expect(templatedTitleOf(file, "anything writes its value")).toBe(false);
+        // The file writes "gt", but not in the table of that test.each.
+        expect(templatedTitleOf(file, "gt writes its value")).toBe(false);
+        expect(templatedTitleOf(file, "case 3 of 100% is run")).toBe(false);
+        expect(templatedTitleOf(file, "case 1 of 1002 is run")).toBe(false);
+        expect(templatedTitleOf(file, "update: a shorter limit fails it")).toBe(false);
+        expect(templatedTitleOf(file, "answers never and decodes")).toBe(false);
     });
 
     test("text the template does not give is no match, and a title with no slot is not a template", () => {

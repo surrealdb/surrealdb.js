@@ -242,6 +242,29 @@ describe("decision 21: leaving the scope sends one KILL, with a time limit", () 
         ]);
     });
 
+    test("a KILL the server refuses with a transaction conflict is sent again, a bounded number of times", async () => {
+        const conflict = failed("Query", "TransactionConflict", "Transaction conflict");
+        const leave = async (answers: (attempt: number) => unknown) => {
+            let attempt = 0;
+            const { operations, provide, kills } = setup([thenEnd([], "open")], {
+                kill: () => {
+                    attempt += 1;
+                    return Effect.succeed([answers(attempt)]);
+                },
+            });
+            await Effect.runPromise(provide(operations.live(person)));
+            return kills();
+        };
+        // Refused once, then killed: two `KILL`s of the one query.
+        const twice = await leave((attempt) => (attempt === 1 ? conflict : ok(null)));
+        expect(twice).toHaveLength(2);
+        expect(twice[1]?.params).toStrictEqual(["KILL $bind__0", { bind__0: uuids[0] }]);
+        // Refused every time: at most three.
+        expect(await leave(() => conflict)).toHaveLength(3);
+        // Refused for another reason: once.
+        expect(await leave(() => failed("Query", "NotExecuted"))).toHaveLength(1);
+    });
+
     test("registration is not interrupted half-way: a caller interrupted meanwhile has the query killed when it is answered", async () => {
         const gate = Effect.runSync(Deferred.make<void>());
         const { operations, live, kills } = setup([thenEnd([], "open")], {

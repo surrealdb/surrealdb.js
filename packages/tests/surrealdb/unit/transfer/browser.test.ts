@@ -21,6 +21,8 @@ const sent: Array<Sent> = [];
 let aborted = 0;
 /** Whether the fake answers at once, or never. */
 let answers = true;
+/** The status and status text the fake answers with. */
+let answer = { status: 200, statusText: "OK" };
 
 /** What the client reads of a browser's `ProgressEvent`, which this runtime lacks. */
 interface ProgressFields {
@@ -36,6 +38,7 @@ class FakeXhr {
     readonly headers: Record<string, string> = {};
     responseType = "";
     status = 0;
+    statusText = "";
     response: unknown = null;
     readonly upload: { onprogress: ((event: ProgressFields) => void) | null } = {
         onprogress: null,
@@ -64,7 +67,21 @@ class FakeXhr {
                 this.upload.onprogress?.({ lengthComputable: true, loaded, total: size });
             progress(Math.floor(size / 2));
             progress(size);
-            this.status = 200;
+            this.status = answer.status;
+            this.statusText = answer.statusText;
+            this.response = new ArrayBuffer(0);
+            this.onload?.();
+        });
+    }
+}
+
+/** A fake that refuses every upload with 413 and its status text, as a server can. */
+class RefusingXhr extends FakeXhr {
+    override send(body: unknown) {
+        sent.push({ method: this.method, url: this.url, headers: this.headers, body });
+        queueMicrotask(() => {
+            this.status = 413;
+            this.statusText = "Payload Too Large";
             this.response = new ArrayBuffer(0);
             this.onload?.();
         });
@@ -77,6 +94,7 @@ afterEach(() => {
     sent.length = 0;
     aborted = 0;
     answers = true;
+    answer = { status: 200, statusText: "OK" };
 });
 
 const site = (ownFetch: boolean, fetched: Array<string>): EndpointSite => ({
@@ -95,6 +113,35 @@ const site = (ownFetch: boolean, fetched: Array<string>): EndpointSite => ({
 const sql = "OPTION IMPORT;\nCREATE a:1;";
 
 describe("an upload with progress in a browser", () => {
+    test("a refused upload keeps the status text XMLHttpRequest read", async () => {
+        // In a browser, the page's own XMLHttpRequest asks the page's server, which refuses
+        // `/import` with 404 Not Found. A runtime with none has the fake, which refuses with 413.
+        const host = Reflect.get(Reflect.get(globalThis, "location") ?? {}, "host");
+        const real = typeof original === "function" && typeof host === "string";
+        if (!real) Reflect.set(globalThis, "XMLHttpRequest", RefusingXhr);
+        const answer = await Effect.runPromise(
+            askEndpoint(
+                {
+                    ...site(true, []),
+                    ...(real ? { url: `http://${String(host)}/rpc`, fetch } : {}),
+                },
+                {
+                    method: "POST",
+                    path: "/import",
+                    headers: { Accept: "application/cbor" },
+                    body: sql,
+                    recheck: () => undefined,
+                    uploadProgress: () => undefined,
+                },
+            ),
+        );
+        expect({ status: answer.status, statusText: answer.statusText }).toEqual(
+            real
+                ? { status: 404, statusText: "Not Found" }
+                : { status: 413, statusText: "Payload Too Large" },
+        );
+    });
+
     test("goes with XMLHttpRequest, which reports its progress against its size", async () => {
         Reflect.set(globalThis, "XMLHttpRequest", FakeXhr);
         const fetched: Array<string> = [];
@@ -117,6 +164,26 @@ describe("an upload with progress in a browser", () => {
         expect(sent[0]?.body).toBe(sql);
         const size = new TextEncoder().encode(sql).byteLength;
         expect(events.at(-1)).toEqual({ loaded: size, total: size });
+    });
+
+    test("the answer keeps the status text XMLHttpRequest gives, and has none when it gives none (2.2.2 HttpConnectionError#statusText)", async () => {
+        Reflect.set(globalThis, "XMLHttpRequest", FakeXhr);
+        const upload = () =>
+            Effect.runPromise(
+                askEndpoint(site(true, []), {
+                    method: "POST",
+                    path: "/import",
+                    headers: {},
+                    body: sql,
+                    recheck: () => undefined,
+                    uploadProgress: () => undefined,
+                }),
+            );
+        answer = { status: 413, statusText: "Payload Too Large" };
+        const refused = await upload();
+        expect([refused.status, refused.statusText]).toEqual([413, "Payload Too Large"]);
+        answer = { status: 413, statusText: "" };
+        expect("statusText" in (await upload())).toBe(false);
     });
 
     test("a header fetch would refuse is refused before XMLHttpRequest sends anything", async () => {

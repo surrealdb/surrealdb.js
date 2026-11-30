@@ -1,0 +1,33 @@
+// The one project of this repository that runs a package's code while it is type-checked
+// (decision 11). `effect-surrealkit`'s content mapper types each `.surql` import, and TypeScript
+// 7.1 starts it only with `--runExternalCode`, which a tsconfig cannot set:
+//
+//     bun ../../../../node_modules/typescript-native/bin/tsc -p . --runExternalCode
+//
+// The root tsconfig leaves this directory out, and no gate depends on it. The mapper and the Bun
+// loader read this entry from this file itself, so it extends nothing.
+{
+    "compilerOptions": {
+        "lib": ["ESNext"],
+        "target": "ESNext",
+        "module": "Preserve",
+        "moduleResolution": "bundler",
+        "moduleDetection": "force",
+        "types": ["bun"],
+        "strict": true,
+        "exactOptionalPropertyTypes": true,
+        "noUncheckedIndexedAccess": true,
+        "verbatimModuleSyntax": true,
+        "allowImportingTsExtensions": true,
+        "skipLibCheck": true,
+        "noEmit": true
+    },
+    "contentMappers": [
+        {
+            "package": "effect-surrealkit",
+            "extensions": [".surql"],
+            "options": { "input": "queries" }
+        }
+    ],
+    "include": ["*.ts", "queries"]
+}

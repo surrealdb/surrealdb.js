@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { running } from "../../../../node/src-ts/embedded/engine.ts";
 import { openWorker } from "../../../../wasm/src-ts/remote.ts";
 import type { WorkerReply, WorkerRequest } from "../../../../wasm/src-ts/worker/protocol.ts";
 
@@ -46,7 +47,12 @@ describe("the frame reader of a WebAssembly worker's streamed query (B-R12.2)", 
         const result = await Effect.runPromise(
             Effect.scoped(
                 Effect.gen(function* () {
-                    const engine = yield* openWorker(() => asWorker, "mem://", undefined);
+                    const engine = yield* openWorker(
+                        () => asWorker,
+                        "mem://",
+                        undefined,
+                        running(),
+                    );
                     const opened = yield* Effect.exit(engine.queryStream(new Uint8Array([0])));
                     const before = closes;
                     worker.die();

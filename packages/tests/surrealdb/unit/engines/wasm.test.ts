@@ -3,12 +3,15 @@
  * The worker runs the package's own worker script. No server, no network.
  */
 import { describe, expect, test } from "bun:test";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
-import { SurrealTransport } from "surrealdb";
+import { SurrealCallTerminatedError, SurrealTransport, type Transport } from "surrealdb";
+import { running } from "../../../../node/src-ts/embedded/engine.ts";
 import { WasmEngine } from "../../../../wasm/src-ts/index.ts";
 import { openWorker } from "../../../../wasm/src-ts/remote.ts";
 import { against, engineSuite } from "./suite.ts";
@@ -146,6 +149,7 @@ describe("a worker that dies after it was ready (F21)", () => {
                         () => new Worker(dying, { type: "module" }),
                         "mem://",
                         undefined,
+                        running(),
                     );
                     const frames = yield* engine.queryStream(payload);
                     const pull = yield* Effect.forkChild(Effect.exit(frames.next));
@@ -196,6 +200,7 @@ describe("closing a worker with a frame pull waiting (B-R12.2)", () => {
                             () => new Worker(pending, { type: "module" }),
                             "mem://",
                             undefined,
+                            running(),
                         ),
                         scope,
                     );
@@ -214,4 +219,41 @@ describe("closing a worker with a frame pull waiting (B-R12.2)", () => {
             "NativeRejection",
         );
     }, 15_000);
+});
+
+describe("closing a WebAssembly engine with a statement in flight (A-R14)", () => {
+    /** Closes the layer 50 ms into a 450 ms statement: how long the close took, and the call. */
+    const closeInFlight = (layer: Transport.EngineTransportLayer) =>
+        Effect.runPromise(
+            Effect.gen(function* () {
+                const scope = yield* Scope.make();
+                const context = yield* Scope.provide(Layer.build(layer), scope);
+                const transport = Context.get(context, SurrealTransport);
+                yield* transport.request({ method: "use", params: ["main", "main"] });
+                const call = yield* Effect.forkChild(
+                    Effect.exit(
+                        transport.request({ method: "query", params: ["SLEEP 450ms; RETURN 8"] }),
+                    ),
+                );
+                yield* Effect.sleep("50 millis");
+                const started = performance.now();
+                yield* Scope.close(scope, Exit.void);
+                const closeTook = performance.now() - started;
+                return { inFlight: yield* Fiber.join(call), closeTook };
+            }),
+        );
+
+    for (const [name, layer] of [
+        ["layerLocal", () => WasmEngine.layerLocal({ storage: "memory" })],
+        ["layerWorker", () => WasmEngine.layerWorker({ storage: "memory", createWorker })],
+    ] as const) {
+        test(`${name}: the close ends the call as \`closed\` and does not wait for its statement`, async () => {
+            const { inFlight, closeTook } = await closeInFlight(layer());
+            expect(closeTook).toBeLessThan(150);
+            const found = Exit.findErrorOption(inFlight);
+            const error = found._tag === "Some" ? found.value : undefined;
+            expect(error).toBeInstanceOf(SurrealCallTerminatedError);
+            expect(error instanceof SurrealCallTerminatedError && error.reason).toBe("closed");
+        });
+    }
 });

@@ -22,6 +22,8 @@ import {
     type NativeEngine,
     type NativeFrames,
     NativeRejection,
+    type Running,
+    release,
 } from "../../node/src-ts/embedded/engine.ts";
 import type {
     Answers,
@@ -97,6 +99,7 @@ export const openWorker = (
     createWorker: () => Worker,
     endpoint: string,
     options: ConnectionOptions | undefined,
+    left: Running,
 ): Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope> =>
     Effect.gen(function* () {
         const failed = (cause: unknown) => new SurrealConnectError({ attempts: 1, cause });
@@ -182,13 +185,9 @@ export const openWorker = (
             Effect.mapError(ask("connect", { endpoint, options }), (rejection) =>
                 failed(rejection.cause),
             ),
-            () =>
-                Effect.ignore(
-                    Effect.timeoutOrElse(ask("close", {}), {
-                        duration: closeLimit,
-                        orElse: () => Effect.void,
-                    }),
-                ),
+            // A close that ended a call the worker's engine still runs does not wait for the
+            // engine's close, which waits for that call: the worker is terminated next.
+            () => release(left, Effect.asVoid(ask("close", {})), closeLimit),
         );
 
         const native: NativeEngine = {

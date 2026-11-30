@@ -16,9 +16,9 @@
  *   `SurrealEvents`, one row each, and the package's export conditions;
  * - every test file and type-test file at 2.2.2, commit `00f3b28`, read from git.
  *
- * The 2.x source is read from git at `frozen`, the last commit before the switch deleted it, as
- * it stood there. It differs from 2.2.2 only in the eight lines the TypeScript 7.1 merge changed
- * in `engine/rpc.ts`.
+ * The 2.x source is read from git at `frozen`, 2.2.2 as released on `main`. The six exports
+ * of the strict wire check, which the port added to the 2.x code before the switch, are not
+ * parts of it.
  *
  * The check fails on a part with no row, on a row for a part that does not exist, on a part
  * with two rows, on a lane that is not one of `v3/GOAL.md`, on a status other than `todo`,
@@ -44,8 +44,8 @@ import ts from "typescript";
 
 export const release = "00f3b28";
 
-/** The last commit with the 2.x source, before the switch deleted it. */
-export const frozen = "37ed3c6";
+/** The commit whose 2.x source is read: 2.2.2 as released, on `main`, the same commit as `release`. */
+export const frozen = release;
 
 /**
  * Writes the 2.x source at `frozen` into a new temporary directory and gives its path, so that
@@ -534,23 +534,66 @@ export const titlesIn = (form: string): Array<string> => {
 };
 
 /**
+ * The values `code` writes: the text of each string literal with no slot, each number, and each
+ * key of an object literal. A slot of a templated title can give only one of them: a table's or a
+ * loop's case is written so.
+ */
+const writtenValues = (code: string): ReadonlySet<string> => {
+    const values = new Set<string>();
+    for (const match of code.matchAll(/(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g)) {
+        const body = match[2] ?? "";
+        if (match[1] === "`" && body.includes("${")) {
+            // The literals in its slots are written too: `${a ? "x" : "y"}` gives "x" or "y".
+            for (const slot of body.matchAll(/\$\{([^}]*)\}/g))
+                for (const value of writtenValues(slot[1] ?? "")) values.add(value);
+            continue;
+        }
+        values.add(body.replace(/\\(.)/g, "$1"));
+    }
+    for (const match of code.matchAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g)) values.add(match[0]);
+    // The key of an object literal, as `Object.keys` or `Object.entries` of it gives it.
+    for (const match of code.matchAll(/(?:^|[{,])\s*([A-Za-z_$][\w$]*)\s*:(?!:)/gm))
+        values.add(match[1] ?? "");
+    values.delete("");
+    return values;
+};
+
+/**
  * Whether `title` is what a templated title of `text` gives: a test named by a template literal,
- * `${name} sends ...`, or by `test.each`'s `%s`, matches with any text in place of each slot.
+ * `${name} sends ...`, or by `test.each`'s `%s`. A slot matches only a value the file writes
+ * (`writtenValues`), and a slot of `test.each` with a table written in place only a value of that
+ * table, so a citation cannot match a case no table or loop has. `%%` is a percent sign. The
+ * template as written, its slots unfilled, names the test itself.
  */
 export const templatedTitleOf = (text: string, title: string): boolean => {
     const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const everywhere = writtenValues(text);
     const templates = [
-        ...[...text.matchAll(/\b(?:test|it|describe)(?:\.\w+)*\(\s*`([^`]*)`/g)].map(
-            (m) => m[1] ?? "",
-        ),
-        ...[...text.matchAll(/\b(?:test|it|describe)\.each\([\s\S]*?\)\(\s*"([^"]*)"/g)].map(
-            (m) => m[1] ?? "",
+        ...[...text.matchAll(/\b(?:test|it|describe)(?:\.\w+)*\(\s*`([^`]*)`/g)].map((m) => ({
+            template: m[1] ?? "",
+            values: everywhere,
+        })),
+        ...[...text.matchAll(/\b(?:test|it|describe)\.each\(([\s\S]*?)\)\(\s*"([^"]*)"/g)].map(
+            (m) => ({
+                template: (m[2] ?? "").replaceAll("%%", "\u0000"),
+                // A table written in place gives its own values; one held by a name or made by a
+                // call, `Object.keys(table)`, is looked for in the whole file.
+                values: /^\s*\[/.test(m[1] ?? "") ? writtenValues(m[1] ?? "") : everywhere,
+            }),
         ),
     ];
-    return templates.some((template) => {
-        const parts = template.split(/\$\{[^}]*\}|%[sdifjop#%]/);
-        if (parts.length < 2) return false;
-        return new RegExp(`^${parts.map(literal).join(".+")}$`, "s").test(title);
+    return templates.some(({ template, values }) => {
+        // The template as written names the test itself, every case of it.
+        if (title === template.replaceAll("\u0000", "%%")) return /\$\{|%[sdifjop#]/.test(title);
+        const parts = template
+            .split(/\$\{[^}]*\}|%[sdifjop#]/)
+            .map((part) => part.replaceAll("\u0000", "%"));
+        if (parts.length < 2 || values.size === 0) return false;
+        const slot = `(?:${[...values]
+            .sort((a, b) => b.length - a.length)
+            .map(literal)
+            .join("|")})`;
+        return new RegExp(`^${parts.map(literal).join(slot)}$`, "s").test(title);
     });
 };
 

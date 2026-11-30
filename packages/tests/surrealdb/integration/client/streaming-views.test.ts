@@ -15,6 +15,7 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import type * as Capability from "../../../../sdk/src/Capability.ts";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { startHookLimit } from "../limits.ts";
 import { streaming, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
@@ -25,7 +26,7 @@ const test = testOn(streaming);
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

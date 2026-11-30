@@ -34,6 +34,7 @@ const e = new RecordId("knows", 1);
 
 describe("reading a trace off the wire", () => {
     test("keeps each part's tuples whose ids are record ids, and nothing else", () => {
+        const sent = { x: 1 };
         const trace = readTrace({
             relations: [[a, e, b], [null, e, undefined], ["not-an-id", "edge", b], "garbage"],
             references: [
@@ -44,7 +45,7 @@ describe("reading a trace off the wire", () => {
                 [a, "friend", b],
                 [a, 1, b],
             ],
-            variables: { x: 1 },
+            variables: sent,
             subscriptions: [new Uuid("00000000-0000-4000-8000-000000000000"), "x"],
             partial: true,
             truncated: ["links", "future-kind"],
@@ -58,6 +59,10 @@ describe("reading a trace off the wire", () => {
             partial: true,
             truncated: ["links"],
         });
+        // The variables are the trace's own, and neither it nor they can be written.
+        expect(trace?.variables).not.toBe(sent);
+        expect(Object.isFrozen(trace)).toBe(true);
+        expect(Object.isFrozen(trace?.variables)).toBe(true);
     });
 
     test("anything that is not a trace, or holds nothing, is none", () => {

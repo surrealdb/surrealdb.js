@@ -42,7 +42,8 @@ describe("decision 10: an answer is decoded by an Effect Schema or a Standard Sc
         const error = failureOf(exit);
         expect(error).toBeInstanceOf(SurrealDecodeError);
         expect(error.statement).toBe(2);
-        expect(error.cause).toBeDefined();
+        // The cause is the schema's own issue: for a struct, the composite of its fields' issues.
+        expect(error.cause).toMatchObject({ _tag: "Composite" });
     });
 
     test("an Effect Schema transforms: the decoded type, not the wire type", async () => {

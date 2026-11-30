@@ -97,6 +97,8 @@ describe("the text of each operator", () => {
         ]);
         expect(text(matches("body", "word"))[0]).toBe("body @@ $bind__0");
         expect(text(matches("body", "word", 1))[0]).toBe("body @1@ $bind__0");
+        // A reference that is not an integer is not written, as in 2.2.2: no `@1.5@` to refuse.
+        expect(text(matches("body", "word", 1.5))[0]).toBe("body @@ $bind__0");
         expect(text(knn("v", [1, 2], 3))[0]).toBe("v <|3|> $bind__0");
         expect(text(knn("v", [1, 2], 3, "COSINE"))[0]).toBe("v <|3,COSINE|> $bind__0");
     });

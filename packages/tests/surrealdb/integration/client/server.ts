@@ -5,6 +5,7 @@
  */
 import { type Subprocess, sleep, spawn } from "bun";
 import getPort from "get-port";
+import { serverStartLimit } from "../limits.ts";
 
 export interface Server {
     readonly port: number;
@@ -44,9 +45,11 @@ export const start = async (args: ReadonlyArray<string> = []): Promise<Server> =
         } catch {
             // Not listening yet.
         }
-        if (Date.now() - started > 10_000) {
+        if (Date.now() - started > serverStartLimit) {
             process.kill();
-            throw new Error("the server did not answer its health check within ten seconds");
+            throw new Error(
+                `the server did not answer its health check within ${serverStartLimit / 1000} seconds`,
+            );
         }
         await sleep(100);
     }

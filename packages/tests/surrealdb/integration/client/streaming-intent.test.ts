@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import type * as Capability from "../../../../sdk/src/Capability.ts";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
 import type { StreamChunk } from "../../../../sdk/src/transport/Transport.ts";
+import { startHookLimit } from "../limits.ts";
 import { serverBefore, streaming, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
@@ -91,7 +92,7 @@ describe("asking for a stream, against the server", () => {
     let server: Server;
     beforeAll(async () => {
         server = await start();
-    });
+    }, startHookLimit);
     afterAll(async () => {
         await server.stop();
     });
@@ -155,7 +156,7 @@ describe("on a server which denies the method", () => {
     let server: Server | undefined;
     beforeAll(async () => {
         if (!serverBefore(streaming.from)) server = await start(["--deny-rpc", "query_stream"]);
-    });
+    }, startHookLimit);
     afterAll(async () => {
         await server?.stop();
     });
@@ -185,7 +186,7 @@ describe("on a server which turns a caller away", () => {
         if (!serverBefore(streaming.from)) {
             server = await start(["--deny-arbitrary-query", "guest"]);
         }
-    });
+    }, startHookLimit);
     afterAll(async () => {
         await server?.stop();
     });

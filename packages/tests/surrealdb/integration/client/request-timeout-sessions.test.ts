@@ -16,6 +16,7 @@ import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
 import type * as Capability from "../../../../sdk/src/Capability.ts";
 import { Auth, Surreal } from "../../../../sdk/src/index.ts";
+import { startHookLimit } from "../limits.ts";
 import { sessions, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
@@ -25,7 +26,7 @@ const test = testOn(sessions);
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

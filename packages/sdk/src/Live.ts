@@ -45,10 +45,11 @@ import { readAnswers, single } from "./answers.ts";
 import { BoundQuery, render, surql } from "./BoundQuery.ts";
 import { LiveQueryId } from "./Brand.ts";
 import * as Capability from "./Capability.ts";
-import { tryOnce } from "./cleanup.ts";
+import { tryBounded } from "./cleanup.ts";
 import { type AnyDecoder, type Decode, load } from "./decoder.ts";
 import {
     type CallFailure,
+    isTransactionConflict,
     type SurrealDecodeError,
     SurrealEncodeError,
     SurrealLiveClosedError,
@@ -404,12 +405,17 @@ const attached = (route: SessionRoute, id: LiveQueryId): Registration => ({
 });
 
 /**
- * Kills the query, once, within the cleanup's limit. A failure is logged. It is not admitted: a
- * cleanup is tried whatever the session's state, and a session that was detached took its
- * queries with it, which the server says.
+ * Kills the query within the cleanup's limit. A failure is logged. A `KILL` the server refused
+ * with a transaction conflict did nothing, and is sent again, a bounded number of times. It is
+ * not admitted: a cleanup is tried whatever the session's state, and a session that was detached
+ * took its queries with it, which the server says.
  */
 const kill = (route: SessionRoute, registered: Registered): Effect.Effect<void> =>
-    tryOnce("kill", sendOne(route, surql`KILL ${registered.uuid}`, false));
+    tryBounded(
+        "kill",
+        sendOne(route, surql`KILL ${registered.uuid}`, false),
+        isTransactionConflict,
+    );
 
 /** A notification as the caller sees it, its value decoded. */
 const eventOf = <A, R>(

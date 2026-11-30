@@ -158,9 +158,11 @@ describe("decision 2: CI checks the branch", () => {
         // v3:link installs from the pushed branch with pnpm, so it runs where the branch is
         // reachable: in the link job, on a push only (v3/GOAL.md, check 9), tested below.
         // v3:size measures the 3.0 programs and keeps the 2.2.2 figures of the committed
-        // v3/SIZE.md, so it runs on every push again.
+        // v3/SIZE.md, so it runs on every push again. v3:package-ref is no gate: it makes a
+        // release's package ref from a commit it is given, by hand, and its pure parts are
+        // tested in package-ref.test.ts.
         const gates = Object.keys(manifest("package.json").scripts ?? {}).filter(
-            (name) => name.startsWith("v3:") && name !== "v3:link",
+            (name) => name.startsWith("v3:") && name !== "v3:link" && name !== "v3:package-ref",
         );
         expect(gates.length).toBeGreaterThan(5);
         for (const gate of gates) {

@@ -57,7 +57,7 @@ describe("NodeEngine", () => {
         const directory = mkdtempSync(join(tmpdir(), "surrealdb-node-"));
         try {
             const layer = () => NodeEngine.layer({ storage: `surrealkv://${directory}` });
-            const inFlight = await Effect.runPromise(
+            const { inFlight, closeTook } = await Effect.runPromise(
                 Effect.gen(function* () {
                     const scope = yield* Scope.make();
                     const context = yield* Scope.provide(Layer.build(layer()), scope);
@@ -72,15 +72,20 @@ describe("NodeEngine", () => {
                         ),
                     );
                     yield* Effect.sleep("50 millis");
+                    const started = performance.now();
                     yield* Scope.close(scope, Exit.void);
-                    return yield* Fiber.join(call);
+                    const closeTook = performance.now() - started;
+                    return { inFlight: yield* Fiber.join(call), closeTook };
                 }),
             );
+            // The close does not wait for the statement the engine still runs: 400 ms are left.
+            expect(closeTook).toBeLessThan(150);
             const found = Exit.findErrorOption(inFlight);
             const error = found._tag === "Some" ? found.value : undefined;
             expect(error).toBeInstanceOf(SurrealCallTerminatedError);
             expect(error instanceof SurrealCallTerminatedError && error.reason).toBe("closed");
-            // The engine's own release was waited for: the store opens again.
+            // The engine was released: its store is unlocked once that statement ends.
+            await Effect.runPromise(Effect.sleep("1 second"));
             const answer = await against(
                 layer(),
                 Effect.flatMap(SurrealTransport, (transport) =>

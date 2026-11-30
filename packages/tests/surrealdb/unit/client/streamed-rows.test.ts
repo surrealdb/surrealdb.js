@@ -51,8 +51,20 @@ const query = (...statements: ReadonlyArray<ReadonlyArray<Frame>>): ReadonlyArra
 ];
 
 /**
+ * One turn of the real event loop, which the test clock does not move: what a step that takes
+ * real time needs to finish, such as the dynamic import by which a first Effect Schema decoder
+ * loads its parser (`packages/sdk/src/decoder.ts`).
+ */
+const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+/** How many turns of the real event loop a run waits for its query to be sent. */
+const turns = 500;
+
+/**
  * Runs `read` while the server answers each streamed query it is sent with `frames`, and gives
- * what was read, how it ended, and the server.
+ * what was read, how it ended, and the server. Each run waits, in real time and at most `turns`
+ * turns, until its query has been sent, and only then answers it: a query sent after a step that
+ * takes real time, as a first decoder's is, would otherwise find its frames already gone.
  */
 const streamed = <A>(
     frames: ReadonlyArray<Frame>,
@@ -77,6 +89,13 @@ const streamed = <A>(
                         ),
                     );
                     yield* settle;
+                    for (
+                        let wait = 0;
+                        wait < turns && server.pending("query_stream").length === 0;
+                        wait += 1
+                    ) {
+                        yield* Effect.andThen(tick, settle);
+                    }
                     for (const request of server.pending("query_stream")) {
                         for (const frame of frames) server.frame(request, frame);
                     }
@@ -140,6 +159,22 @@ describe("rows() (2.x unit/streaming/views.test.ts)", () => {
             db.queryRows("IRRELEVANT", { decoder: Schema.Number }),
         );
         expect(seen).toEqual([1, 2, 3]);
+    });
+
+    test("a query sent only after a step that takes real time is answered, as a first decoder's is", async () => {
+        // The step is a real-time wait the test clock does not move, which stands for the
+        // dynamic import of a first decoder's parser: under Node and vitest that import takes
+        // long enough that frames written at once found no query to answer.
+        const { seen, exit } = await streamed(query(last(0, 1, 2)), (db) =>
+            Stream.unwrap(
+                Effect.as(
+                    Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 20))),
+                    db.queryRows("IRRELEVANT"),
+                ),
+            ),
+        );
+        expect(seen).toEqual([1, 2]);
+        expect(tagOf(exit)).toBe("success");
     });
 
     test("a parse which throws ends the iteration and stops the query", async () => {

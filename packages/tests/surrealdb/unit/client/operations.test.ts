@@ -158,6 +158,9 @@ describe("the SurrealQL of each operation", () => {
         expect(sent(calls[1]).text).toBe("time::now()");
         const refused = errorOf(await run(db.run("x(); REMOVE NS app; y")));
         expect(refused).toMatchObject({ _tag: "SurrealEncodeError", path: "name" });
+        // Each character is checked: a space alone is enough to refuse it.
+        const spaced = errorOf(await run(db.run("fn::a b")));
+        expect(spaced).toMatchObject({ _tag: "SurrealEncodeError", path: "name" });
         expect(calls).toHaveLength(2);
     });
 

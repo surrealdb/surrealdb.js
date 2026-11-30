@@ -134,15 +134,27 @@ describe("api", () => {
     });
 
     test("value fails with SurrealUnsuccessfulApiError on a status outside 200 to 299", async () => {
-        const response = { status: 404, headers: {}, body: "missing" };
+        const response = { status: 404, headers: { "x-reason": "gone" }, body: "missing" };
         const { transport } = answering(response);
         const api = queryable<never>(routeOn(transport)).api({ prefix: "v1" });
         const error = errorOf(await Effect.runPromiseExit(api.post("/a", { value: true })));
         expect(error).toBeInstanceOf(SurrealUnsuccessfulApiError);
-        expect(error).toMatchObject({
+        // Every field 2.2.2's UnsuccessfulApiError kept, the answer's headers among them.
+        expect(
+            error instanceof SurrealUnsuccessfulApiError
+                ? {
+                      path: error.path,
+                      method: error.method,
+                      status: error.status,
+                      headers: error.headers,
+                      body: error.body,
+                  }
+                : undefined,
+        ).toEqual({
             path: "/v1/a",
             method: "post",
             status: 404,
+            headers: { "x-reason": "gone" },
             body: "missing",
         });
         // Without `value` the response is answered, whatever its status.

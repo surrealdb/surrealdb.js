@@ -16,6 +16,7 @@
         "demo/expo",
         ".worktrees",
         ".claude",
+        "packages/tests/surrealdb/mapper",
 
         "demo/node/demo.ts",
         "demo/wasm/index.ts"

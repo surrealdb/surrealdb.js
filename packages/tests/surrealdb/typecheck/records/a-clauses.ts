@@ -80,6 +80,26 @@ export const copyPatch: CopyPatch = { op: "copy", path: "/b", from: "/a" };
 export const movePatch: MovePatch = { op: "move", path: "/b", from: "/a" };
 export const testPatch: TestPatch = { op: "test", path: "/a", value: 1 };
 
+/** Each patch has 2.2.2's fields exactly: a value or a source is required where 2.2.2 required it. */
+export const patchShapes: [
+    Types.Equals<AddPatch, { readonly op: "add"; readonly path: string; readonly value: unknown }>,
+    Types.Equals<RemovePatch, { readonly op: "remove"; readonly path: string }>,
+    Types.Equals<
+        ReplacePatch,
+        { readonly op: "replace"; readonly path: string; readonly value: unknown }
+    >,
+    Types.Equals<
+        ChangePatch,
+        { readonly op: "change"; readonly path: string; readonly value: string }
+    >,
+    Types.Equals<CopyPatch, { readonly op: "copy"; readonly path: string; readonly from: string }>,
+    Types.Equals<MovePatch, { readonly op: "move"; readonly path: string; readonly from: string }>,
+    Types.Equals<
+        TestPatch,
+        { readonly op: "test"; readonly path: string; readonly value: unknown }
+    >,
+] = [true, true, true, true, true, true, true];
+
 export const PatchUnion: ReadonlyArray<Patch> = [
     addPatch,
     removePatch,

@@ -55,7 +55,19 @@ describe("supports, by the version gates of 2.2.2", () => {
             "query-trace": false,
             "import-failures": true,
         });
-        expect(await supported("surrealdb-3.3.0")).toMatchObject({ "query-streaming": true });
+        // The last version before 4.0 streams queries, and has neither dialects nor a trace.
+        expect(await supported("surrealdb-3.9.9")).toEqual({
+            sessions: true,
+            api: true,
+            "refresh-tokens": true,
+            transactions: true,
+            "surreal-ml": true,
+            "query-streaming": true,
+            "sql-dialects": false,
+            "query-trace": false,
+            "import-failures": true,
+        });
+        expect(await supported("surrealdb-3.3.0")).toEqual(await supported("surrealdb-3.9.9"));
         expect(await supported("surrealdb-4.0.0")).toEqual({
             sessions: true,
             api: true,

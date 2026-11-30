@@ -4,12 +4,11 @@
  * the version and the reason in its name (`skip.ts`), so the report shows what was not run.
  */
 import { test } from "bun:test";
+import { versionText } from "./harness-host.ts";
 import { notRunnable } from "./skip.ts";
 
-const executable = process.env.SURREAL_EXECUTABLE_PATH ?? "surreal";
-
 const read = (): readonly [number, number, number] => {
-    const output = Bun.spawnSync([executable, "version"]).stdout.toString();
+    const output = versionText();
     const match = /(\d+)\.(\d+)\.(\d+)/.exec(output);
     if (match === null)
         throw new Error(`could not read a version from \`surreal version\`: ${output}`);
@@ -118,25 +117,26 @@ export const mislabelledConflicts: ServerDefect = {
 };
 
 /**
- * Two transactions on two connections that update one record at once: SurrealDB 2.2.7 commits
- * both, most of the time, and one update is lost with no conflict reported. 2.3.7 is the first
- * version seen to report the conflict every time; 2.2.2's own test of this ran only from 3.0.
+ * Two transactions on two connections that update one record at once: SurrealDB 2.2.7 answers
+ * both as committed, most of the time, yet keeps only one of the two updates, and reports no
+ * conflict. 2.3.7 is the first version seen to report the conflict every time; 2.2.2's own test
+ * of this ran only from 3.0.
  */
 export const conflictsReported: ServerGate = {
     from: "2.3.7",
-    reason: "the server commits both of two overlapping transactions on one record and reports no conflict, most of the time",
+    reason: "the server acknowledges both of two overlapping transactions on one record but keeps only one's update, and reports no conflict, most of the time",
 };
 
 /**
- * The RPC method `gql` on 3.2.0: run there, every call is answered "Experimental capability `gql`
- * is not enabled", a SurrealNotAllowedError, as the suite's server enables no experimental
- * capability. 2.2.2's suite passed there only because it started its server with
- * `SURREAL_CAPS_ALLOW_EXPERIMENTAL=*`. 3.3.4 serves `gql` without the capability.
+ * The flags the suite's server is started with on this version. SurrealDB 3.2.0 serves the RPC
+ * method `gql` only as an experimental capability: without `--allow-experimental=gql` every call
+ * is answered "Experimental capability `gql` is not enabled", a SurrealNotAllowedError, and
+ * 2.2.2's suite enabled it with `SURREAL_CAPS_ALLOW_EXPERIMENTAL=*`. 3.3.4 serves `gql` without
+ * the flag and still takes it. 2.2.7, 2.3.7, 2.7.0, 3.0.0, 3.1.0 and 4.0.0 refuse to start with it,
+ * "invalid experimental target name", so it is given from 3.2.0 and before 4.0.0 only.
  */
-export const experimentalGql: ServerDefect = {
-    versions: ["3.2.0"],
-    reason: "the server serves gql only as an experimental capability, which the suite's server does not enable",
-};
+export const serverFlags: ReadonlyArray<string> =
+    !serverBefore("3.2.0") && serverBefore("4.0.0") ? ["--allow-experimental=gql"] : [];
 
 /** An error of the server with a kind of its own: 2.x servers give a message and no kind. */
 export const structuredErrors: ServerGate = {

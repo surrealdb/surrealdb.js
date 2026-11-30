@@ -47,6 +47,9 @@ describe("the server's error, read by kind and never by message", () => {
         const error = readServerError({ code: 0, kind: "Query", message: "NotFound: Validation" });
         expect(error._tag).toBe("SurrealQueryError");
         expect(error.message).toBe("NotFound: Validation");
+        // Kept as sent, its spacing and its lines too.
+        const spaced = " There was a problem:\n  Validation \n";
+        expect(readServerError({ code: 0, kind: "Query", message: spaced }).message).toBe(spaced);
     });
 
     test("a kind this version does not know is internal, and keeps the kind as sent", () => {

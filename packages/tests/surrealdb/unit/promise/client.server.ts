@@ -31,13 +31,14 @@ import {
 } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { type Server, start } from "../../integration/client/server.ts";
+import { startHookLimit } from "../../integration/limits.ts";
 import { sessions, streaming, structuredErrors, testOn } from "../../integration/server-version.ts";
 import { reason } from "./support.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

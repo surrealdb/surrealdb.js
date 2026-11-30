@@ -110,6 +110,11 @@ export const ServerErrorOptions: Types.Equals<
 > = true;
 
 export const ErrorDetail: OpenDetail = { kind: "Custom", details: { any: 1 } };
+/** A detail of a kind the client does not know: its kind, and its fields read-only, if it has any. */
+export const ErrorDetailShape: Types.Equals<
+    OpenDetail,
+    { readonly kind: string; readonly details?: Readonly<Record<string, unknown>> }
+> = true;
 
 export const AuthErrorDetail: Types.Equals<
     DetailOf<SurrealAuthenticationError>,

@@ -2,6 +2,7 @@
  * The WebAssembly engine in this thread, as the byte interface of the embedded transport.
  */
 import init, { type ConnectionOptions, SurrealWasmEngine } from "@surrealdb/wasm-native";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import { SurrealConnectError } from "surrealdb";
@@ -9,6 +10,8 @@ import {
     type NativeEngine,
     type NativeFrames,
     NativeRejection,
+    type Running,
+    release,
 } from "../../node/src-ts/embedded/engine.ts";
 
 const rejected = (cause: unknown) => new NativeRejection({ cause });
@@ -44,10 +47,18 @@ const readerOf = (reader: ReadableStreamDefaultReader<unknown>) => ({
 
 const framesOf = (stream: ReadableStream<unknown>): NativeFrames => readerOf(stream.getReader());
 
-/** Opens the engine in the current scope, and closes and frees it when the scope closes. */
+/** How long a close waits for the engine to close its storage, when it left no call running. */
+const releaseLimit = Duration.seconds(5);
+
+/**
+ * Opens the engine in the current scope, and closes and frees it when the scope closes. The
+ * engine's close waits for a call it still runs, so a close that ended one does not wait for it
+ * (`release`).
+ */
 export const openLocal = (
     endpoint: string,
     options: ConnectionOptions | undefined,
+    left: Running,
 ): Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope> =>
     Effect.gen(function* () {
         yield* instantiate;
@@ -58,10 +69,15 @@ export const openLocal = (
             }),
             (opened) =>
                 Effect.andThen(
-                    Effect.ignore(
+                    release(
+                        left,
                         Effect.tryPromise({ try: () => opened.close(), catch: rejected }),
+                        releaseLimit,
                     ),
-                    Effect.sync(() => opened.free()),
+                    // While a close that was not waited for still holds the engine, its handle
+                    // cannot be taken, and `free` throws: the engine is released by that close,
+                    // and the handle by the module's finalizer once the close is done.
+                    Effect.ignore(Effect.try({ try: () => opened.free(), catch: rejected })),
                 ),
         );
         const notifications = yield* Effect.acquireRelease(

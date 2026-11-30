@@ -62,6 +62,7 @@ export type {
     Write,
     WriteAttempted,
 } from "./connection.ts";
+export { CLEANUP_ATTEMPTS } from "./connection.ts";
 export * from "./frames.ts";
 export * from "./heartbeat.ts";
 export * from "./live.ts";

@@ -85,6 +85,8 @@ export const answers: {
     >;
     readonly header: Types.Equals<typeof calls.header, SurrealApi<Paths>>;
     readonly defaults: Types.Equals<typeof loose, SurrealApi<DefaultPaths>>;
+    /** Any path, each with any method of a `PathDef`: 2.2.2's `DefaultPaths`. */
+    readonly defaultPaths: Types.Equals<DefaultPaths, { [path: string]: PathDef }>;
     readonly pathDef: Types.Equals<
         PathDef,
         Partial<
@@ -110,6 +112,7 @@ export const answers: {
     inTransaction: true,
     header: true,
     defaults: true,
+    defaultPaths: true,
     pathDef: true,
 };
 

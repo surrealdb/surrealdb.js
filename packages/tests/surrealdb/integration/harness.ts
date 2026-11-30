@@ -13,26 +13,18 @@
  * a pass. The WebSocket and HTTP targets share one server, started once a test needs it. The
  * embedded engines run in memory, with no sign-in: an engine has no users.
  */
-import { afterAll, describe, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NodeEngine } from "@surrealdb/node";
-import { WasmEngine } from "@surrealdb/wasm";
-import type { Subprocess } from "bun";
+import { beforeAll, describe, test } from "bun:test";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
-import getPort from "get-port";
 import {
     Auth,
     type Capability,
     Database,
     type HttpConfig,
-    type HttpUrl,
     Namespace,
     type StartupFailure,
     Surreal,
@@ -40,11 +32,19 @@ import {
     type SurrealError,
     type SurrealLayers,
     type Transport,
-    type WebSocketUrl,
 } from "surrealdb";
 import { committedLayers } from "../conformance/layers.ts";
+import {
+    type Engine,
+    engines,
+    runId,
+    type Server,
+    server as startServer,
+    stopAfterFile,
+} from "./harness-host.ts";
 import { type Expected, judge } from "./judge.ts";
-import { gatedBy, type ServerNeed } from "./server-version.ts";
+import { startHookLimit } from "./limits.ts";
+import { gatedBy, type ServerNeed, serverFlags } from "./server-version.ts";
 import { notRunnable } from "./skip.ts";
 
 // ---------------------------------------------------------------------------------------------
@@ -210,12 +210,12 @@ export const clientOf = (
 ): Layer.Layer<Surreal, StartupFailure | SurrealConnectError> => {
     switch (target.name) {
         case "node":
-            return Layer.provide(Surreal.layer(settings), NodeEngine.layer({ storage: "memory" }));
-        case "wasm":
-            return Layer.provide(
-                Surreal.layer(settings),
-                WasmEngine.layerLocal({ storage: "memory" }),
-            );
+        case "wasm": {
+            const engine = engines[target.name];
+            return engine._tag === "Ready"
+                ? Layer.provide(Surreal.layer(settings), engine.layer())
+                : noServer();
+        }
         case "ws":
         case "http": {
             const running = target.server;
@@ -252,115 +252,32 @@ const remote = (
 
 const remoteNotBuilt = notBuilt("Surreal.layerWebSocket and Surreal.layerHttp are not built yet");
 
+/** An engine's target: the client over it, in memory, or why this runtime has none. */
+const embedded = (engine: Engine): Availability<"node" | "wasm"> =>
+    engine._tag === "NotBuilt"
+        ? engine
+        : {
+              _tag: "Ready",
+              layer: (_server, database) =>
+                  Layer.provideMerge(Surreal.layer({ namespace, database }), engine.layer()),
+          };
+
 /** Each target's layer, or why it is not there. The engines are the `engines` lane's. */
 export const availability: { readonly [Target in TargetName]: Availability<Target> } = {
     ws: committedLayers === undefined ? remoteNotBuilt : remote(committedLayers).ws,
     http: committedLayers === undefined ? remoteNotBuilt : remote(committedLayers).http,
-    node: {
-        _tag: "Ready",
-        layer: (_server, database) =>
-            Layer.provideMerge(
-                Surreal.layer({ namespace, database }),
-                NodeEngine.layer({ storage: "memory" }),
-            ),
-    },
-    wasm: {
-        _tag: "Ready",
-        layer: (_server, database) =>
-            Layer.provideMerge(
-                Surreal.layer({ namespace, database }),
-                WasmEngine.layerLocal({ storage: "memory" }),
-            ),
-    },
+    node: embedded(engines.node),
+    wasm: embedded(engines.wasm),
 };
 
 // ---------------------------------------------------------------------------------------------
-// The server for the remote targets
+// The server for the remote targets: `harness-host.ts`, which a page's bundle replaces
 // ---------------------------------------------------------------------------------------------
 
-export interface Server {
-    readonly ws: WebSocketUrl;
-    readonly http: HttpUrl;
-    readonly version: string;
-    /** The process id of the server, for the test that no server outlives its run. */
-    readonly pid: number;
-}
+/** The suite's server, started with the flags its version needs (`serverFlags`). */
+const server = (): Promise<Server> => startServer(serverFlags);
 
-/**
- * The one server of this process. Bun runs every test file of a run in one process, loads this
- * module once, and fires neither `exit` nor `beforeExit` there; so a hook this module registers
- * as it loads belongs to the first file alone, and the server a later file started was left
- * running. Each file that uses the server registers the stop itself, through `stopAfterFile`.
- */
-let running:
-    | { readonly process: Subprocess; readonly folder: string; readonly server: Server }
-    | undefined;
-
-/** Stops the server, if one runs. Synchronous, so that a signal's handler can run it. */
-const stop = (): void => {
-    const current = running;
-    running = undefined;
-    if (current === undefined) return;
-    current.process.kill("SIGKILL");
-    rmSync(current.folder, { recursive: true, force: true });
-};
-
-/**
- * The finalizer of the server, for the file being loaded: it runs once the file's tests end,
- * whether they passed or failed, and a signal that interrupts the run stops the server before
- * the signal's own ending is restored. Call it as the file loads, never inside a test.
- */
-export const stopAfterFile = (): void => {
-    afterAll(stop);
-    if (interruptible) return;
-    interruptible = true;
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-        process.once(signal, () => {
-            stop();
-            process.kill(process.pid, signal);
-        });
-    }
-};
-let interruptible = false;
-
-/** Starts `surreal` on a free port, in memory, once for the process, and waits for it to answer. */
-export const server = async (): Promise<Server> => {
-    if (running !== undefined) return running.server;
-    const port = await getPort();
-    const folder = mkdtempSync(join(tmpdir(), "surreal-next-"));
-    const executable = process.env.SURREAL_EXECUTABLE_PATH ?? "surreal";
-    const child = Bun.spawn(
-        [
-            executable,
-            "start",
-            "--user",
-            "root",
-            "--pass",
-            "root",
-            "--bind",
-            `127.0.0.1:${port}`,
-            "memory",
-        ],
-        { cwd: folder, stdout: "ignore", stderr: "ignore" },
-    );
-    const ws: WebSocketUrl = `ws://127.0.0.1:${port}/rpc`;
-    const http: HttpUrl = `http://127.0.0.1:${port}/rpc`;
-    // Held at once, so that an interruption while it starts stops it too.
-    running = { process: child, folder, server: { ws, http, version: "", pid: child.pid } };
-    // 30 s: on a loaded machine the server can take more than 10 s to answer.
-    const deadline = Date.now() + 30_000;
-    while (Date.now() < deadline) {
-        const answer = await fetch(`http://127.0.0.1:${port}/version`).catch(() => undefined);
-        if (answer?.ok) {
-            const server: Server = { ws, http, version: await answer.text(), pid: child.pid };
-            running = { process: child, folder, server };
-            return server;
-        }
-        await Bun.sleep(100);
-    }
-    stop();
-    throw new Error(`surreal did not answer on port ${port}`);
-};
+export { type Server, server, stopAfterFile };
 
 // ---------------------------------------------------------------------------------------------
 // Running a suite
@@ -371,7 +288,7 @@ let databases = 0;
 /** A database of its own for each test, so that no test sees another's records. */
 const freshDatabase = (): Database => {
     databases += 1;
-    return Database(`test_${process.pid}_${databases}`);
+    return Database(`test_${runId}_${databases}`);
 };
 
 /**
@@ -397,14 +314,20 @@ export const run = <Names extends Capability.Name>(definition: Suite<Names>): vo
         if (!definition.targets.includes(target)) continue;
         const available = availability[target];
         describe(`${definition.name} over ${target}`, () => {
+            const remote = target === "ws" || target === "http";
+            // The server starts in a hook given its whole limit, not in a test's first five seconds.
+            if (remote && definition.tests.some((each) => gatedBy(each.server) === undefined)) {
+                beforeAll(async () => {
+                    await server();
+                }, startHookLimit);
+            }
             for (const each of definition.tests) {
                 if (available._tag === "NotBuilt") {
                     notRunnable(each.name, available.reason);
                     continue;
                 }
                 // A mark names the failure it expects; see `IntegrationTest` and `judge.ts`.
-                const gated =
-                    target === "ws" || target === "http" ? gatedBy(each.server) : undefined;
+                const gated = remote ? gatedBy(each.server) : undefined;
                 if (gated !== undefined) {
                     notRunnable(each.name, gated);
                     continue;
@@ -418,7 +341,6 @@ export const run = <Names extends Capability.Name>(definition: Suite<Names>): vo
                         : `${each.name} (known to fail: ${expected.reason})`;
                 test(title, async () => {
                     const database = freshDatabase();
-                    const remote = target === "ws" || target === "http";
                     // An embedded engine needs no server, so none is started for it.
                     const running = remote ? await server() : undefined;
                     const layer: Layer.Layer<Surreal, StartupFailure | SurrealConnectError> =

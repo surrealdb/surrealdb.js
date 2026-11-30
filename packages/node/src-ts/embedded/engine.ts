@@ -15,11 +15,16 @@
  * which the layer's scope owns, and staged for each live query until its reader takes them.
  *
  * The engine is acquired in the layer's scope and released when it closes: the notification
- * fiber is interrupted first, then every live stream ends with `disconnected` after what it
- * holds, then the engine is freed. A call made after that fails at once, as never sent.
+ * fiber is interrupted first, then every call waiting on the engine ends as `closed` and every
+ * live stream ends with `disconnected` after what it holds, then the engine is freed. A call made
+ * after that fails at once, as never sent. The engine cannot be told to stop a statement it runs,
+ * and closes its storage only once that statement ends, so when the close ended a call the engine
+ * still runs, the release hands the engine its `free` and does not wait for that statement
+ * (`release`).
  *
- * Shared by both engine packages; each gives `layer` the effect that opens its engine. It goes to
- * the core when the core exports the codec and the reader of a server error it uses.
+ * Shared by both engine packages; each gives `layer` what opens its engine, and releases it with
+ * `release`. It goes to the core when the core exports the codec and the reader of a server error
+ * it uses.
  */
 import { CborCodec } from "@surrealdb/sqon";
 import * as Cause from "effect/Cause";
@@ -28,14 +33,16 @@ import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import type * as Scope from "effect/Scope";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
     Capability,
+    isTransactionConflict,
     type LiveQueryId,
     type RpcMethod,
     readServerError,
@@ -99,6 +106,56 @@ export interface NativeEngine {
     /** The database as SurrealQL text; `options` is the CBOR of the export's options. */
     readonly export: (options: Uint8Array) => Effect.Effect<string, NativeRejection>;
 }
+
+/**
+ * Whether the layer's close left the engine running a call: it ended a call still waiting on the
+ * engine, which runs the call to its end since it cannot be told to stop. Made once for each
+ * layer, given to the effect that opens the engine and to `shapesOf`.
+ */
+export interface Running {
+    /** True once the layer's close ended a call the engine was still running. */
+    readonly left: () => boolean;
+    /** Says that the layer's close ended a call the engine was still running. */
+    readonly leave: () => void;
+}
+
+export const running = (): Running => {
+    let left = false;
+    return {
+        left: () => left,
+        leave: () => {
+            left = true;
+        },
+    };
+};
+
+/**
+ * Releases an engine in the scope that opened it (decision 21: nothing is left to run detached,
+ * and no wait is without a bound). `free` hands the engine its release, which the engine takes at
+ * once, so no call reaches it again; what it answers is the close of its storage. With nothing
+ * left running, that is waited for, within `limit`, so a file-backed store is unlocked once the
+ * layer is gone. When the close left a call running, the storage closes only once that call's
+ * statement ends, and the close does not wait for it: `free` is handed over and not waited for.
+ */
+export const release = (
+    left: Running,
+    free: Effect.Effect<void, NativeRejection>,
+    limit: Duration.Input,
+): Effect.Effect<void> =>
+    Effect.suspend(() =>
+        left.left()
+            ? // The race starts `free` first, in this turn, then ends with the other side.
+              Effect.raceFirst(Effect.ignore(free), Effect.void)
+            : Effect.ignore(
+                  Effect.timeoutOrElse(free, {
+                      duration: limit,
+                      orElse: () =>
+                          Effect.logWarning(
+                              "surrealdb: the embedded engine did not close its storage in time",
+                          ),
+                  }),
+              ),
+    );
 
 // ---------------------------------------------------------------------------------------------
 // The wire
@@ -503,6 +560,26 @@ const uuidOf = (answer: unknown): Uuid | undefined => {
 /** How long the call that undoes a late answer waits, as the client's clean-ups wait. */
 const undoLimit = Duration.seconds(5);
 
+/**
+ * How many times an undo is handed to the engine, at most, while the engine refuses it with a
+ * transaction conflict, as the client bounds its clean-ups. A refused undo did nothing.
+ */
+const undoAttempts = 3;
+
+/**
+ * Whether an answer is a refusal by a transaction conflict: the error of a statement of a
+ * query's answer, read by its kind, never its message.
+ */
+const refusedByConflict = (answer: unknown): boolean =>
+    Array.isArray(answer) &&
+    answer.some(
+        (statement: unknown) =>
+            typeof statement === "object" &&
+            statement !== null &&
+            Reflect.get(statement, "status") === "ERR" &&
+            isTransactionConflict(readServerError(statement)),
+    );
+
 /** Whether a call was handed to the engine, for the `sent` of its timeout. */
 interface Attempt {
     handed: boolean;
@@ -518,39 +595,64 @@ const deadlineOf = (call: Transport.Call): number | undefined =>
  * Builds the transport and the capabilities of an open engine, in the scope that owns it. The
  * scope's closing ends them: see the module's comment for the order.
  */
-export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, never, Scope.Scope> =>
+export const shapesOf = (
+    native: NativeEngine,
+    left: Running = running(),
+): Effect.Effect<EngineShapes, never, Scope.Scope> =>
     Effect.gen(function* () {
         const connection = Transport.connection();
-        // The layer's scope: work that outlives one call, as the close of an abandoned stream.
-        const layerScope = yield* Effect.scope;
+        // Work that outlives one call, as the close of an abandoned stream, in a scope of its own,
+        // which the layer's closing closes after it has ended every call waiting on the engine:
+        // what such work waits on is counted when the close looks, and ended by it.
+        const layerScope = yield* Scope.fork(yield* Effect.scope);
         const status = yield* SubscriptionRef.make<Transport.ConnectionStatus>("connected");
         const router = makeRouter();
         let open = true;
         let calls = 0;
+        // How many steps wait on the engine now. One still waiting when the layer closes is one
+        // the engine runs to its end, which the close ends for its caller and does not wait for.
+        let waiting = 0;
 
         // Done when the layer starts to close: every call still waiting on the engine ends then
         // as `closed`, instead of waiting for the engine to finish it. The engine's own release
-        // follows in the scope that opened it, and is waited for there.
+        // follows in the scope that opened it (`release`).
         const closing = yield* Deferred.make<void>();
 
         yield* Effect.addFinalizer(() =>
             Effect.andThen(
                 Effect.sync(() => {
                     open = false;
+                    if (waiting > 0) left.leave();
                 }),
                 Effect.andThen(
                     Deferred.succeed(closing, undefined),
-                    Effect.andThen(router.end, SubscriptionRef.set(status, "closed")),
+                    Effect.andThen(
+                        Scope.close(layerScope, Exit.void),
+                        Effect.andThen(router.end, SubscriptionRef.set(status, "closed")),
+                    ),
                 ),
             ),
         );
+
+        /** A step that waits on the engine, counted in `waiting` while it runs. */
+        const counted = <A, E>(step: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+            Effect.acquireUseRelease(
+                Effect.sync(() => {
+                    waiting += 1;
+                }),
+                () => step,
+                () =>
+                    Effect.sync(() => {
+                        waiting -= 1;
+                    }),
+            );
 
         /** A step that waits on the engine, ended as `closed` when the layer starts to close. */
         const untilClosed =
             (method: RpcMethod) =>
             <A, E>(step: Effect.Effect<A, E>): Effect.Effect<A, E | SurrealCallTerminatedError> =>
                 Effect.raceFirst(
-                    step,
+                    counted(step),
                     Effect.andThen(
                         Deferred.await(closing),
                         Effect.fail(new SurrealCallTerminatedError({ method, reason: "closed" })),
@@ -672,13 +774,33 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
         };
 
         /**
-         * The call that undoes a late answer, sent once, as the WebSocket transport's clean-ups
-         * are (decision 21): within the clean-up limit, and a failure or a timeout is logged as
-         * a warning, never tried again.
+         * Hands the engine an undo, and again while it refuses it with a transaction conflict,
+         * `undoAttempts` times in all. Any other answer ends it.
+         */
+        const sendUndo = (
+            call: Transport.Call,
+            left: number,
+        ): Effect.Effect<unknown, EngineCallFailure> =>
+            Effect.matchEffect(send(call), {
+                onFailure: (error) =>
+                    left > 1 && isTransactionConflict(error)
+                        ? sendUndo(call, left - 1)
+                        : Effect.fail(error),
+                onSuccess: (answer) =>
+                    left > 1 && refusedByConflict(answer)
+                        ? sendUndo(call, left - 1)
+                        : Effect.succeed(answer),
+            });
+
+        /**
+         * The call that undoes a late answer, as the WebSocket transport's clean-ups are
+         * (decision 21): within the clean-up limit, sent again only while the engine refuses it
+         * with a transaction conflict, a bounded number of times, and a failure or a timeout is
+         * logged as a warning, never tried again.
          */
         const undoOnce = (call: Transport.Call): Effect.Effect<void> =>
             Effect.ignore(
-                Effect.timeoutOrElse(send(call), {
+                Effect.timeoutOrElse(sendUndo(call, undoAttempts), {
                     duration: undoLimit,
                     orElse: () =>
                         Effect.logWarning(
@@ -703,7 +825,8 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
         ): Effect.Effect<Uint8Array, E> =>
             Effect.gen(function* () {
                 const answered = yield* Deferred.make<Uint8Array, E>();
-                yield* Effect.forkIn(Deferred.into(executed, answered), layerScope);
+                // Counted until the engine answers, though its caller may stop waiting first.
+                yield* Effect.forkIn(Deferred.into(counted(executed), answered), layerScope);
                 return yield* Effect.onInterrupt(Deferred.await(answered), () =>
                     Effect.asVoid(
                         Effect.forkIn(
@@ -779,7 +902,7 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
                         // finish, so a reader that stops early would wait for it too. The close is
                         // forked into the layer's scope: the reader goes at once, the engine is
                         // told, and closing the layer ends a close still waiting.
-                        (opened) => Effect.asVoid(Effect.forkIn(opened.close, layerScope)),
+                        (opened) => Effect.asVoid(Effect.forkIn(counted(opened.close), layerScope)),
                     );
                     return Stream.unfold(undefined, () =>
                         bounded(
@@ -991,19 +1114,27 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
 
 /**
  * The layer of an engine: `open` acquires the engine in the layer's scope, and releases it when
- * the scope closes. Its channels are exactly `Transport.EngineTransportLayer`'s, which
- * `typecheck/engines/layers.ts` asserts on the implementation before any signature widens it.
+ * the scope closes, with `release` and the `Running` it is given. Its channels are exactly
+ * `Transport.EngineTransportLayer`'s, which `typecheck/engines/layers.ts` asserts on the
+ * implementation before any signature widens it.
  */
-export const layer = (open: Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope>) =>
+export const layer = (
+    open: (left: Running) => Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope>,
+) =>
     Layer.unwrap(
-        Effect.map(Effect.flatMap(open, shapesOf), (shapes) =>
-            Layer.mergeAll(
-                Layer.succeed(SurrealTransport, shapes.transport),
-                Layer.succeed(Capability.Live, shapes.live),
-                Layer.succeed(Capability.Sessions, shapes.sessions),
-                Layer.succeed(Capability.Transactions, shapes.transactions),
-                Layer.succeed(Capability.Streaming, shapes.streaming),
-                Layer.succeed(Capability.Transfer, shapes.transfer),
-            ),
-        ),
+        Effect.suspend(() => {
+            const left = running();
+            return Effect.map(
+                Effect.flatMap(open(left), (native) => shapesOf(native, left)),
+                (shapes) =>
+                    Layer.mergeAll(
+                        Layer.succeed(SurrealTransport, shapes.transport),
+                        Layer.succeed(Capability.Live, shapes.live),
+                        Layer.succeed(Capability.Sessions, shapes.sessions),
+                        Layer.succeed(Capability.Transactions, shapes.transactions),
+                        Layer.succeed(Capability.Streaming, shapes.streaming),
+                        Layer.succeed(Capability.Transfer, shapes.transfer),
+                    ),
+            );
+        }),
     );

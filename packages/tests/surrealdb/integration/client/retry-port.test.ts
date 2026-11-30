@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { startHookLimit } from "../limits.ts";
 import {
     mislabelledConflicts,
     serverBefore,
@@ -28,7 +29,7 @@ const root = { username: "root", password: Redacted.make("root") } as const;
 let server: Server;
 beforeAll(async () => {
     server = await start();
-});
+}, startHookLimit);
 afterAll(async () => {
     await server.stop();
 });

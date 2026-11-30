@@ -1,5 +1,7 @@
 # Speed of the strict wire check
 
+Commit ids here that no branch holds name the history before `v3-effect` was squashed into one commit per alpha: see the History note of [`GOAL.md`](GOAL.md).
+
 What the strict wire check of decision 26 costs a request that passes it. `v3/SIZE.md` beside this file is written by a script; this one is written by hand from the two benchmarks below, and is measured again when the codecs change.
 
 ## Method

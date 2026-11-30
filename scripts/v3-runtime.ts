@@ -125,6 +125,7 @@ export const startServer = async (extra: ReadonlyArray<string> = []) => {
         http,
         ws: `ws://127.0.0.1:${port}`,
         version,
+        pid: server.pid,
         stop: async () => {
             server.kill();
             await server.exited;

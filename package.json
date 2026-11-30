@@ -45,6 +45,7 @@
         "v3:runtime:workerd": "bun run scripts/v3-runtime-workerd.ts",
         "v3:runtime:wasm-browser": "cd packages/tests/surrealdb && bun test ./unit/engines/browser/worker.browser.ts",
         "v3:link": "bun run scripts/v3-link.ts",
+        "v3:package-ref": "bun run scripts/v3-package-ref.ts",
         "v3:migrating": "bun run scripts/v3-migrating.ts",
         "v3:parity": "bun run scripts/v3-parity.ts",
         "v3:defects": "bun run scripts/v3-defects.ts",

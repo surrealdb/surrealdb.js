@@ -17,6 +17,7 @@ import * as Schedule from "effect/Schedule";
 import * as Capability from "../../../../sdk/src/Capability.ts";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
+import { MAXIMUM_VERSION, MINIMUM_VERSION } from "../../../../sdk/src/internal/version.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { WebSocketTransport } from "../../../../sdk/src/transport/WebSocket.ts";
@@ -226,7 +227,7 @@ describe("HttpTransport.layer", () => {
         expect(query?.authorization).toBe("Bearer the-token");
     });
 
-    test("a server whose version is out of range fails ready", async () => {
+    test("a server whose version is out of range fails ready, with the version, the minimum and the maximum", async () => {
         const fetch: Fetch = (_input, init) => {
             const body =
                 init.body instanceof ArrayBuffer
@@ -244,8 +245,13 @@ describe("HttpTransport.layer", () => {
             }),
         );
         const found = Exit.findErrorOption(exit);
-        expect(found._tag === "Some" ? found.value._tag : undefined).toBe(
-            "SurrealUnsupportedVersionError",
-        );
+        const error = found._tag === "Some" ? found.value : undefined;
+        expect(error?._tag).toBe("SurrealUnsupportedVersionError");
+        // 2.2.2's UnsupportedVersionError kept all three, over HTTP as over WebSocket.
+        expect(
+            error?._tag === "SurrealUnsupportedVersionError"
+                ? [error.version, error.minimum, error.maximum]
+                : undefined,
+        ).toEqual(["surrealdb-1.5.0", MINIMUM_VERSION, MAXIMUM_VERSION]);
     });
 });

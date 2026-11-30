@@ -24,10 +24,15 @@ type Request = Readonly<Record<string, unknown>>;
 
 /**
  * An engine that holds its answer to the first call of `held` until `release` gives it, never
- * answers a call of `silent`, and answers every other call at once with `null`. `seen` is every
- * request it was handed, and `abandoned` counts the silent calls whose wait was given up.
+ * answers a call of `silent`, and answers every other call at once with what `other` gives for
+ * it, `null` by default. `seen` is every request it was handed, and `abandoned` counts the silent
+ * calls whose wait was given up.
  */
-const holding = (held: string, silent?: string) =>
+const holding = (
+    held: string,
+    silent?: string,
+    other: (request: Request) => unknown = () => null,
+) =>
     Effect.gen(function* () {
         const seen: Array<Request> = [];
         const release = yield* Deferred.make<unknown>();
@@ -52,7 +57,7 @@ const holding = (held: string, silent?: string) =>
                             codec.encode(answer),
                         );
                     }
-                    return Effect.succeed(codec.encode(null));
+                    return Effect.succeed(codec.encode(other(request)));
                 }),
             queryStream: () => Effect.never,
             notification: Effect.never,
@@ -141,6 +146,45 @@ describe("ruling 17: an embedded engine undoes what it answered after the deadli
         );
         expect(timedOut(exit)).toBe(true);
         expect(after(seen)).toStrictEqual([{ method: "detach", session }]);
+    });
+
+    test("a late registration's KILL the engine refuses with a conflict is handed to it again, a bounded number of times", async () => {
+        const live = new Uuid(Uuid.v4().toString());
+        const conflict = {
+            status: "ERR",
+            result: "Transaction conflict",
+            time: "",
+            kind: "Query",
+            details: { kind: "TransactionConflict" },
+        };
+        const kills = async (refusals: number) =>
+            run(
+                Effect.gen(function* () {
+                    let refused = 0;
+                    const engine = yield* holding("query", undefined, () => {
+                        refused += 1;
+                        return [refused <= refusals ? conflict : { status: "OK", result: null }];
+                    });
+                    yield* Effect.exit(
+                        engine.shapes.transport.request({
+                            method: "query",
+                            params: ["LIVE SELECT * FROM t"],
+                            timeout: "20 millis",
+                            compensate: killLate(undefined),
+                        }),
+                    );
+                    yield* Deferred.succeed(engine.release, [
+                        { status: "OK", result: live, time: "" },
+                    ]);
+                    yield* settle;
+                    return after(engine.seen);
+                }),
+            );
+        const kill = { method: "query", params: ["KILL $uuid", { uuid: live }] };
+        // Refused once, then killed.
+        expect(await kills(1)).toStrictEqual([kill, kill]);
+        // Refused every time: three in all.
+        expect(await kills(10)).toStrictEqual([kill, kill, kill]);
     });
 
     test("a live registration answered late is killed, once, by the id it answered", async () => {

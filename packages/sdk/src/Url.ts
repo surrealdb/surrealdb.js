@@ -14,8 +14,34 @@ export type WebSocketUrl = `ws://${string}` | `wss://${string}`;
 /** The address of an HTTP transport. */
 export type HttpUrl = `http://${string}` | `https://${string}`;
 
-/** True when the text can be read as a URL. */
+/** The printable characters the URL standard forbids in a host, beside those that end one. */
+const forbiddenInHost = new Set(["<", ">", "^", "|"]);
+
+/**
+ * The host of the address as written: what follows its `://`, up to the first `/`, `\`, `?` or
+ * `#`, after any `user:password@`. With its port, if it has one.
+ */
+const writtenHost = (url: string): string => {
+    const authority = url.slice(url.indexOf("://") + 3).split(/[/\\?#]/, 1)[0] ?? "";
+    return authority.slice(authority.lastIndexOf("@") + 1);
+};
+
+/**
+ * True when the host as written holds a character the URL standard forbids there: a space, a
+ * control character, or one of `forbiddenInHost`. Bun's and Node's parsers refuse such a host,
+ * and Chromium's accepts it (`ws://not a host`), so the guards check it themselves.
+ */
+const forbiddenHost = (url: string): boolean => {
+    for (const character of writtenHost(url)) {
+        const code = character.codePointAt(0) ?? 0;
+        if (code <= 0x20 || code === 0x7f || forbiddenInHost.has(character)) return true;
+    }
+    return false;
+};
+
+/** True when the text can be read as a URL, on every runtime. */
 const parses = (url: string): boolean => {
+    if (forbiddenHost(url)) return false;
     try {
         new URL(url);
         return true;
