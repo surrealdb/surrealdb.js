@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SurrealClient } from "@surrealdb/effect";
+import * as SurrealSchema from "@surrealdb/effect/schema";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
@@ -10,7 +11,7 @@ import { outcome, runWith } from "../helpers";
 const counter = new Table("counter");
 const c = new RecordId("counter", "c");
 
-const Counter = Schema.Struct({ id: Schema.instanceOf(RecordId), n: Schema.Number });
+const Counter = Schema.Struct({ id: SurrealSchema.RecordId, n: Schema.Number });
 
 const seed = SurrealClient.request((db) => db.query("CREATE counter:c SET n = 0"));
 

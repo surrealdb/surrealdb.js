@@ -4,7 +4,7 @@
  * Everything here is an Effect which needs `SurrealClient`, and fails with errors of its own
  * domain or with a `SurrealError`. Nothing here knows how the connection is made.
  */
-import { SurrealClient } from "@surrealdb/effect";
+import { SurrealClient, SurrealError } from "@surrealdb/effect";
 import * as SurrealSchema from "@surrealdb/effect/schema";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -118,7 +118,7 @@ export const placeOrder = (productKey: string, quantity: number) =>
     ).pipe(
         // Only what is safe to repeat: a conflict, or a request which never left the client
         Effect.retry({
-            while: (error) => error._tag === "SurrealError" && error.isRetryable,
+            while: (error) => SurrealError.isSurrealError(error) && error.isRetryable,
             schedule: Schedule.exponential("5 millis").pipe(Schedule.jittered),
             times: 20,
         }),

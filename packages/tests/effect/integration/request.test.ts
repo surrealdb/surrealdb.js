@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { SurrealClient } from "@surrealdb/effect";
+import * as SurrealSchema from "@surrealdb/effect/schema";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import { RecordId, Table } from "surrealdb";
+import { Table } from "surrealdb";
 import { has3x, outcome, runWith } from "../helpers";
 
 // SurrealDB 3.0 and later report the kind of an error; 2.x reports most errors as Internal
@@ -15,7 +16,7 @@ const is3x = await has3x();
 const person = new Table("person");
 
 const Person = Schema.Struct({
-    id: Schema.instanceOf(RecordId),
+    id: SurrealSchema.RecordId,
     name: Schema.String,
     age: Schema.Number,
 });

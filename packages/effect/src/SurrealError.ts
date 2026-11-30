@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import { isSurrealError as isSdkError, isServerError as isSdkServerError } from "surrealdb";
 
 const TypeId = "~@surrealdb/effect/SurrealError" as const;
-const ReasonTypeId = "~@surrealdb/effect/SurrealError/Reason" as const;
 
 /**
  * Whether a request reached the server before it failed.
@@ -35,15 +34,9 @@ const ReasonFields = {
 export class ServerError extends Schema.TaggedError<ServerError>(
     "@surrealdb/effect/SurrealError/ServerError",
 )("ServerError", { ...ReasonFields, kind: Schema.String }) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
     /** A conflict with a concurrent transaction: running the transaction again is safe. */
     get isTransactionConflict(): boolean {
         return detailKind(this.cause) === "TransactionConflict";
-    }
-
-    get isRetryable(): boolean {
-        return this.isTransactionConflict;
     }
 }
 
@@ -56,90 +49,42 @@ export class AuthenticationError extends Schema.TaggedError<AuthenticationError>
 )("AuthenticationError", {
     ...ReasonFields,
     stage: Schema.Literals(["refused", "resolver", "renewal"]),
-}) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+}) {}
 
 /** The request got no answer because of the connection. */
 export class ConnectionError extends Schema.TaggedError<ConnectionError>(
     "@surrealdb/effect/SurrealError/ConnectionError",
-)("ConnectionError", { ...ReasonFields, delivery: Delivery }) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return this.delivery === "never-sent";
-    }
-}
+)("ConnectionError", { ...ReasonFields, delivery: Delivery }) {}
 
 /** A builder's `.requestTimeout(ms)`, or the connection's `requestTimeout`, ran out. */
 export class TimeoutError extends Schema.TaggedError<TimeoutError>(
     "@surrealdb/effect/SurrealError/TimeoutError",
-)("TimeoutError", { ...ReasonFields, delivery: Delivery }) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return this.delivery === "never-sent";
-    }
-}
+)("TimeoutError", { ...ReasonFields, delivery: Delivery }) {}
 
 /** The server answered with something the protocol does not allow. */
 export class ProtocolError extends Schema.TaggedError<ProtocolError>(
     "@surrealdb/effect/SurrealError/ProtocolError",
-)("ProtocolError", ReasonFields) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("ProtocolError", ReasonFields) {}
 
 /** The engine, or the version of the server, cannot do what was asked. */
 export class UnsupportedError extends Schema.TaggedError<UnsupportedError>(
     "@surrealdb/effect/SurrealError/UnsupportedError",
-)("UnsupportedError", ReasonFields) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("UnsupportedError", ReasonFields) {}
 
 /** An answer did not match a Schema: the one given to this package, or to 2.x `returns()`. */
 export class DecodeError extends Schema.TaggedError<DecodeError>(
     "@surrealdb/effect/SurrealError/DecodeError",
-)("DecodeError", ReasonFields) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("DecodeError", ReasonFields) {}
 
 /** Statements of an import failed. */
 export class ImportError extends Schema.TaggedError<ImportError>(
     "@surrealdb/effect/SurrealError/ImportError",
-)("ImportError", ReasonFields) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("ImportError", ReasonFields) {}
 
 /** A user-defined API answered with an unsuccessful status. */
 export class ApiError extends Schema.TaggedError<ApiError>(
     "@surrealdb/effect/SurrealError/ApiError",
-)("ApiError", ReasonFields) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("ApiError", ReasonFields) {}
 
 /**
  * A live query could not be registered or listened to, or, with `capacity` set, a reader fell more
@@ -147,13 +92,7 @@ export class ApiError extends Schema.TaggedError<ApiError>(
  */
 export class LiveQueryError extends Schema.TaggedError<LiveQueryError>(
     "@surrealdb/effect/SurrealError/LiveQueryError",
-)("LiveQueryError", { ...ReasonFields, capacity: Schema.optional(Schema.Number) }) {
-    readonly [ReasonTypeId] = ReasonTypeId;
-
-    get isRetryable(): boolean {
-        return false;
-    }
-}
+)("LiveQueryError", { ...ReasonFields, capacity: Schema.optional(Schema.Number) }) {}
 
 export const SurrealErrorReason = Schema.Union([
     ServerError,
@@ -186,7 +125,15 @@ export class SurrealError extends Schema.TaggedError<SurrealError>(
 
     /** Whether repeating what failed is safe: a transaction conflict, or a request never sent */
     get isRetryable(): boolean {
-        return this.reason.isRetryable;
+        switch (this.reason._tag) {
+            case "ServerError":
+                return this.reason.isTransactionConflict;
+            case "ConnectionError":
+            case "TimeoutError":
+                return this.reason.delivery === "never-sent";
+            default:
+                return false;
+        }
     }
 }
 
@@ -247,12 +194,14 @@ export const fromSdkError = (
                 return of(new AuthenticationError({ ...base, stage: "resolver" }));
             case "AuthenticationError":
                 return of(new AuthenticationError({ ...base, stage: "renewal" }));
-            case "HttpConnectionError":
+            case "HttpConnectionError": {
                 // An HTTP endpoint which refused the request answered it: nothing was applied
-                if (httpStatus(error) >= 400 && httpStatus(error) < 500) {
-                    return of(new ServerError({ ...base, kind: `HTTP ${httpStatus(error)}` }));
+                const status = httpStatus(error);
+                if (status >= 400 && status < 500) {
+                    return of(new ServerError({ ...base, kind: `HTTP ${status}` }));
                 }
                 return of(new ConnectionError({ ...base, delivery: deliveryOf(error) }));
+            }
             case "ConnectionUnavailableError":
             case "CallTerminatedError":
             case "ReconnectExhaustionError":

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { SurrealClient } from "@surrealdb/effect";
+import * as SurrealSchema from "@surrealdb/effect/schema";
 import { createNodeEngines } from "@surrealdb/node";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { createRemoteEngines, RecordId, Table } from "surrealdb";
+import { createRemoteEngines, Table } from "surrealdb";
 import { outcome } from "../helpers";
 
 /** An in-memory database on the embedded Node engine, with no server */
@@ -13,7 +14,7 @@ const Embedded = SurrealClient.layer("mem://", {
     connect: { namespace: "effect", database: "embedded" },
 });
 
-const Item = Schema.Struct({ id: Schema.instanceOf(RecordId), n: Schema.Number });
+const Item = Schema.Struct({ id: SurrealSchema.RecordId, n: Schema.Number });
 
 describe("the embedded Node engine", () => {
     test("answers requests and streams, and runs transactions", async () => {

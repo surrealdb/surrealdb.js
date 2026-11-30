@@ -13,7 +13,7 @@ import {
     SURREAL_PASS,
     SURREAL_USER,
 } from "../../surrealdb/integration/__helpers__/env";
-import { has3x, NAMESPACE, outcome } from "../helpers";
+import { has3x, NAMESPACE, outcome, provision } from "../helpers";
 
 const is3x = await has3x();
 
@@ -74,10 +74,9 @@ const Db = SurrealClient.layer(`ws://127.0.0.1:${port}/rpc`, {
 const run = <A, E>(program: Effect.Effect<A, E, SurrealClient.SurrealClient>): Promise<A> =>
     Effect.runPromise(
         Effect.gen(function* () {
+            yield* provision(DATABASE);
             yield* SurrealClient.request((db) =>
-                db.query(
-                    `DEFINE NAMESPACE IF NOT EXISTS ${NAMESPACE}; USE NS ${NAMESPACE}; DEFINE DATABASE IF NOT EXISTS ${DATABASE}; USE NS ${NAMESPACE} DB ${DATABASE}; DEFINE TABLE IF NOT EXISTS counter SCHEMALESS;`,
-                ),
+                db.query("DEFINE TABLE IF NOT EXISTS counter SCHEMALESS"),
             );
             return yield* program;
         }).pipe(Effect.provide(Layer.fresh(Db))) as Effect.Effect<A, never>,

@@ -20,10 +20,18 @@
 import * as Schema from "effect/Schema";
 import * as Sdk from "surrealdb";
 
+/** A Schema for instances of a 2.x value class, typed explicitly so its declaration can be named */
+const instance = <A>(
+    of: abstract new (...args: never[]) => A,
+    identifier: string,
+    description: string,
+): Schema.declare<A> => Schema.declare((u): u is A => u instanceof of, { identifier, description });
+
 /** A record id of any table */
-export const RecordId: Schema.declare<Sdk.RecordId> = Schema.declare(
-    (u): u is Sdk.RecordId => u instanceof Sdk.RecordId,
-    { identifier: "RecordId", description: "a SurrealDB record id" },
+export const RecordId: Schema.declare<Sdk.RecordId> = instance(
+    Sdk.RecordId,
+    "RecordId",
+    "a SurrealDB record id",
 );
 
 /** A record id of one table, such as `RecordIdOf("person")` */
@@ -37,31 +45,28 @@ export const RecordIdOf = <const Tb extends string>(table: Tb): Schema.declare<S
     );
 
 /** A table name */
-export const Table: Schema.declare<Sdk.Table> = Schema.declare(
-    (u): u is Sdk.Table => u instanceof Sdk.Table,
-    { identifier: "Table", description: "a SurrealDB table" },
-);
+export const Table: Schema.declare<Sdk.Table> = instance(Sdk.Table, "Table", "a SurrealDB table");
 
 /** A SurrealDB `datetime`, with nanosecond precision */
-export const DateTime: Schema.declare<Sdk.DateTime> = Schema.declare(
-    (u): u is Sdk.DateTime => u instanceof Sdk.DateTime,
-    { identifier: "DateTime", description: "a SurrealDB datetime" },
+export const DateTime: Schema.declare<Sdk.DateTime> = instance(
+    Sdk.DateTime,
+    "DateTime",
+    "a SurrealDB datetime",
 );
 
 /** A SurrealDB `duration` */
-export const Duration: Schema.declare<Sdk.Duration> = Schema.declare(
-    (u): u is Sdk.Duration => u instanceof Sdk.Duration,
-    { identifier: "Duration", description: "a SurrealDB duration" },
+export const Duration: Schema.declare<Sdk.Duration> = instance(
+    Sdk.Duration,
+    "Duration",
+    "a SurrealDB duration",
 );
 
 /** A SurrealDB `uuid` */
-export const Uuid: Schema.declare<Sdk.Uuid> = Schema.declare(
-    (u): u is Sdk.Uuid => u instanceof Sdk.Uuid,
-    { identifier: "Uuid", description: "a SurrealDB uuid" },
-);
+export const Uuid: Schema.declare<Sdk.Uuid> = instance(Sdk.Uuid, "Uuid", "a SurrealDB uuid");
 
 /** A SurrealDB `decimal`, without loss of precision */
-export const Decimal: Schema.declare<Sdk.Decimal> = Schema.declare(
-    (u): u is Sdk.Decimal => u instanceof Sdk.Decimal,
-    { identifier: "Decimal", description: "a SurrealDB decimal" },
+export const Decimal: Schema.declare<Sdk.Decimal> = instance(
+    Sdk.Decimal,
+    "Decimal",
+    "a SurrealDB decimal",
 );

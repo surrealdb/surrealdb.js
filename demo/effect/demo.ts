@@ -10,6 +10,7 @@ import { createNodeEngines } from "@surrealdb/node";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
 import { createRemoteEngines } from "surrealdb";
 import { serve } from "./server";
 import { attempts, setup, stock } from "./shop";
@@ -21,11 +22,11 @@ const Db = SurrealClient.layerConfig(
         database: Config.String("SURREAL_DB").pipe(Config.withDefault("demo")),
         username: Config.String("SURREAL_USER").pipe(
             Config.option,
-            Config.map((o) => (o._tag === "Some" ? o.value : undefined)),
+            Config.map(Option.getOrUndefined),
         ),
         password: Config.Redacted("SURREAL_PASS").pipe(
             Config.option,
-            Config.map((o) => (o._tag === "Some" ? o.value : undefined)),
+            Config.map(Option.getOrUndefined),
         ),
     },
     // Engines are code rather than configuration: ws:// and http://, and the embedded mem://,
@@ -85,13 +86,14 @@ console.log(`Rush for lamps: ${sold} sold, ${refused} refused as out of stock`);
 console.log(`Transactions run: ${attempts.count} for 12 orders (conflicts are retried)\n`);
 
 // The errors a caller sees, each as a status code
-const mistakes = await Promise.all([order("sofa", 1), order("chair", 0), order("chair", 7)]);
-for (const [what, result] of [
-    ["an unknown product", mistakes[0]],
-    ["a quantity of zero", mistakes[1]],
-    ["more chairs than there are", mistakes[2]],
-] as const) {
-    console.log(`Ordering ${what}: ${result?.status} ${JSON.stringify(result?.body)}`);
+const mistakes = [
+    ["an unknown product", order("sofa", 1)],
+    ["a quantity of zero", order("chair", 0)],
+    ["more chairs than there are", order("chair", 7)],
+] as const;
+for (const [what, pending] of mistakes) {
+    const result = await pending;
+    console.log(`Ordering ${what}: ${result.status} ${JSON.stringify(result.body)}`);
 }
 
 const products = (await (await fetch(`${base}/products`)).json()) as {

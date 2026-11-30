@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import {
     listProducts,
     type OutOfStock,
+    type Purchase,
     placeOrder,
     purchaseFeed,
     type UnknownProduct,
@@ -34,10 +35,17 @@ const plain = <T extends { id: { toString(): string } }>(record: T) => ({
     id: record.id.toString(),
 });
 
+/** A purchase, with its record ids in a form a browser can read */
+const plainPurchase = (purchase: Purchase) => ({
+    ...plain(purchase),
+    product: purchase.product.toString(),
+});
+
 const OrderRequest = Schema.Struct({
     product: Schema.String,
     quantity: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))),
 });
+const decodeOrder = Schema.decodeUnknownEffect(OrderRequest);
 
 /** Turns what went wrong into a response; a defect is a bug, and a 500 */
 const failure = (
@@ -99,7 +107,7 @@ const feed = async (runtime: Runtime, request: Request): Promise<Response> => {
         Stream.map((event) =>
             event.action === "RESUBSCRIBED"
                 ? "event: resync\ndata: {}\n\n"
-                : `event: purchase\ndata: ${JSON.stringify({ action: event.action, ...plain(event.value), product: event.value.product.toString() })}\n\n`,
+                : `event: purchase\ndata: ${JSON.stringify({ action: event.action, ...plainPurchase(event.value) })}\n\n`,
         ),
         // A comment first, so the client sees the response before the first purchase
         (purchases) => Stream.concat(Stream.make(": connected\n\n"), purchases),
@@ -132,12 +140,9 @@ export const serve = (runtime: Runtime) =>
                         runtime,
                         Effect.gen(function* () {
                             const body = yield* Effect.promise(() => request.json());
-                            const order = yield* Schema.decodeUnknownEffect(OrderRequest)(body);
+                            const order = yield* decodeOrder(body);
                             const purchase = yield* placeOrder(order.product, order.quantity);
-                            return json(201, {
-                                ...plain(purchase),
-                                product: purchase.product.toString(),
-                            });
+                            return json(201, plainPurchase(purchase));
                         }),
                     ),
             },

@@ -138,7 +138,7 @@ describe("fromSdkError", () => {
         expect(reason?._tag === "TimeoutError" && reason.delivery).toBe("outcome-unknown");
         const unsent = reasonOf(waiting);
         expect(unsent?._tag === "TimeoutError" && unsent.delivery).toBe("never-sent");
-        expect(unsent?.isRetryable).toBe(true);
+        expect(SurrealError.fromSdkError(waiting)?.isRetryable).toBe(true);
     });
 
     test("errors from another copy of the SDK are recognised by their marks and names", () => {

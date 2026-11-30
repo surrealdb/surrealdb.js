@@ -9,6 +9,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -69,10 +70,17 @@ const openTransactionOf = (session: Sdk.SurrealSession) =>
  * Where a query runs: the open transaction of the current session, or the session. `session` is
  * the session either way, for the span's attributes.
  */
-const currentTarget = Effect.gen(function* () {
+const currentTarget: Effect.Effect<
+    {
+        readonly session: Sdk.SurrealSession;
+        readonly runOn: Sdk.SurrealSession | Sdk.SurrealTransaction;
+    },
+    never,
+    SurrealClient
+> = Effect.gen(function* () {
     const { session } = yield* SurrealClient;
     const tx = yield* openTransactionOf(session);
-    if (!tx) return { session, runOn: session as Sdk.SurrealSession | Sdk.SurrealTransaction };
+    if (!tx) return { session, runOn: session };
     if (!tx.open) {
         return yield* Effect.die(
             new Error(
@@ -80,7 +88,7 @@ const currentTarget = Effect.gen(function* () {
             ),
         );
     }
-    return { session, runOn: tx.transaction as Sdk.SurrealSession | Sdk.SurrealTransaction };
+    return { session, runOn: tx.transaction };
 });
 
 /**
@@ -110,13 +118,10 @@ const attributes = (session: Sdk.SurrealSession) => ({
 });
 
 /** The span name of a 2.x builder, from the `operation` it names */
-const spanName = (builder: unknown): string => {
-    const operation =
-        typeof builder === "object" && builder !== null && "operation" in builder
-            ? builder.operation
-            : undefined;
-    return typeof operation === "string" ? `surrealdb.${operation}` : "surrealdb.request";
-};
+const spanName = (builder: unknown): string =>
+    Predicate.hasProperty(builder, "operation") && typeof builder.operation === "string"
+        ? `surrealdb.${builder.operation}`
+        : "surrealdb.request";
 
 /**
  * Runs a 2.x call, abandoning it through its signal when the fiber is interrupted. The call is
@@ -148,10 +153,11 @@ const decodeError = (cause: Schema.SchemaError) =>
     new SurrealError({ reason: new DecodeError({ cause, message: cause.message }) });
 
 /** Decodes one value with a Schema, failing with reason `DecodeError` */
-const decodeWith =
-    <S extends Schema.Top>(schema: S) =>
-    (value: unknown): Effect.Effect<S["Type"], SurrealError, S["DecodingServices"]> =>
-        Schema.decodeUnknownEffect(schema)(value).pipe(Effect.mapError(decodeError));
+const decodeWith = <S extends Schema.Top>(schema: S) => {
+    const decodeValue = Schema.decodeUnknownEffect(schema);
+    return (value: unknown): Effect.Effect<S["Type"], SurrealError, S["DecodingServices"]> =>
+        decodeValue(value).pipe(Effect.mapError(decodeError));
+};
 
 /** Decodes an answer with an Effect Schema, failing with reason `DecodeError` */
 export const decode =
@@ -245,7 +251,7 @@ export function stream(
     );
 
     const schema = options.schema;
-    return schema ? Stream.mapEffect(elements, (element) => decodeWith(schema)(element)) : elements;
+    return schema ? Stream.mapEffect(elements, decodeWith(schema)) : elements;
 }
 
 const abortOnRelease = Effect.acquireRelease(
@@ -328,16 +334,14 @@ export function live(
                 const controller = yield* abortOnRelease;
 
                 const subscription = yield* Effect.acquireRelease(
+                    // Acquiring is uninterruptible, so registering runs to its end, and the release
+                    // kills what it registered
                     run(
-                        (signal) => {
+                        () => {
                             const builder = f(runOn.withSignal(controller.signal));
-                            const bounded = buffer
+                            return buffer
                                 ? builder.buffer(buffer.capacity, buffer.onOverflow)
                                 : builder;
-                            signal.addEventListener("abort", () => controller.abort(), {
-                                once: true,
-                            });
-                            return bounded;
                         },
                         "surrealdb.live",
                         session,
@@ -388,15 +392,14 @@ export function live(
     );
 
     if (!schema) return events;
+    const decodeValue = decodeWith(schema);
 
     return Stream.mapEffect(
         events,
         (event): Effect.Effect<LiveChange<unknown> | Resubscribed, SurrealError, unknown> =>
             event.action === "RESUBSCRIBED"
                 ? Effect.succeed(event)
-                : decodeWith(schema)(event.value).pipe(
-                      Effect.map((value) => ({ ...event, value })),
-                  ),
+                : decodeValue(event.value).pipe(Effect.map((value) => ({ ...event, value }))),
     );
 }
 
@@ -512,11 +515,7 @@ export const withTransaction = <A, E, R>(
         const { session } = yield* SurrealClient;
         yield* refuseInTransaction(session, "withTransaction");
         return yield* Effect.acquireUseRelease(
-            run(
-                (signal) => session.withSignal(signal).beginTransaction(),
-                "surrealdb.begin",
-                session,
-            ),
+            run(() => session.beginTransaction(), "surrealdb.begin", session),
             (transaction) => {
                 const state: OpenTransaction = { session, transaction, open: true };
                 return body.pipe(
