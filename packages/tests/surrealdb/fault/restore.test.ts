@@ -168,3 +168,72 @@ describe("N03: the token a restore renewed is the client's token", () => {
         expect(seen.revoked).toEqual([[{ access: renewed, refresh: "second" }]]);
     });
 });
+
+describe("invalidate on a provider session, as in 2.2.2", () => {
+    test("a reconnect after invalidate asks the provider again and signs the session in", async () => {
+        const server = fakeServer({ version: "surrealdb-3.0.0" });
+        let asked = 0;
+        const provider = Effect.sync(() => {
+            asked += 1;
+            return { username: "root", password: Redacted.make("secret") };
+        });
+        const renewed = jwt(3600);
+        const seen = await run(
+            Effect.gen(function* () {
+                const client = Layer.provideMerge(
+                    Surreal.layer({ auth: Auth.provider(provider) }),
+                    WebSocketTransport.layer("ws://127.0.0.1:8000/rpc", {
+                        dial: server.dial,
+                        reconnect: Schedule.spaced("1 second"),
+                    }),
+                );
+                return yield* Effect.provide(
+                    Effect.gen(function* () {
+                        const db = yield* Surreal;
+                        const invalidating = yield* Effect.forkScoped(db.invalidate);
+                        yield* settle;
+                        const invalidated = server.pending("invalidate").length;
+                        answer(server, "invalidate", null);
+                        yield* settle;
+                        yield* Fiber.join(invalidating);
+                        const afterInvalidate = yield* db.accessToken;
+                        const askedBefore = asked;
+                        server.sockets[0]?.emit("close", { code: 1006 });
+                        yield* settle;
+                        yield* TestClock.adjust("1 second");
+                        yield* settle;
+                        const signins = server.pending("signin").length;
+                        answer(server, "signin", { access: renewed, refresh: null });
+                        yield* settle;
+                        return {
+                            invalidated,
+                            afterInvalidate,
+                            askedBefore,
+                            askedAfter: asked,
+                            signins,
+                            token: yield* db.accessToken,
+                        };
+                    }),
+                    client,
+                );
+            }).pipe(
+                Effect.forkScoped,
+                Effect.tap(() => settle),
+                Effect.tap(() =>
+                    Effect.sync(() =>
+                        answer(server, "signin", { access: jwt(3600), refresh: null }),
+                    ),
+                ),
+                Effect.flatMap(Fiber.join),
+            ),
+        );
+        expect(seen.invalidated).toBe(1);
+        expect(seen.afterInvalidate).toBeUndefined();
+        expect(seen.askedBefore).toBe(1);
+        // 2.2.2's invalidate does not mark the session as taken over (controller `:509`,
+        // `#handleAuthInvalidate`), so its restore applies the provider again (`:1244`).
+        expect(seen.askedAfter).toBe(2);
+        expect(seen.signins).toBe(1);
+        expect(seen.token === undefined ? undefined : Redacted.value(seen.token)).toBe(renewed);
+    });
+});

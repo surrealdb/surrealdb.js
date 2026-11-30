@@ -354,6 +354,28 @@ export const sessionOverHttp: Runs = second.pipe(Effect.provide(overHttp));
 // @ts-expect-error HTTP cannot stream rows
 export const rowsOverHttp: Runs = rows.pipe(Effect.provide(overHttp));
 
+// What an embedded engine's client provides: the transfer, and not the endpoints.
+declare const engineContext: Context.Context<
+    | Surreal
+    | Capability.Live
+    | Capability.Sessions
+    | Capability.Transactions
+    | Capability.Streaming
+    | Capability.Transfer
+>;
+const exportModel = Effect.gen(function* () {
+    const client = yield* Surreal;
+    return yield* client.exportModel({ name: "m", version: "1" });
+});
+const exportText = Effect.gen(function* () {
+    const client = yield* Surreal;
+    return yield* client.export();
+});
+export const exportOnEngine: Runs = exportText.pipe(Effect.provide(engineContext));
+
+// @ts-expect-error an embedded engine has no endpoints: a model export does not compile on it
+export const modelOnEngine: Runs = exportModel.pipe(Effect.provide(engineContext));
+
 // ---- A transaction's calls need their own transaction, and nothing that holds one leaves the
 // ---- body (decision 33).
 
@@ -460,3 +482,11 @@ export const unknownHook = statement({
 
 // @ts-expect-error a statement of another version of the protocol is not this one
 export const otherVersion = db.execute({ ...personName, "~surrealdb/statement": 2 }, "ada");
+
+type NegativePaths = { "/users": { get: [undefined, ReadonlyArray<string>] } };
+// @ts-expect-error a path the API's definition does not name
+export const unknownPath = db.api<NegativePaths>().get("/projects");
+// @ts-expect-error without a decoder a custom API's body is `unknown`, not the definition's type
+export const uncheckedBody: Effect.Effect<ReadonlyArray<string>, unknown> = db
+    .api<NegativePaths>()
+    .get("/users", { value: true });

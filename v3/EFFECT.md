@@ -1,6 +1,6 @@
 # The Effect exports in use
 
-Every export of `effect` 4.1.7 that the 3.0 code, and its tests use, as `bun run v3:imports` reads them. Decision 6 keeps this set small and in one place, so that an export that Effect removes or retags is found here first. `bun run v3:imports` fails when this list and the code differ. `bun run v3:imports --write` rewrites it, and the change is reviewed like code.
+Every export of `effect` 4.1.7 that the 3.0 code and its tests use, as `bun run v3:imports` reads them. Decision 6 keeps this set small and in one place, so that an export that Effect removes or retags is found here first. `bun run v3:imports` fails when this list and the code differ. `bun run v3:imports --write` rewrites it, and the change is reviewed like code.
 
 A name written `effect.Module` is a module imported from the barrel, which only the tests and the target do.
 
@@ -21,6 +21,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Config.String`
 - `Context.Context`
 - `Context.Key`
+- `Context.Reference`
 - `Context.Service`
 - `Context.add`
 - `Context.empty`
@@ -41,7 +42,10 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Duration.Duration`
 - `Duration.Input`
 - `Duration.fromInput`
+- `Duration.fromInputUnsafe`
+- `Duration.infinity`
 - `Duration.millis`
+- `Duration.min`
 - `Duration.seconds`
 - `Duration.toMillis`
 - `Effect.Effect`
@@ -56,11 +60,13 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Effect.annotateCurrentSpan`
 - `Effect.as`
 - `Effect.asVoid`
+- `Effect.callback`
 - `Effect.catch`
 - `Effect.catchIf`
 - `Effect.catchTag`
 - `Effect.context`
 - `Effect.currentSpan`
+- `Effect.delay`
 - `Effect.die`
 - `Effect.ensuring`
 - `Effect.exit`
@@ -115,6 +121,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Effect.tap`
 - `Effect.tapError`
 - `Effect.timeout`
+- `Effect.timeoutOption`
 - `Effect.timeoutOrElse`
 - `Effect.try`
 - `Effect.tryPromise`
@@ -255,6 +262,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Stream.Success`
 - `Stream.buffer`
 - `Stream.catchTag`
+- `Stream.changesWith`
 - `Stream.concat`
 - `Stream.die`
 - `Stream.drain`
@@ -268,6 +276,8 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Stream.fromIterable`
 - `Stream.fromPubSub`
 - `Stream.fromQueue`
+- `Stream.fromReadableStream`
+- `Stream.interruptWhen`
 - `Stream.isStream`
 - `Stream.iterate`
 - `Stream.make`
@@ -288,6 +298,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Stream.unfold`
 - `Stream.unwrap`
 - `Stream.withSpan`
+- `SubscriptionRef.SubscriptionRef`
 - `SubscriptionRef.changes`
 - `SubscriptionRef.get`
 - `SubscriptionRef.make`

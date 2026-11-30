@@ -44,7 +44,7 @@ import {
 } from "surrealdb";
 import { committedLayers } from "../conformance/layers.ts";
 import { type Expected, judge } from "./judge.ts";
-import { gatedBy, type ServerGate } from "./server-version.ts";
+import { gatedBy, type ServerNeed } from "./server-version.ts";
 import { notRunnable } from "./skip.ts";
 
 // ---------------------------------------------------------------------------------------------
@@ -56,10 +56,10 @@ export type TargetName = (typeof targetNames)[number];
 
 /** The capabilities of each target, by name. The table must name every target. */
 export const provided = {
-    ws: ["live", "sessions", "transactions", "streaming"],
-    http: [],
-    node: ["live", "sessions", "transactions", "streaming"],
-    wasm: ["live", "sessions", "transactions", "streaming"],
+    ws: ["live", "sessions", "transactions", "streaming", "endpoints", "transfer"],
+    http: ["endpoints", "transfer"],
+    node: ["live", "sessions", "transactions", "streaming", "transfer"],
+    wasm: ["live", "sessions", "transactions", "streaming", "transfer"],
 } as const satisfies { readonly [Target in TargetName]: ReadonlyArray<Capability.Name> };
 
 /** The service of each capability name. */
@@ -68,6 +68,8 @@ interface ServiceOfName {
     readonly sessions: Capability.Sessions;
     readonly transactions: Capability.Transactions;
     readonly streaming: Capability.Streaming;
+    readonly endpoints: Capability.Endpoints;
+    readonly transfer: Capability.Transfer;
 }
 export type ServiceOf<Name extends Capability.Name> = ServiceOfName[Name];
 
@@ -114,8 +116,11 @@ export interface IntegrationTest<Names extends Capability.Name> {
      * fails otherwise, fails the test, so the mark has to come off once 3.0 does it (`judge.ts`).
      */
     readonly failing?: Expected | { readonly [Target in TargetName]?: Expected };
-    /** The first server version it can run on, and why; older servers skip it (`server-version.ts`). */
-    readonly server?: ServerGate;
+    /**
+     * The first server version it can run on, or the versions it cannot, and why; those servers
+     * skip it (`server-version.ts`).
+     */
+    readonly server?: ServerNeed;
 }
 
 export interface Suite<Names extends Capability.Name> {
@@ -416,7 +421,8 @@ export const run = <Names extends Capability.Name>(definition: Suite<Names>): vo
                     const remote = target === "ws" || target === "http";
                     // An embedded engine needs no server, so none is started for it.
                     const running = remote ? await server() : undefined;
-                    const layer = available.layer(running, database);
+                    const layer: Layer.Layer<Surreal, StartupFailure | SurrealConnectError> =
+                        available.layer(running, database);
                     const info: TargetInfo = {
                         name: target,
                         namespace,

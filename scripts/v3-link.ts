@@ -6,7 +6,11 @@
  * By default it installs the commit at `HEAD` from this checkout, through a `git+file:` address:
  * pnpm fetches it as it fetches a branch, runs the package's `prepare` script and builds it. With
  * `--remote` it installs the same commit from the fork on GitHub, which must have it pushed.
+ * `--repo <owner/name>` names another repository on GitHub for `--remote`, as CI does with its own.
  * `--ref <commit>` picks another commit. Uncommitted changes are not installed, and are reported.
+ * `--node <version>` runs pnpm, the two files and the compiler under that version of Node,
+ * through `fnm exec --using=<version>`; without it, the `node` on the path is used. Check 9 is
+ * `bun run v3:link --remote --ref "$(git rev-parse origin/v3-effect)" --node 22.19.0`.
  *
  * The project has nothing but its two dependencies, `surrealdb` and the application's own
  * `effect`, and the one setting pnpm requires before it runs a git dependency's build:
@@ -20,14 +24,17 @@
  * the versions of Node and pnpm it used. Check 9 asks for Node 22.19; a run under another
  * version says so.
  *
- * It needs pnpm and Bun on the path, and the network for the registry.
+ * It needs pnpm and Bun on the path, `fnm` for `--node`, and the network for the registry.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-const fork = "github:benpsnyder/surrealdb.js";
+const fork = "benpsnyder/surrealdb.js";
+
+/** The `github:` source of a repository, `owner/name`. */
+export const githubSource = (repository: string): string => `github:${repository}`;
 
 /** The address pnpm installs the SDK from, for a commit. */
 export const addressOf = (source: string, commit: string): string =>
@@ -127,6 +134,14 @@ export const judge = (
     }));
 };
 
+/** The command that runs a Node program: `node`, or `node` of one version through `fnm`. */
+export const nodeCommand = (version: string | undefined): ReadonlyArray<string> =>
+    version === undefined ? ["node"] : ["fnm", "exec", `--using=${version}`, "--", "node"];
+
+/** The command that runs pnpm, under that version of Node too. */
+export const pnpmCommand = (version: string | undefined): ReadonlyArray<string> =>
+    version === undefined ? ["pnpm"] : ["fnm", "exec", `--using=${version}`, "--", "pnpm"];
+
 const run = (command: ReadonlyArray<string>, cwd: string, timeout = 60_000) => {
     const result = Bun.spawnSync([...command], { cwd, timeout, stdout: "pipe", stderr: "pipe" });
     return {
@@ -141,7 +156,13 @@ if (import.meta.main) {
     const at = args.indexOf("--ref");
     const ref = at >= 0 ? (args[at + 1] ?? "HEAD") : "HEAD";
     const remote = args.includes("--remote");
+    const repoAt = args.indexOf("--repo");
+    const repository = repoAt >= 0 ? (args[repoAt + 1] ?? fork) : fork;
     const keep = args.includes("--keep");
+    const nodeAt = args.indexOf("--node");
+    const nodeVersion = nodeAt >= 0 ? args[nodeAt + 1] : undefined;
+    const node$ = nodeCommand(nodeVersion);
+    const pnpm$ = pnpmCommand(nodeVersion);
 
     const commit = run(["git", "rev-parse", "--verify", `${ref}^{commit}`], root).out.trim();
     if (commit.length === 0) {
@@ -153,10 +174,10 @@ if (import.meta.main) {
         console.error("v3:link  the checkout has uncommitted changes; they are not installed");
     }
 
-    const node = run(["node", "--version"], root).out.trim();
-    const pnpm = run(["pnpm", "--version"], root).out.trim();
+    const node = run([...node$, "--version"], root).out.trim();
+    const pnpm = run([...pnpm$, "--version"], root).out.trim();
     const effect = (await Bun.file(join(root, "package.json")).json()).devDependencies.effect;
-    const source = remote ? fork : `git+file://${root}`;
+    const source = remote ? githubSource(repository) : `git+file://${root}`;
     const address = addressOf(source, commit);
 
     const project = mkdtempSync(join(tmpdir(), "surrealdb-link-"));
@@ -175,14 +196,14 @@ if (import.meta.main) {
         );
     }
 
-    console.log(`v3:link  commit ${commit} from ${remote ? fork : "this checkout"}`);
+    console.log(`v3:link  commit ${commit} from ${remote ? source : "this checkout"}`);
     console.log(`v3:link  node ${node}, pnpm ${pnpm}, effect ${effect}`);
     if (!node.startsWith("v22.19.")) {
         console.log(`v3:link  check 9 asks for Node 22.19; this run is under Node ${node}`);
     }
 
     const started = Date.now();
-    const install = run(["pnpm", "install", "--reporter=append-only"], project, 20 * 60_000);
+    const install = run([...pnpm$, "install", "--reporter=append-only"], project, 20 * 60_000);
     const seconds = Math.round((Date.now() - started) / 1000);
     let failed = !install.ok;
     if (failed) {
@@ -191,8 +212,8 @@ if (import.meta.main) {
         console.error(`v3:link  pnpm install failed after ${seconds} s`);
     } else {
         console.log(`v3:link  pnpm install, with prepare and build, took ${seconds} s`);
-        const esm = run(["node", "esm.mjs"], project);
-        const cjs = run(["node", "cjs.cjs"], project);
+        const esm = run([...node$, "esm.mjs"], project);
+        const cjs = run([...node$, "cjs.cjs"], project);
         for (const [name, probe, checks] of [
             ["ES module", esm, ["client", "sameClass", "oneEffect"]],
             ["CommonJS", cjs, ["client"]],
@@ -211,13 +232,13 @@ if (import.meta.main) {
 
     if (!failed) {
         const version = run(
-            ["node", "node_modules/typescript/bin/tsc", "--version"],
+            [...node$, "node_modules/typescript/bin/tsc", "--version"],
             project,
         ).out.trim();
         for (const file of Object.keys(typesProbes)) {
             const name = file.replace(".ts", "");
             const types = run(
-                ["node", "node_modules/typescript/bin/tsc", "--project", `tsconfig.${name}.json`],
+                [...node$, "node_modules/typescript/bin/tsc", "--project", `tsconfig.${name}.json`],
                 project,
                 120_000,
             );

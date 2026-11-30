@@ -16,7 +16,9 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -33,23 +35,35 @@ import {
     SurrealUnsupportedFeatureError,
     SurrealUsageError,
 } from "./errors.ts";
+import {
+    type Renewable,
+    type RenewalCause,
+    type RenewalOptions,
+    renewing,
+} from "./internal/renewal.ts";
 import { partsOn } from "./parts.ts";
+import { CurrentRequestTimeout, limitOf, withRequestTimeout } from "./RequestTimeout.ts";
 import { admitted, type Route, type StartWait, sameConnection, send } from "./Route.ts";
 import {
     type NewSession,
     type RestoreFailure,
+    renewalSignIn,
     restore,
     type Session,
     type SessionOptions,
+    type SessionStart,
     type SessionState,
     session,
+    startOf,
     stateOf,
 } from "./Session.ts";
+import { type Transfer, transferOn } from "./Transfer.ts";
 import { operation } from "./telemetry.ts";
 import { type HttpOptions, HttpTransport } from "./transport/Http.ts";
 import {
     type Call,
     type ConnectionStatus,
+    type ReadyFailure,
     type RequestFailure,
     type Restored,
     type Subscribable,
@@ -78,9 +92,28 @@ import {
  */
 export interface StatusView extends Subscribable<ConnectionStatus> {
     readonly restored: Subscribable<ReadonlyArray<Restored>>;
+    /**
+     * The last failure of an attempt to connect, to read and to watch: 2.2.2's `error` event for
+     * a socket that could not be made ready (ruling 4). `undefined` until an attempt failed, and
+     * over a transport that makes no connection to lose. Nothing to write (decision 35).
+     */
+    readonly failure: Subscribable<ReadyFailure | undefined>;
+    /**
+     * The last renewal of a session's authentication before its token expired that failed, to
+     * read and to watch: 2.2.2's `error` event for a renewal (ruling 4). Published when the
+     * renewal first failed, and again when the session was invalidated for it. `undefined` until
+     * one failed. Nothing to write (decision 35).
+     */
+    readonly renewal: Subscribable<RenewalFailure | undefined>;
 }
 
-export interface Connection extends Session {
+/** A renewal before expiry that failed: the session, `undefined` for the connection's own, and why. */
+export interface RenewalFailure {
+    readonly session: SessionState["id"];
+    readonly cause: RenewalCause;
+}
+
+export interface Connection extends Session, Transfer {
     /** A second session on the same connection. Leaving the scope detaches it. */
     readonly newSession: (
         options?: SessionOptions,
@@ -128,6 +161,15 @@ export interface SurrealConfig extends SessionOptions {
      * the layer would have failed with; nothing more is sent, and `status` shows `closed`.
      */
     readonly startup?: "connected" | "background";
+    /**
+     * How long before a session's access token expires it is authenticated again: with its
+     * credentials provider, else its refresh token, else it is invalidated. 2.2.2's
+     * `expiryMargin`, 60 seconds by default; a token that lives less than twice the margin is
+     * renewed at its expiry. A token whose expiry cannot be read is not renewed.
+     */
+    readonly expiryMargin?: Duration.Input;
+    /** Invalidate a session when its access token is about to expire, rather than renew it. */
+    readonly invalidateOnExpiry?: boolean;
 }
 
 /**
@@ -136,7 +178,10 @@ export interface SurrealConfig extends SessionOptions {
  * a reader of a streamed query may fall behind. 2.2.2's `websocketImpl`, `pingInterval`,
  * `pongTimeout` and `versionCheck` are among them.
  */
-export type WebSocketTransportOptions = Omit<WebSocketOptions, "reconnect" | "requestTimeout">;
+export type WebSocketTransportOptions = Omit<
+    WebSocketOptions,
+    "reconnect" | "requestTimeout" | "expiryMargin" | "invalidateOnExpiry"
+>;
 
 /** `layerWebSocket`'s configuration: the client's, and the transport's own. */
 export interface WebSocketConfig extends SurrealConfig {
@@ -171,8 +216,11 @@ export interface SurrealLayers {
         url: WebSocketUrl,
         config?: WebSocketConfig,
     ) => Layer.Layer<Surreal | Capability.All, StartupFailure>;
-    /** Transport and client in one layer. HTTP has none of the four capabilities. */
-    readonly layerHttp: (url: HttpUrl, config?: HttpConfig) => Layer.Layer<Surreal, StartupFailure>;
+    /** Transport and client in one layer. HTTP has the endpoints, and none of the four others. */
+    readonly layerHttp: (
+        url: HttpUrl,
+        config?: HttpConfig,
+    ) => Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, StartupFailure>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -219,7 +267,7 @@ const routeOf = (
 const provide = (
     transport: TransportShape,
     session: SessionState["id"],
-    provider: SessionState["provider"],
+    provider: SessionStart["provider"],
 ) => (transport.credentials === undefined ? Effect.void : transport.credentials(session, provider));
 
 /** The calls a session needs to restore it on a transport, as `request`s. */
@@ -245,15 +293,19 @@ const startupOf = (error: RestoreFailure<RequestFailure> | SurrealConnectError):
 };
 
 /**
- * The sessions of one client, by id, so that a report of a restore reaches the state of the
- * session it names. A session is in it from when it is made until it is detached.
+ * The client's own sessions, by id, so that a report of a restore that the server refused to
+ * attach reaches the session it names. It holds no state of a session but whether it is closed
+ * (N03). A session is in it from when it is made until it is detached.
  */
 type Sessions = Map<SessionState["id"], SessionState>;
 
 /**
  * Reads the transport's reports of each session restored after a reconnect (decision 24), for as
- * long as the client's scope is open. A session left unauthenticated lets its tokens go, so that
- * its `accessToken`, the read-only view, says so, and the report is logged with what refused it.
+ * long as the client's scope is open, and keeps them for `status.restored`. A session left
+ * unauthenticated is logged with what refused it. A session whose `attach` the server refused is
+ * gone from the server, and the transport no longer restores it: it is closed, so that its calls
+ * are refused from then on (B-R08). What a session is after a restore, its tokens included, the
+ * transport holds, and the client reads it there (N03): nothing is copied here.
  *
  * It is started once the client's own start has ended, never before: the transport reports the
  * first socket's handshake too, which ran before the start authenticated anything, and a report
@@ -281,19 +333,19 @@ const readRestores = (
                           ]),
                       );
                       const state = sessions.get(restored.session);
-                      // The transport is the one writer of a session's token after a restore or
-                      // a renewal: the client takes the token the report holds (N03).
-                      if (restored.authentication !== "unauthenticated") {
-                          if (state !== undefined && restored.access !== undefined) {
-                              state.token = restored.access;
-                              state.refresh = restored.refresh;
-                          }
+                      if (
+                          state !== undefined &&
+                          restored.dropped?.some((each) => each.method === "attach") === true
+                      ) {
+                          state.closed = true;
+                          sessions.delete(restored.session);
+                          yield* Effect.logWarning(
+                              "surrealdb: the server refused to restore a session, which is closed",
+                              restored,
+                          );
                           return;
                       }
-                      if (state !== undefined) {
-                          state.token = undefined;
-                          state.refresh = undefined;
-                      }
+                      if (restored.authentication !== "unauthenticated") return;
                       yield* Effect.logWarning(
                           "surrealdb: a session was restored unauthenticated after a reconnect",
                           restored,
@@ -305,6 +357,54 @@ const readRestores = (
               { startImmediately: true },
           );
 
+/**
+ * Attaches a session under the request timeout (decision 19), over a transport whose `attach`
+ * applies none of its own, an embedded engine's. An `attach` still out at the limit fails the
+ * call with `SurrealTimeoutError`, since it was handed over and may have run; it is left to end in
+ * the client's scope, which outlives the caller's, and a session it attached after all is
+ * detached once.
+ */
+const attachWithin = (
+    granted: Capability.Sessions["Service"],
+    configured: Duration.Input | undefined,
+    scope: Scope.Scope,
+) =>
+    // The limit of `withRequestTimeout` around the caller, else the configured one.
+    Effect.flatMap(limitOf(configured), (limit) =>
+        limit === undefined
+            ? granted.attach
+            : Effect.gen(function* () {
+                  const attaching = yield* Effect.forkIn(granted.attach, scope);
+                  const ended = yield* Effect.timeoutOption(Fiber.join(attaching), limit);
+                  if (Option.isSome(ended)) return ended.value;
+                  // Detached once if it attached after all; a failure is not the caller's.
+                  yield* Effect.forkIn(
+                      Effect.flatMap(Effect.option(Fiber.join(attaching)), (late) =>
+                          Option.isSome(late)
+                              ? Effect.ignore(granted.detach(late.value))
+                              : Effect.void,
+                      ),
+                      scope,
+                  );
+                  return yield* new SurrealTimeoutError({ sent: true });
+              }),
+    );
+
+/** What the renewal before expiry needs of a session (`internal/renewal.ts`). */
+const renewableOf = (
+    transport: TransportShape,
+    route: Route,
+    state: SessionState,
+    made: Session,
+    reported: SubscriptionRef.SubscriptionRef<RenewalFailure | undefined>,
+): Renewable => ({
+    session: made,
+    renewal: renewalSignIn(route, state),
+    view: transport.session(state.id),
+    report: (cause) => SubscriptionRef.set(reported, Object.freeze({ session: state.id, cause })),
+    handOver: (provider) => provide(transport, state.id, provider),
+});
+
 /** The client on a transport. */
 const connectionOf = (
     transport: TransportShape,
@@ -314,6 +414,9 @@ const connectionOf = (
     startup: Effect.Effect<void, StartupFailure>,
     status: StatusView,
     requestTimeout: Duration.Input | undefined,
+    clientScope: Scope.Scope,
+    renewal: RenewalOptions,
+    reported: SubscriptionRef.SubscriptionRef<RenewalFailure | undefined>,
 ): Connection => {
     const rootRoute = routeOf(transport, root, requestTimeout, started);
 
@@ -329,9 +432,10 @@ const connectionOf = (
             const version = yield* Effect.orElseSucceed(versionOf, () => "unknown");
             return yield* new SurrealUnsupportedFeatureError({ feature: "sessions", version });
         }
-        const id = yield* granted.attach;
-        const state = stateOf(transport.copy, id, options);
+        const id = yield* attachWithin(granted, requestTimeout, clientScope);
+        const state = stateOf(id);
         sessions.set(id, state);
+        const start = startOf(transport.copy, id, options);
         // Leaving the scope detaches the session: tried once, and a failure is not the caller's.
         yield* Effect.addFinalizer(() =>
             Effect.suspend(() => {
@@ -345,11 +449,13 @@ const connectionOf = (
         );
         const route = routeOf(transport, state, requestTimeout);
         // Attached already: select, set and authenticate it as a restore would.
-        yield* restore(state, (method, params) => send(route, method, params), true, true);
+        yield* restore(start, (method, params) => send(route, method, params), true);
         // The provider is the transport's once this sign-in with it succeeded, and not before:
         // the first sign-in is the client's alone (decision 24).
-        yield* provide(transport, id, state.provider);
-        return session(route, state, partsOn(route), newSession);
+        yield* provide(transport, id, start.provider);
+        const made = session(route, state, partsOn(route), newSession);
+        yield* renewing(renewableOf(transport, route, state, made, reported), renewal);
+        return made;
     });
 
     const versionOf = Effect.flatMap(send(rootRoute, "version"), (answer) =>
@@ -374,6 +480,7 @@ const connectionOf = (
         status,
         version: version(),
         health: health(),
+        ...transferOn(rootRoute),
         startup,
         supports: (feature) => transport.supports(feature),
     };
@@ -392,11 +499,14 @@ const connectionOf = (
 const clientTransport = (
     transport: TransportShape,
     gate: StartWait | undefined,
-    limit: Duration.Input | undefined,
+    configured: Duration.Input | undefined,
 ): TransportShape => {
-    if (gate === undefined && limit === undefined) return transport;
+    if (gate === undefined && configured === undefined) return transport;
     const request = (call: Call) =>
         Effect.gen(function* () {
+            // A limit of `withRequestTimeout` replaces the configured one (ruling 2 of the
+            // second review); the call carries it already, from `send`.
+            const limit = (yield* Effect.service(CurrentRequestTimeout)) ?? configured;
             if (limit === undefined) {
                 if (gate !== undefined) yield* gate;
                 return yield* transport.request(call);
@@ -419,9 +529,13 @@ const clientTransport = (
     return Object.freeze({
         ...transport,
         request,
-        ...(health === undefined || limit === undefined
+        ...(health === undefined || configured === undefined
             ? {}
-            : { health: bounded(health, Duration.millis(Duration.toMillis(limit))) }),
+            : {
+                  health: Effect.flatMap(limitOf(configured), (limit) =>
+                      bounded(health, Duration.millis(Duration.toMillis(limit ?? configured))),
+                  ),
+              }),
     });
 };
 
@@ -481,11 +595,35 @@ const statusOf = (
 const startOn = (config: SurrealConfig, timesRequests: boolean) =>
     Effect.gen(function* () {
         const given = yield* SurrealTransport;
+        // The client's own scope, the layer's: what a call leaves to end outlives the caller's.
+        const clientScope = yield* Effect.scope;
         const limit = config.requestTimeout;
         const own = timesRequests ? limit : undefined;
-        const root = stateOf(given.copy, undefined, config);
+        const root = stateOf(undefined);
         const sessions: Sessions = new Map([[undefined, root]]);
+        const first = startOf(given.copy, undefined, config);
         const reports = yield* SubscriptionRef.make<ReadonlyArray<Restored>>(Object.freeze([]));
+        // The last failure of an attempt to connect, read from the transport for as long as the
+        // client's scope is open, from before the start, which may wait on that very attempt.
+        const lastFailure = yield* SubscriptionRef.make<ReadyFailure | undefined>(undefined);
+        if (given.failures !== undefined) {
+            yield* Effect.forkScoped(
+                Stream.runForEach(given.failures, (failure) =>
+                    SubscriptionRef.set(lastFailure, failure),
+                ),
+                { startImmediately: true },
+            );
+        }
+        const failure: Subscribable<ReadyFailure | undefined> = Object.freeze({
+            current: SubscriptionRef.get(lastFailure),
+            changes: SubscriptionRef.changes(lastFailure),
+        });
+        // The last renewal before expiry that failed, of any session of the client.
+        const lastRenewal = yield* SubscriptionRef.make<RenewalFailure | undefined>(undefined);
+        const renewal: Subscribable<RenewalFailure | undefined> = Object.freeze({
+            current: SubscriptionRef.get(lastRenewal),
+            changes: SubscriptionRef.changes(lastRenewal),
+        });
         // The caller reads and watches the reports; it is given nothing it could write.
         const restored: Subscribable<ReadonlyArray<Restored>> = Object.freeze({
             current: SubscriptionRef.get(reports),
@@ -500,11 +638,11 @@ const startOn = (config: SurrealConfig, timesRequests: boolean) =>
             given.ready === undefined ? Effect.void : given.ready,
             Effect.andThen(
                 Effect.mapError(
-                    restore(root, requestOn(clientTransport(given, undefined, own)), true),
+                    restore(first, requestOn(clientTransport(given, undefined, own))),
                     startupOf,
                 ),
                 Effect.andThen(
-                    provide(given, undefined, root.provider),
+                    provide(given, undefined, first.provider),
                     Effect.asVoid(
                         readRestores(given, sessions, SubscriptionRef.get(reports), (kept) =>
                             SubscriptionRef.set(reports, kept),
@@ -535,26 +673,49 @@ const startOn = (config: SurrealConfig, timesRequests: boolean) =>
                 (cause) =>
                     new SurrealConnectionUnavailableError({ reason: "startup-failed", cause }),
             );
-            const gate: StartWait =
-                limit === undefined
+            // The limit of `withRequestTimeout` around the call that waits, else the configured one.
+            const gate: StartWait = Effect.flatMap(limitOf(limit), (within) =>
+                within === undefined
                     ? waited
                     : Effect.timeoutOrElse(waited, {
-                          duration: limit,
+                          duration: within,
                           orElse: () => Effect.fail(new SurrealTimeoutError({ sent: false })),
-                      });
-            return connectionOf(
-                clientTransport(given, gate, own),
+                      }),
+            );
+            const backgroundTransport = clientTransport(given, gate, own);
+            const background = connectionOf(
+                backgroundTransport,
                 root,
                 sessions,
                 gate,
                 ended,
-                Object.freeze({ ...statusOf(given.status, () => failed, ended), restored }),
+                Object.freeze({
+                    ...statusOf(given.status, () => failed, ended),
+                    restored,
+                    failure,
+                    renewal,
+                }),
                 limit,
+                clientScope,
+                config,
+                lastRenewal,
             );
+            yield* renewing(
+                renewableOf(
+                    given,
+                    routeOf(backgroundTransport, root, limit, gate),
+                    root,
+                    background,
+                    lastRenewal,
+                ),
+                config,
+            );
+            return background;
         }
         yield* start;
-        return connectionOf(
-            clientTransport(given, undefined, own),
+        const connectedTransport = clientTransport(given, undefined, own);
+        const connected = connectionOf(
+            connectedTransport,
             root,
             sessions,
             undefined,
@@ -563,9 +724,25 @@ const startOn = (config: SurrealConfig, timesRequests: boolean) =>
                 current: given.status.current,
                 changes: given.status.changes,
                 restored,
+                failure,
+                renewal,
             }),
             limit,
+            clientScope,
+            config,
+            lastRenewal,
         );
+        yield* renewing(
+            renewableOf(
+                given,
+                routeOf(connectedTransport, root, limit),
+                root,
+                connected,
+                lastRenewal,
+            ),
+            config,
+        );
+        return connected;
     });
 
 const layerOf = (config: SurrealConfig, timesRequests: boolean) =>
@@ -586,6 +763,8 @@ const clientConfig = (config: SurrealConfig): SurrealConfig => {
     const reconnect = config.reconnect;
     const requestTimeout = config.requestTimeout;
     const startup = config.startup;
+    const expiryMargin = config.expiryMargin;
+    const invalidateOnExpiry = config.invalidateOnExpiry;
     return {
         ...(namespace === undefined ? {} : { namespace }),
         ...(database === undefined ? {} : { database }),
@@ -594,6 +773,8 @@ const clientConfig = (config: SurrealConfig): SurrealConfig => {
         ...(reconnect === undefined ? {} : { reconnect }),
         ...(requestTimeout === undefined ? {} : { requestTimeout }),
         ...(startup === undefined ? {} : { startup }),
+        ...(expiryMargin === undefined ? {} : { expiryMargin }),
+        ...(invalidateOnExpiry === undefined ? {} : { invalidateOnExpiry }),
     };
 };
 
@@ -608,8 +789,11 @@ const webSocketOptions = (config: WebSocketConfig): WebSocketOptions => {
     const own = config.transport;
     const reconnect = config.reconnect;
     const requestTimeout = config.requestTimeout;
+    const expiryMargin = config.expiryMargin;
+    const invalidateOnExpiry = config.invalidateOnExpiry;
     const dial = own?.dial;
     const health = own?.health;
+    const endpoints = own?.endpoints;
     const codecs = own?.codecs;
     const heartbeat = own?.heartbeat;
     const handshakeTimeout = own?.handshakeTimeout;
@@ -618,11 +802,14 @@ const webSocketOptions = (config: WebSocketConfig): WebSocketOptions => {
     return {
         ...(dial === undefined ? {} : { dial }),
         ...(health === undefined ? {} : { health }),
+        ...(endpoints === undefined ? {} : { endpoints }),
         ...(codecs === undefined ? {} : { codecs }),
         ...(reconnect === undefined ? {} : { reconnect }),
         ...(heartbeat === undefined ? {} : { heartbeat }),
         ...(handshakeTimeout === undefined ? {} : { handshakeTimeout }),
         ...(requestTimeout === undefined ? {} : { requestTimeout }),
+        ...(expiryMargin === undefined ? {} : { expiryMargin }),
+        ...(invalidateOnExpiry === undefined ? {} : { invalidateOnExpiry }),
         ...(checkVersion === undefined ? {} : { checkVersion }),
         ...(streamBuffer === undefined ? {} : { streamBuffer }),
     };
@@ -676,7 +863,10 @@ const layerWebSocket: SurrealLayers["layerWebSocket"] = (url, config = {}) =>
 
 const layerHttp: SurrealLayers["layerHttp"] = (url, config = {}) =>
     checked(isHttpUrl(url), url, () =>
-        Layer.provide(over(config), HttpTransport.layer(httpEndpoint(url), httpOptions(config))),
+        Layer.provideMerge(
+            over(config),
+            HttpTransport.layer(httpEndpoint(url), httpOptions(config)),
+        ),
     );
 
 /** The client. */
@@ -687,4 +877,9 @@ export class Surreal extends Context.Service<Surreal, Connection>()("surrealdb/S
     static readonly layerWebSocket: SurrealLayers["layerWebSocket"] = layerWebSocket;
     /** Transport and client in one layer. HTTP has none of the four capabilities. */
     static readonly layerHttp: SurrealLayers["layerHttp"] = layerHttp;
+    /**
+     * Replaces the configured `requestTimeout` for every call inside the effect it is piped to,
+     * with a duration or `"none"`; `Effect.timeout` still shortens (`RequestTimeout.ts`).
+     */
+    static readonly withRequestTimeout: typeof withRequestTimeout = withRequestTimeout;
 }

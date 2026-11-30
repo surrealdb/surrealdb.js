@@ -55,12 +55,11 @@ import * as WebSocket from "../../../../sdk/src/transport/WebSocket.ts";
 import { failureOf, successOf } from "../../unit/client/tx-live-fakes.ts";
 import {
     liveBindings,
-    liveFetchBefore4,
+    mislabelledConflicts,
     serverBefore,
     sessions,
     structuredConflicts,
     structuredErrors,
-    testBetween,
     testOn,
 } from "../server-version.ts";
 
@@ -221,6 +220,11 @@ describe("transaction([...]) against the server", () => {
             copy: http.copy,
             request: (call) => http.request({ method: call.method, params: call.params }, session),
             supports: (feature) => features.includes(feature),
+            // This test reads nothing of the session's state.
+            session: () => ({
+                current: Effect.succeed(undefined),
+                changes: Stream.make(undefined),
+            }),
             status: { current: Effect.succeed("connected"), changes: Stream.empty },
         };
         const route: SessionRoute = { transport: shape, session: undefined, admit: Effect.void };
@@ -383,7 +387,7 @@ describe("withTransaction against the server", () => {
             }),
         );
 
-    testOn(structuredConflicts)(
+    testOn(structuredConflicts, mislabelledConflicts)(
         "with retryConflicts a transaction that lost a conflict runs again, and its write lands once",
         async () => {
             const { exit, n, attempts } = await losesAConflict("counter", {
@@ -397,7 +401,7 @@ describe("withTransaction against the server", () => {
         },
     );
 
-    testOn(structuredConflicts)(
+    testOn(structuredConflicts, mislabelledConflicts)(
         "without retryConflicts the conflict is the failure, and nothing of the transaction is applied",
         async () => {
             const { exit, n, attempts } = await losesAConflict("contested", {});
@@ -575,18 +579,57 @@ describe("live and liveOf against the server", () => {
         );
     });
 
-    testBetween(liveBindings, liveFetchBefore4)(
-        "fetch: the links named are fetched into each event's value",
-        async () => {
-            const events = await eventsOf(
-                { fetch: ["friend"] },
-                ["CREATE selected:2 SET n = 2", "CREATE selected:1 SET friend = selected:2"],
-                2,
-            );
+    test("fetch: the links named are fetched into each event's value", async () => {
+        const events = await eventsOf(
+            { fetch: ["friend"] },
+            ["CREATE selected:2 SET n = 2", "CREATE selected:1 SET friend = selected:2"],
+            2,
+        );
+        const linking = events.find((event) => event.action !== "GAP" && event.id.id === 1);
+        expect(linking?.action === "GAP" ? undefined : linking?.value).toMatchObject({
+            friend: { id: new RecordId("selected", 2), n: 2 },
+        });
+    });
+
+    // The paths 2.2.2 fetched through `type::fields`: an index, the last item, every item, and a
+    // name already delimited. Each is fetched, or the test fails with what was not.
+    const linked = [
+        "CREATE selected:9 SET n = 9",
+        "CREATE selected:8 SET n = 8, owner = selected:9",
+        "CREATE selected:1 SET friends = [selected:8], meta = { refs: [selected:9] }, `best-friend` = selected:9",
+    ];
+    const owner = { id: new RecordId("selected", 9), n: 9 };
+    const friend = { id: new RecordId("selected", 8), n: 8 };
+    // Before 4.0 a live query's FETCH through an array fetches the items and leaves a link past
+    // them a link, written out or bound as 2.2.2 bound it; from 4.0 it fetches the whole path.
+    const past = serverBefore("4.0.0") ? new RecordId("selected", 9) : owner;
+    for (const [path, expected] of [
+        ["friends[*].owner", { friends: [{ ...friend, owner: past }] }],
+        ["friends[0]", { friends: [friend] }],
+        ["friends[$]", { friends: [friend] }],
+        ["meta.refs[*]", { meta: { refs: [owner] } }],
+        ["`best-friend`", { "best-friend": owner }],
+    ] as const) {
+        test(`fetch: ${path} is fetched as 2.2.2 fetched it`, async () => {
+            const events = await eventsOf({ fetch: [path] }, linked, 3);
             const linking = events.find((event) => event.action !== "GAP" && event.id.id === 1);
-            expect(linking?.action === "GAP" ? undefined : linking?.value).toMatchObject({
-                friend: { id: new RecordId("selected", 2), n: 2 },
-            });
-        },
-    );
+            expect(linking?.action === "GAP" ? undefined : linking?.value).toMatchObject(expected);
+        });
+    }
+
+    test("fetch: a name that must be escaped, and a path through a link, are fetched as named", async () => {
+        const events = await eventsOf(
+            { fetch: ["best-friend", "best-friend.friend"] },
+            [
+                "CREATE selected:3 SET n = 3",
+                "CREATE selected:2 SET n = 2, friend = selected:3",
+                "CREATE selected:1 SET `best-friend` = selected:2",
+            ],
+            3,
+        );
+        const linking = events.find((event) => event.action !== "GAP" && event.id.id === 1);
+        expect(linking?.action === "GAP" ? undefined : linking?.value).toMatchObject({
+            "best-friend": { id: new RecordId("selected", 2), friend: { n: 3 } },
+        });
+    });
 });

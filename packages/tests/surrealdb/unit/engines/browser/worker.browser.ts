@@ -3,8 +3,9 @@
  * made from the default script, `dist/worker-agent.mjs`, and a store in IndexedDB.
  *
  * Not part of `v3:unit`: it needs a browser and the built packages. Build the SDK and the WASM
- * package first (`bun run build:sdk`, `bun run build:wasm`), then run it by its path:
- * `cd packages/tests/surrealdb && bun test ./unit/engines/browser/worker.browser.ts`. It finds
+ * package first (`bun run build:sdk`, `bun run build:wasm`), then run
+ * `bun run v3:runtime:wasm-browser`, which runs it by its path, as the `test-wasm-browser` job
+ * of `check.yml` does. It finds
  * Chromium, Chrome or Edge, or takes the executable from `CHROME_BIN`.
  *
  * The page is bundled from the built entries, as an application's bundler would, with the
@@ -17,6 +18,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BunPlugin, Subprocess } from "bun";
+import { builtSdk } from "../../../../../../scripts/v3-runtime.ts";
 import type { Seen } from "./page.ts";
 
 const root = join(import.meta.dir, "../../../../../..");
@@ -77,7 +79,9 @@ beforeAll(async () => {
         naming: "page.js",
         target: "browser",
         format: "esm",
-        plugins: [builtEntry],
+        // The engine's built entry, and the SDK's: Bun would take the SDK's source from the
+        // workspace's tsconfig paths.
+        plugins: [builtEntry, builtSdk],
     });
     // The worker script as the package builds it, bundled for the browser and placed where the
     // entry's default `createWorker` looks for it: beside the module that holds the entry.
@@ -121,6 +125,9 @@ beforeAll(async () => {
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-gpu",
+            // A CI runner's kernel may refuse the sandbox's user namespaces; nothing here is
+            // a page from outside the machine.
+            ...(process.env.CI === "true" ? ["--no-sandbox"] : []),
             `--user-data-dir=${join(out, "profile")}`,
             `http://127.0.0.1:${server.port}/`,
         ],

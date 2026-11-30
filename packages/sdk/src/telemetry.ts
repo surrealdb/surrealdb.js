@@ -25,6 +25,7 @@ export const operationNames = [
     "query",
     "queryRows",
     "queryAnswers",
+    "gqlAnswers",
     "queryTraced",
     "queryStream",
     "execute",
@@ -36,6 +37,7 @@ export const operationNames = [
     "delete",
     "relate",
     "run",
+    "api",
     "auth",
     "use",
     "set",
@@ -43,6 +45,7 @@ export const operationNames = [
     "signin",
     "signup",
     "authenticate",
+    "refresh",
     "invalidate",
     "reset",
     "revoke",
@@ -57,6 +60,9 @@ export const operationNames = [
     "newSession",
     "version",
     "health",
+    "import",
+    "export",
+    "exportModel",
 ] as const;
 export type OperationName = (typeof operationNames)[number];
 

@@ -46,6 +46,7 @@ const calls = {
     queryBound: db.query("RETURN $n", { bindings: { n: 1 } }),
     queryDecoded: db.query("RETURN 1", { decoder: Schema.Tuple([Schema.Number]) }),
     queryAnswers: db.queryAnswers("RETURN 1; THROW 'no'"),
+    gqlAnswers: db.gqlAnswers("MATCH (p:person) RETURN p.name AS name"),
     queryStream: db.queryStream("SELECT * FROM person; SELECT * FROM knows"),
     queryRows: db.queryRows("SELECT * FROM person"),
     queryRowsDecoded: db.queryRows("SELECT * FROM person", { decoder: Person }),
@@ -133,6 +134,7 @@ export const exactErrors: {
             queryBound: CallFailure;
             queryDecoded: CallFailure | SurrealDecodeError;
             queryAnswers: CallFailure;
+            gqlAnswers: CallFailure;
             queryStream: RowFailure;
             queryRows: RowFailure;
             queryRowsDecoded: RowFailure | SurrealDecodeError;
@@ -199,6 +201,7 @@ export const exactErrors: {
     queryBound: true,
     queryDecoded: true,
     queryAnswers: true,
+    gqlAnswers: true,
     queryStream: true,
     queryRows: true,
     queryRowsDecoded: true,
@@ -270,6 +273,7 @@ export const exactNeeds: {
             queryBound: never;
             queryDecoded: never;
             queryAnswers: never;
+            gqlAnswers: never;
             queryStream: Capability.Streaming;
             queryRows: Capability.Streaming;
             queryRowsDecoded: Capability.Streaming;
@@ -336,6 +340,7 @@ export const exactNeeds: {
     queryBound: true,
     queryDecoded: true,
     queryAnswers: true,
+    gqlAnswers: true,
     queryStream: true,
     queryRows: true,
     queryRowsDecoded: true,
@@ -416,6 +421,7 @@ export const sameAsTarget: {
     readonly connection: Types.Equals<
         Members<Connection>,
         | "accessToken"
+        | "api"
         | "auth"
         | "authenticate"
         | "closed"
@@ -423,10 +429,16 @@ export const sameAsTarget: {
         | "database"
         | "delete"
         | "execute"
+        | "export"
+        | "exportModel"
+        | "exportModelStream"
+        | "exportStream"
         | "fork"
         | "gql"
+        | "gqlAnswers"
         | "health"
         | "id"
+        | "import"
         | "insert"
         | "invalidate"
         | "live"
@@ -438,8 +450,10 @@ export const sameAsTarget: {
         | "query"
         | "queryAnswers"
         | "queryRows"
+        | "queryStatements"
         | "queryStream"
         | "queryTraced"
+        | "refresh"
         | "relate"
         | "reset"
         | "revoke"
@@ -451,11 +465,13 @@ export const sameAsTarget: {
         | "startup"
         | "status"
         | "supports"
+        | "tokens"
         | "transaction"
         | "unset"
         | "update"
         | "upsert"
         | "use"
+        | "using"
         | "variables"
         | "version"
         | "withTransaction"
@@ -463,6 +479,7 @@ export const sameAsTarget: {
     readonly session: Types.Equals<
         Members<Session>,
         | "accessToken"
+        | "api"
         | "auth"
         | "authenticate"
         | "closed"
@@ -472,6 +489,7 @@ export const sameAsTarget: {
         | "execute"
         | "fork"
         | "gql"
+        | "gqlAnswers"
         | "id"
         | "insert"
         | "invalidate"
@@ -483,8 +501,10 @@ export const sameAsTarget: {
         | "query"
         | "queryAnswers"
         | "queryRows"
+        | "queryStatements"
         | "queryStream"
         | "queryTraced"
+        | "refresh"
         | "relate"
         | "reset"
         | "revoke"
@@ -493,25 +513,30 @@ export const sameAsTarget: {
         | "set"
         | "signin"
         | "signup"
+        | "tokens"
         | "transaction"
         | "unset"
         | "update"
         | "upsert"
         | "use"
+        | "using"
         | "variables"
         | "withTransaction"
     >;
     readonly queryable: Types.Equals<
         Members<Queryable>,
+        | "api"
         | "auth"
         | "create"
         | "delete"
         | "execute"
         | "gql"
+        | "gqlAnswers"
         | "insert"
         | "query"
         | "queryAnswers"
         | "queryRows"
+        | "queryStatements"
         | "queryStream"
         | "queryTraced"
         | "relate"
@@ -523,12 +548,22 @@ export const sameAsTarget: {
     readonly live: Types.Equals<Members<LiveHandle<unknown>>, "events" | "id">;
     readonly config: Types.Equals<
         Members<SurrealConfig>,
-        "auth" | "database" | "namespace" | "reconnect" | "requestTimeout" | "startup" | "variables"
+        | "auth"
+        | "database"
+        | "expiryMargin"
+        | "invalidateOnExpiry"
+        | "namespace"
+        | "reconnect"
+        | "requestTimeout"
+        | "startup"
+        | "variables"
     >;
     readonly httpConfig: Types.Equals<
         Members<HttpConfig>,
         | "auth"
         | "database"
+        | "expiryMargin"
+        | "invalidateOnExpiry"
         | "namespace"
         | "reconnect"
         | "requestTimeout"

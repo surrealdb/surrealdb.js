@@ -101,6 +101,26 @@ const promiseBuilder = async () => {
     return adults;
 };
 
+// ---- Custom API endpoints
+
+type Paths = { "/users": { get: [undefined, ReadonlyArray<{ readonly name: string }>] } };
+const Users = Schema.Array(Schema.Struct({ name: Schema.String }));
+
+const effectApi = Effect.gen(function* () {
+    const db = yield* Surreal;
+    const users = yield* db.api<Paths>().get("/users", { decoder: Users, value: true });
+    const same = yield* db
+        .api<Paths>({ endpoint: true })
+        .get("/users", { decoder: Users, value: true });
+    return [users, same] as const;
+});
+
+const promiseApi = async () => {
+    await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
+    const listed = await db.api<Paths>().get("/users", { decoder: Users, value: true });
+    return listed;
+};
+
 // ---- Typed statements
 
 const byName = statement({
@@ -250,6 +270,8 @@ export const examples: ReadonlyArray<unknown> = [
     effectTransaction,
     promiseTransaction,
     effectBatch,
+    effectApi,
+    promiseApi,
     effectLive,
     promiseLive,
     effectStatus,

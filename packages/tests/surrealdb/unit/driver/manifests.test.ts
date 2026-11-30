@@ -107,9 +107,14 @@ describe("decision 2: CI checks the branch", () => {
                         readonly matrix?: {
                             readonly typescript?: ReadonlyArray<string>;
                             readonly surrealdb?: ReadonlyArray<string>;
+                            readonly runtime?: ReadonlyArray<string>;
                         };
                     };
-                    readonly steps: ReadonlyArray<{ readonly run?: string }>;
+                    readonly if?: string;
+                    readonly steps: ReadonlyArray<{
+                        readonly run?: string;
+                        readonly with?: Readonly<Record<string, string>>;
+                    }>;
                 }
             >
         >;
@@ -132,8 +137,15 @@ describe("decision 2: CI checks the branch", () => {
         const steps = check.jobs.test?.steps.map((step) => step.run ?? "") ?? [];
         expect(steps.some((run) => run.trim().startsWith("bun run v3:integration "))).toBe(true);
     });
+    // A step of a job with a matrix of runtimes runs once for each: `${{ matrix.runtime }}` is
+    // read as each of them.
     const runs = Object.values(check.jobs).flatMap((job) =>
-        job.steps.map((step) => step.run ?? ""),
+        job.steps.flatMap((step) => {
+            const run = step.run ?? "";
+            const runtimes = job.strategy?.matrix?.runtime;
+            if (runtimes === undefined || !run.includes("${{ matrix.runtime }}")) return [run];
+            return runtimes.map((runtime) => run.replaceAll("${{ matrix.runtime }}", runtime));
+        }),
     );
     // Each command a step runs, as a whole line, so that one gate is not found inside another.
     const lines = runs.flatMap((run) => run.split("\n").map((line) => line.trim()));
@@ -144,7 +156,7 @@ describe("decision 2: CI checks the branch", () => {
 
     test("it runs every gate of the port that needs no network", () => {
         // v3:link installs from the pushed branch with pnpm, so it runs where the branch is
-        // reachable, not on every push: v3/GOAL.md, check 9.
+        // reachable: in the link job, on a push only (v3/GOAL.md, check 9), tested below.
         // v3:size measures the 3.0 programs and keeps the 2.2.2 figures of the committed
         // v3/SIZE.md, so it runs on every push again.
         const gates = Object.keys(manifest("package.json").scripts ?? {}).filter(
@@ -157,6 +169,20 @@ describe("decision 2: CI checks the branch", () => {
                 line === `bun run ${gate}` || line.startsWith(`bun run ${gate} `);
             expect(lines.some(runsGate)).toBe(true);
         }
+    });
+
+    test("check 9: a push installs its own commit from GitHub with pnpm under Node 22.19", () => {
+        const link = check.jobs.link;
+        expect(link?.if).toBe("github.event_name == 'push'");
+        const steps = link?.steps ?? [];
+        expect(steps.some((step) => step.with?.["node-version"] === "22.19.0")).toBe(true);
+        expect(
+            steps.some((step) =>
+                (step.run ?? "").startsWith(
+                    'bun run v3:link --remote --repo "${{ github.repository }}" --ref "${{ github.sha }}"',
+                ),
+            ),
+        ).toBe(true);
     });
 
     test("the 3.0 declarations are type-checked from the consumer's floor, TypeScript 5.9, up", () => {

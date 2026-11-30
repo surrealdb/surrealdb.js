@@ -42,13 +42,16 @@ export {
     SurrealThrownError,
     SurrealTimeoutError,
     SurrealTransactionOutcomeUnknownError,
+    SurrealUnsuccessfulApiError,
     SurrealUnsupportedFeatureError,
     SurrealUnsupportedVersionError,
     SurrealUsageError,
     SurrealValidationError,
     type TransactionConflict,
     type TransportFailure,
+    timeoutOf,
 } from "surrealdb";
+export type { PromiseApi, PromiseApiAnswer } from "./api.ts";
 export {
     type ClientLayer,
     connect,
@@ -77,6 +80,7 @@ export type {
     PromiseAuth,
     PromiseClient,
     PromiseQueryable,
+    PromiseQueryCall,
     PromiseSession,
     PromiseSessionHandle,
     PromiseSessionOptions,

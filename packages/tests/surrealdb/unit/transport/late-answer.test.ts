@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as TestClock from "effect/testing/TestClock";
 import * as Capability from "../../../../sdk/src/Capability.ts";
@@ -76,6 +77,40 @@ describe("a written call answered after its deadline", () => {
         expect(Exit.isSuccess(outcome.after)).toBe(true);
     });
 
+    test("a late begin answered twice is cancelled once", async () => {
+        const server = fakeServer({ version: "surrealdb-3.3.4" });
+        const late = new Uuid("0190c2a4-5b8e-7c3d-9f1a-2b3c4d5e6f72");
+        const cancels = await run(
+            Effect.gen(function* () {
+                const context = yield* Layer.build(
+                    WebSocketTransport.layer(url, {
+                        dial: server.dial,
+                        reconnect: Schedule.spaced("1 second"),
+                    }),
+                );
+                const transactions = Context.get(context, Capability.Transactions);
+                const begin = yield* Effect.forkScoped(
+                    Effect.exit(transactions.begin(undefined, { timeout: "1 second" })),
+                );
+                yield* settle;
+                const [written] = server.pending("begin");
+                yield* TestClock.adjust("1 second");
+                yield* settle;
+                yield* Fiber.join(begin);
+                // The same answer comes twice: only one cancel is sent for it.
+                if (written !== undefined) {
+                    server.result(written, late);
+                    server.result(written, late);
+                }
+                yield* settle;
+                for (const each of server.pending("cancel")) server.result(each, null);
+                yield* settle;
+                return server.received.filter((each) => each.method === "cancel");
+            }),
+        );
+        expect(cancels).toHaveLength(1);
+    });
+
     test("a begin withdrawn before it was written is forgotten: nothing is cancelled", async () => {
         const server = fakeServer({ sockets: () => "manual" });
         const exit = await run(
@@ -140,5 +175,48 @@ describe("a written call answered after its deadline", () => {
         );
         expect(Reflect.get(Object(attached[0]), "session")).toBeDefined();
         expect(outcome.again).toBe(0);
+    });
+
+    // A sign-in withdrawn at its deadline after it was written may have signed the session in as
+    // someone else, so the session keeps no identity after it (N03): its ending is unknown.
+    test("a sign-in written and withdrawn at its deadline leaves the session no tokens", async () => {
+        const server = fakeServer({ version: "surrealdb-3.3.4" });
+        const outcome = await run(
+            Effect.gen(function* () {
+                const context = yield* Layer.build(
+                    WebSocketTransport.layer(url, {
+                        dial: server.dial,
+                        reconnect: Schedule.spaced("1 second"),
+                    }),
+                );
+                const transport = Context.get(context, SurrealTransport);
+                const signin = { method: "signin", params: [{ user: "a", pass: "a" }] } as const;
+                const first = yield* Effect.forkScoped(transport.request(signin));
+                yield* settle;
+                answer(server, "signin", { access: "first", refresh: "kept" });
+                yield* Fiber.join(first);
+                const before = (yield* transport.session(undefined).current)?.access;
+                const second = yield* Effect.forkScoped(
+                    Effect.exit(transport.request({ ...signin, timeout: "1 second" })),
+                );
+                yield* settle;
+                // Written, and never answered before its deadline.
+                expect(server.pending("signin")).toHaveLength(1);
+                yield* TestClock.adjust("1 second");
+                yield* settle;
+                const exit = yield* Fiber.join(second);
+                const after = yield* transport.session(undefined).current;
+                return { before, exit, after };
+            }),
+        );
+        expect(outcome.before === undefined ? undefined : Redacted.value(outcome.before)).toBe(
+            "first",
+        );
+        const found = Exit.findErrorOption(outcome.exit);
+        expect(found._tag === "Some" ? Reflect.get(Object(found.value), "sent") : "none").toBe(
+            true,
+        );
+        expect(outcome.after?.access).toBeUndefined();
+        expect(outcome.after?.refresh).toBeUndefined();
     });
 });

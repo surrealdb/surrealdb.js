@@ -1,0 +1,73 @@
+/**
+ * `supports(feature)` (2.2.2's `isFeatureSupported`): the version gates of 2.2.2's
+ * `utils/features.ts`, as a connection reports them for the version its server announced.
+ */
+import { describe, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+import { type ServerFeature, serverFeatures } from "../../../../sdk/src/index.ts";
+import { connect } from "../../../../sdk/src/transport/WebSocket.ts";
+import { run } from "../transport/clock.ts";
+import { fakeServer } from "../transport/fake-server.ts";
+
+const url = "ws://127.0.0.1:8000/rpc";
+
+/** What a connection says it supports, by feature, for a server of this version. */
+const supported = (version: string) => {
+    const server = fakeServer({ version });
+    return run(
+        Effect.gen(function* () {
+            const connection = yield* connect(url, {
+                dial: server.dial,
+                reconnect: Schedule.recurs(0),
+            });
+            return Object.fromEntries(
+                serverFeatures.map((feature: ServerFeature) => [
+                    feature,
+                    connection.supports(feature),
+                ]),
+            );
+        }),
+    );
+};
+
+describe("supports, by the version gates of 2.2.2", () => {
+    test("each feature is supported from its version, and surreal-ml only before 4.0", async () => {
+        expect(await supported("surrealdb-2.3.0")).toEqual({
+            sessions: false,
+            api: false,
+            "refresh-tokens": false,
+            transactions: false,
+            "surreal-ml": true,
+            "query-streaming": false,
+            "sql-dialects": false,
+            "query-trace": false,
+            "import-failures": false,
+        });
+        expect(await supported("surrealdb-3.2.0")).toEqual({
+            sessions: true,
+            api: true,
+            "refresh-tokens": true,
+            transactions: true,
+            "surreal-ml": true,
+            "query-streaming": false,
+            "sql-dialects": false,
+            "query-trace": false,
+            "import-failures": true,
+        });
+        expect(await supported("surrealdb-3.3.0")).toMatchObject({ "query-streaming": true });
+        expect(await supported("surrealdb-4.0.0")).toEqual({
+            sessions: true,
+            api: true,
+            "refresh-tokens": true,
+            transactions: true,
+            "surreal-ml": false,
+            "query-streaming": true,
+            "sql-dialects": true,
+            "query-trace": true,
+            "import-failures": true,
+        });
+        expect(await supported("surrealdb-3.1.0")).toMatchObject({ "import-failures": true });
+        expect(await supported("surrealdb-3.0.0")).toMatchObject({ "import-failures": false });
+    });
+});

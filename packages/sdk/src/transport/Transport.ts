@@ -16,15 +16,23 @@
  * The key stops a capability being assumed by accident; the run-time check by reference is what
  * refuses one of another connection.
  *
- * This file declares types and the one value they need, `connection`. The transports are the
- * `transport` and `engines` lanes'.
+ * This file declares types, the one value they need, `connection`, and `sessionLedger`, which a
+ * transport keeps its session view with. The transports are the `transport` and `engines` lanes'.
  */
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import type * as Stream from "effect/Stream";
-import type { AccessToken, LiveQueryId, RefreshToken, SessionId, TransactionId } from "../Brand.ts";
+import type {
+    AccessToken,
+    Database,
+    LiveQueryId,
+    Namespace,
+    RefreshToken,
+    SessionId,
+    TransactionId,
+} from "../Brand.ts";
 import type * as Capability from "../Capability.ts";
 import type {
     RpcMethod,
@@ -34,6 +42,8 @@ import type {
     SurrealCallTerminatedError,
     SurrealConnectError,
     SurrealConnectionUnavailableError,
+    SurrealEncodeError,
+    SurrealEndpointTerminatedError,
     SurrealHttpError,
     SurrealLiveClosedError,
     SurrealTimeoutError,
@@ -42,7 +52,8 @@ import type {
     SurrealUsageError,
     TransportFailure,
 } from "../errors.ts";
-import type { Credentials } from "../Session.ts";
+import type { ProvidedAuth } from "../Session.ts";
+import type { QueryTrace } from "../Trace.ts";
 import type { HttpUrl, WebSocketUrl } from "../Url.ts";
 import type { HttpOptions } from "./Http.ts";
 import type { WebSocketOptions } from "./WebSocket.ts";
@@ -153,7 +164,29 @@ export interface Subscribable<out A> {
 export type ReadyFailure = SurrealConnectError | SurrealUnsupportedVersionError;
 
 /** The application's credentials provider for a session. It must be safe to ask again. */
-export type CredentialsProvider = Effect.Effect<Credentials, SurrealAuthResolverError>;
+export type CredentialsProvider = Effect.Effect<ProvidedAuth, SurrealAuthResolverError>;
+
+/**
+ * What a transport holds of one session, from the calls it carried and their outcomes (N03): the
+ * one owner of what a session is. The client keeps no copy: its `namespace`, `database`,
+ * `variables` and `accessToken`, and what `fork` and `revoke` send, are read from this.
+ */
+export interface SessionView {
+    /** The namespace and database as the server answered `use`, or as asked of a 2.x server. */
+    readonly namespace: Namespace | undefined;
+    readonly database: Database | undefined;
+    /** A copy of each variable, as the wire carries it: changing it changes nothing. */
+    readonly variables: Readonly<Record<string, unknown>>;
+    readonly access: AccessToken | undefined;
+    readonly refresh: RefreshToken | undefined;
+    /**
+     * True once the caller signed the session in itself, or may have, since its provider was
+     * handed over: the provider is then never used for it again (2.2.2's `authOverriden`).
+     */
+    readonly own: boolean;
+    /** The provider a restore or a fork may use: none when there is none, or when `own`. */
+    readonly provider: CredentialsProvider | undefined;
+}
 
 /**
  * How a session was authenticated again after a reconnect (decision 24): with its access token
@@ -224,6 +257,13 @@ export interface TransportShape {
      * the same value sends. Throws the codec's error for a value the codec cannot carry.
      */
     readonly copy: (value: unknown) => unknown;
+    /**
+     * What the transport holds of a session (`SessionView`), to read and to watch, or `undefined`
+     * for one it does not know: a session it never attached, or one it detached. `changes` gives
+     * the view now, then again after each change the transport made to what it holds. Required:
+     * every transport keeps it, from the calls it carries (N03, ruling 4).
+     */
+    readonly session: (session: SessionId | undefined) => Subscribable<SessionView | undefined>;
     readonly status: Subscribable<ConnectionStatus>;
     /**
      * Completes once the first connection is ready, and fails if it cannot be made: what the
@@ -249,7 +289,15 @@ export interface TransportShape {
     ) => Effect.Effect<void>;
     /** Every restore of a session after a reconnect, and how it was authenticated. */
     readonly restores?: Stream.Stream<Restored>;
+    /**
+     * Each failure of an attempt to connect, as it happens: the failure behind a socket that
+     * could not be made ready, which 2.2.2 gave as its `error` event (ruling 4). A transport that
+     * makes no connection to lose leaves it out.
+     */
+    readonly failures?: Stream.Stream<ReadyFailure>;
 }
+
+export { type SessionLedger, sessionLedger } from "../internal/session-view.ts";
 
 export class SurrealTransport extends Context.Service<SurrealTransport, TransportShape>()(
     "surrealdb/Transport",
@@ -260,7 +308,14 @@ export class SurrealTransport extends Context.Service<SurrealTransport, Transpor
 // ---------------------------------------------------------------------------------------------
 
 /** The one list of capability names. */
-export const capabilityNames = ["live", "sessions", "transactions", "streaming"] as const;
+export const capabilityNames = [
+    "live",
+    "sessions",
+    "transactions",
+    "streaming",
+    "endpoints",
+    "transfer",
+] as const;
 export type CapabilityName = (typeof capabilityNames)[number];
 
 /** What every capability's value carries: which capability it is, and whose. */
@@ -353,6 +408,21 @@ export interface TransactionsShape extends Granted<"transactions"> {
 }
 
 /**
+ * What a transport that has it says of a statement as it ends: the time it took, as the server
+ * wrote it, and its kind, as the server named it. The WebSocket transport gives both; an embedded
+ * engine gives neither.
+ */
+export interface StatementReport {
+    readonly time?: string | undefined;
+    readonly type?: string | undefined;
+    /**
+     * What the chunk's frames reported of the graph the statement walked, read into one trace by
+     * the client, when `queryStream` was given `trace` and the frames reported any.
+     */
+    readonly trace?: QueryTrace;
+}
+
+/**
  * One chunk of a streamed call, in the order the server sends them: a batch of rows of one
  * statement, the whole value of a statement that is not streamed, the end of a statement, or a
  * statement's failure as the server's error for it. A transport may carry more on each chunk,
@@ -364,14 +434,19 @@ export type StreamChunk =
           readonly statement: number;
           readonly batch: number;
           readonly rows: ReadonlyArray<unknown>;
+          readonly trace?: QueryTrace;
       }
-    | {
+    | ({
           readonly kind: "single";
           readonly statement: number;
           readonly batch: number;
           readonly value: unknown;
-      }
-    | { readonly kind: "finished"; readonly statement: number; readonly batch: number }
+      } & StatementReport)
+    | ({
+          readonly kind: "finished";
+          readonly statement: number;
+          readonly batch: number;
+      } & StatementReport)
     | {
           readonly kind: "failed";
           readonly statement: number;
@@ -399,6 +474,153 @@ export interface StreamingShape extends Granted<"streaming"> {
     readonly stream: StreamRequest;
 }
 
+/**
+ * What a request to an endpoint uploads: text, bytes, a `Blob`, or a stream of bytes read as it
+ * is sent.
+ */
+export type EndpointBody = string | Uint8Array | Blob | ReadableStream<Uint8Array>;
+
+/** How far an upload or a download has got: the bytes so far, against all of them when known. */
+export interface TransferProgress {
+    readonly loaded: number;
+    readonly total?: number;
+}
+
+/**
+ * Told each time more of an upload or a download has gone. Plain synchronous code: one that
+ * throws is not called again, and does not fail the transfer.
+ */
+export type ProgressCallback = (progress: TransferProgress) => void;
+
+/**
+ * One request to an endpoint of the server beside `/rpc`, as 2.2.2's `fetchSurreal` makes it:
+ * `/import`, `/export`, `/ml/export/<name>/<version>`, a custom `/api/...` route. The path is
+ * taken from the address's base, the one `/rpc` sits under. The session's namespace, database and
+ * token go with it as the `Surreal-NS`, `Surreal-DB` and `Authorization` headers, after the
+ * request's own headers.
+ *
+ * It is admitted as a call is: its check is made again in the turn the request is sent, and it
+ * fails with the check's error, unsent (decision 33).
+ */
+export interface EndpointRequest {
+    readonly method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS" | "TRACE";
+    readonly path: `/${string}`;
+    /** The query string's parameters, in order. */
+    readonly search?: ReadonlyArray<readonly [string, string]>;
+    readonly session?: SessionId;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: EndpointBody;
+    /**
+     * The deadline of the whole request, the upload and the read of the answer included, in
+     * place of the transport's `requestTimeout`.
+     */
+    readonly timeout?: Duration.Input;
+    readonly recheck: () => SurrealUsageError | undefined;
+    /**
+     * Every status is the endpoint's own answer: the server ran it before answering, so a 401 is
+     * not a refused token and the request is never sent again. An API call sets it, as 2.2.2
+     * passed an API call's every status (`isApiStatus`) and never resent one.
+     */
+    readonly ownAnswer?: true;
+    /** Told how much of the body has been read by the transport as it uploads it. */
+    readonly uploadProgress?: ProgressCallback;
+    /** Told how much of the answer has been received, against its `Content-Length`. */
+    readonly downloadProgress?: ProgressCallback;
+}
+
+/** The server's answer to an endpoint, read in full, whatever its status. */
+export interface EndpointAnswer {
+    readonly status: number;
+    /** The answer's status text, when it gave one. */
+    readonly statusText?: string;
+    readonly contentType: string | null;
+    /** Every header of the answer, by its name in lower case. A scripted answer may leave it out. */
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body: Uint8Array;
+    /** What a progress callback of the request threw, when one did: it was not called again. */
+    readonly progressThrew?: { readonly error: unknown };
+}
+
+/**
+ * What a request to an endpoint can fail with: the transport closed before it was sent, a header
+ * `fetch` refuses, it was sent and then lost or closed, or its deadline passed. A status is an answer, not a failure.
+ */
+export type EndpointFailure =
+    | SurrealConnectionUnavailableError
+    | SurrealEncodeError
+    | SurrealEndpointTerminatedError
+    | SurrealTimeoutError<true>
+    | SurrealTimeoutError<false>
+    | SurrealUsageError;
+
+/**
+ * The server's HTTP endpoints beside `/rpc`. The WebSocket and HTTP transports grant it, each
+ * reaching the endpoints over HTTP at its own address; an embedded engine has no endpoint.
+ */
+export interface EndpointsShape extends Granted<"endpoints"> {
+    readonly request: (request: EndpointRequest) => Effect.Effect<EndpointAnswer, EndpointFailure>;
+    /**
+     * The same request, its answer's body streamed as it arrives, for an answer too large to hold:
+     * a status other than 200 fails it with `SurrealHttpError` and the server's text. The deadline
+     * covers the wait for the answer's head; the body is read for as long as the reader pulls,
+     * as 2.2.2 leaves a raw export's body unbounded. Ending the stream aborts the request, and the
+     * transport's closing ends it.
+     */
+    readonly stream: (
+        request: EndpointRequest,
+    ) => Stream.Stream<Uint8Array, EndpointFailure | SurrealHttpError>;
+}
+
+/**
+ * An import or an export handed to an engine: the check made again when it is handed over, which
+ * refuses it unhanded (decision 33), and its one deadline (decision 19).
+ */
+export interface EngineTransferRequest {
+    readonly recheck: () => SurrealUsageError | undefined;
+    readonly timeout: Duration.Input;
+}
+
+/**
+ * What an engine's import or export can fail with: the engine closed before it was handed over,
+ * the check refused it, its deadline passed, or the engine refused it with the server's error.
+ */
+export type EngineTransferFailure =
+    | SurrealConnectionUnavailableError
+    | SurrealTimeoutError<true>
+    | SurrealTimeoutError<false>
+    | SurrealUsageError
+    | ServerFailure;
+
+/**
+ * How a transport carries an import and an export of SurrealQL: the WebSocket and HTTP transports
+ * through the server's `/import` and `/export` endpoints, and an embedded engine through its own
+ * `import` and `export`, as 2.2.2 carried them.
+ */
+export type TransferRoute =
+    | { readonly kind: "endpoints"; readonly endpoints: EndpointsShape }
+    | {
+          readonly kind: "engine";
+          /** Runs SurrealQL text as an import, on the engine's own session. */
+          readonly import: (
+              text: string,
+              request: EngineTransferRequest,
+          ) => Effect.Effect<void, EngineTransferFailure>;
+          /** The database as SurrealQL text; `options` is the CBOR of the export's options. */
+          readonly export: (
+              options: Uint8Array,
+              request: EngineTransferRequest,
+          ) => Effect.Effect<string, EngineTransferFailure>;
+      };
+
+/**
+ * An import and an export of SurrealQL. Every transport that can carry them grants it: the
+ * WebSocket and HTTP transports over their endpoints, and an embedded engine through its own
+ * functions. A model export needs the endpoints themselves, `Capability.Endpoints`.
+ */
+export interface TransferShape extends Granted<"transfer"> {
+    readonly via: TransferRoute;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The layers. Each provides exactly its capabilities, fails with exactly its errors and needs
 // exactly its requirements; `typecheck/transport/transport.ts` asserts all three with equality.
@@ -418,12 +640,15 @@ export type EngineCapabilities =
     | Capability.Live
     | Capability.Sessions
     | Capability.Transactions
-    | Capability.Streaming;
+    | Capability.Streaming
+    | Capability.Transfer;
 
 /** The WebSocket transport: every capability. Startup failures belong to the client's layer. */
 export type WebSocketTransportLayer = Layer.Layer<SurrealTransport | Capability.All>;
-/** The HTTP transport: none of the four capabilities. */
-export type HttpTransportLayer = Layer.Layer<SurrealTransport>;
+/** The HTTP transport: none of the four capabilities of a connection, and the endpoints. */
+export type HttpTransportLayer = Layer.Layer<
+    SurrealTransport | Capability.Endpoints | Capability.Transfer
+>;
 /** An embedded engine: its capabilities, and a failure to start the engine. */
 export type EngineTransportLayer = Layer.Layer<
     SurrealTransport | EngineCapabilities,

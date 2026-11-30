@@ -70,6 +70,10 @@ export class NativeRejection extends Data.TaggedError("NativeRejection")<{
     readonly cause: unknown;
 }> {}
 
+/** The text of what an engine threw: its message, or the text a worker sent in its place. */
+const messageOf = (cause: unknown): string =>
+    cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+
 /** The frames of one streamed query, read one at a time. */
 export interface NativeFrames {
     /** The next frame, or `null` after the last. Reading is what moves the query on. */
@@ -90,6 +94,10 @@ export interface NativeEngine {
     readonly queryStream: (payload: Uint8Array) => Effect.Effect<NativeFrames, NativeRejection>;
     /** The next live notification of the engine, or `null` once it sends no more. One reader. */
     readonly notification: Effect.Effect<Uint8Array | null, NativeRejection>;
+    /** Runs SurrealQL text as an import, on the engine's own session. */
+    readonly import: (text: string) => Effect.Effect<void, NativeRejection>;
+    /** The database as SurrealQL text; `options` is the CBOR of the export's options. */
+    readonly export: (options: Uint8Array) => Effect.Effect<string, NativeRejection>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -172,6 +180,24 @@ const answerOf = (
 // Streamed queries
 // ---------------------------------------------------------------------------------------------
 
+/** What the reader of a stream holds of one statement until it finishes. */
+interface Statement {
+    batch: number;
+    value?: unknown;
+    /** What the statement's `value` frame reported of a trace, held with its value. */
+    valueTrace?: unknown;
+}
+
+/**
+ * A chunk of the contract, and on each but a failure what its frames reported of a trace, as the
+ * server sent it, in order.
+ */
+type EngineChunk =
+    | (Exclude<Transport.StreamChunk, { readonly kind: "failed" }> & {
+          readonly traces: ReadonlyArray<unknown>;
+      })
+    | Extract<Transport.StreamChunk, { readonly kind: "failed" }>;
+
 /**
  * Reads the frames of one `query_stream` into the contract's chunks, as 2.2.2 does
  * (`sdk/src/engine/stream.ts:56-160`): each `rows` frame is a batch of its statement; a `value`
@@ -180,21 +206,24 @@ const answerOf = (
  * terminal `end` belongs to no statement, and fails the stream. A frame of another shape is one
  * the client cannot read. Made once for each stream, since it counts the batches of each
  * statement.
+ *
+ * Each chunk keeps what its frames reported of a trace, as 2.2.2 does (`engine/rpc.ts:589`): a
+ * `rows` chunk its frame's, and a statement's last chunk its held `value`'s and its `finished`'s,
+ * in that order. They ride as `traces`, the field the WebSocket transport's chunks carry
+ * (`connection/src/streams.ts`), which the client reads into the chunk's `trace`.
  */
 const chunker = () => {
-    const open = new Map<number, { batch: number; value?: unknown }>();
+    const open = new Map<number, Statement>();
     const entryOf = (index: number) => {
         const found = open.get(index);
         if (found !== undefined) return found;
-        const made: { batch: number; value?: unknown } = { batch: 0 };
+        const made: Statement = { batch: 0 };
         open.set(index, made);
         return made;
     };
     const unreadable = (frame: unknown) =>
         Stream.fail(new SurrealProtocolError({ reason: "unexpected-answer", cause: frame }));
-    return (
-        frame: unknown,
-    ): Stream.Stream<Transport.StreamChunk, SurrealProtocolError | ServerFailure> => {
+    return (frame: unknown): Stream.Stream<EngineChunk, SurrealProtocolError | ServerFailure> => {
         if (!isFields(frame)) return unreadable(frame);
         const index = frame.index;
         switch (frame.stream) {
@@ -212,11 +241,21 @@ const chunker = () => {
             case "rows": {
                 const entry = entryOf(index);
                 const rows = Array.isArray(frame.values) ? frame.values : [];
-                return Stream.make({ kind: "rows", statement: index, batch: entry.batch++, rows });
+                const traces = frame.trace === undefined ? [] : [frame.trace];
+                return Stream.make({
+                    kind: "rows",
+                    statement: index,
+                    batch: entry.batch++,
+                    rows,
+                    traces,
+                });
             }
-            case "value":
-                entryOf(index).value = frame.value;
+            case "value": {
+                const entry = entryOf(index);
+                entry.value = frame.value;
+                if (frame.trace !== undefined) entry.valueTrace = frame.trace;
                 return Stream.empty;
+            }
             case "finished": {
                 const entry = open.get(index);
                 open.delete(index);
@@ -228,9 +267,18 @@ const chunker = () => {
                     );
                     return Stream.make({ kind: "failed", statement: index, batch, error });
                 }
+                const traces = [entry?.valueTrace, frame.trace].filter(
+                    (trace) => trace !== undefined,
+                );
                 return frame.single === true
-                    ? Stream.make({ kind: "single", statement: index, batch, value: entry?.value })
-                    : Stream.make({ kind: "finished", statement: index, batch });
+                    ? Stream.make({
+                          kind: "single",
+                          statement: index,
+                          batch,
+                          value: entry?.value,
+                          traces,
+                      })
+                    : Stream.make({ kind: "finished", statement: index, batch, traces });
             }
         }
         return unreadable(frame);
@@ -403,6 +451,7 @@ export interface EngineShapes {
         };
     };
     readonly live: Transport.LiveShape;
+    readonly transfer: Transport.TransferShape;
     readonly sessions: Transport.SessionsShape & {
         readonly attach: Effect.Effect<SessionId, EngineCallFailure>;
         readonly detach: (session: SessionId) => Effect.Effect<void, EngineCallFailure>;
@@ -439,6 +488,20 @@ export interface EngineShapes {
 
 /** What a call that ran out of time fails with. */
 type TimedOut = SurrealTimeoutError<true> | SurrealTimeoutError<false>;
+
+/** The UUID an answer is, or names as text, as `begin`'s answer may; nothing for any other. */
+const uuidOf = (answer: unknown): Uuid | undefined => {
+    if (answer instanceof Uuid) return answer;
+    if (typeof answer !== "string") return undefined;
+    try {
+        return new Uuid(answer);
+    } catch {
+        return undefined;
+    }
+};
+
+/** How long the call that undoes a late answer waits, as the client's clean-ups wait. */
+const undoLimit = Duration.seconds(5);
 
 /** Whether a call was handed to the engine, for the `sent` of its timeout. */
 interface Attempt {
@@ -554,6 +617,9 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
                           }),
                       );
 
+        const copy = (value: unknown) => codec.decode<unknown>(codec.encode(value));
+        const sessionView = yield* Transport.sessionLedger(copy);
+
         const send = <W = never>(
             call: Transport.Call,
             recheck?: () => W | undefined,
@@ -568,15 +634,89 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
                     payloadOf(call, recheck).pipe(
                         Effect.flatMap((payload) => {
                             attempt.handed = true;
+                            const executed = Effect.catchTag(
+                                native.execute(payload),
+                                "NativeRejection",
+                                lost(call.method),
+                            );
+                            const undo = compensationOf(call);
                             return untilClosed(call.method)(
-                                Effect.catchTag(
-                                    native.execute(payload),
-                                    "NativeRejection",
-                                    lost(call.method),
-                                ),
+                                undo === undefined ? executed : compensated(executed, undo),
                             );
                         }),
                         Effect.flatMap(answerOf),
+                    ),
+                );
+            });
+
+        /**
+         * What undoes a call the engine answered after its caller stopped waiting (ruling 17), as
+         * the WebSocket transport does: the call's own, or for a transaction begun late its
+         * `cancel`, on the session it was begun on, and for a session attached late its `detach`.
+         * A new call, sent once; the call itself is never sent again.
+         */
+        const compensationOf = (call: Transport.Call): Transport.Call["compensate"] => {
+            if (call.compensate !== undefined) return call.compensate;
+            const onSession = call.session === undefined ? {} : { session: call.session };
+            if (call.method === "attach") {
+                return () => ({ method: "detach", params: [], ...onSession });
+            }
+            if (call.method !== "begin") return undefined;
+            // The transaction `begin`'s answer names, read as `transactionOf` reads it.
+            return (answer) => {
+                const uuid = uuidOf(answer);
+                return uuid === undefined
+                    ? undefined
+                    : { method: "cancel", params: [uuid], ...onSession };
+            };
+        };
+
+        /**
+         * The call that undoes a late answer, sent once, as the WebSocket transport's clean-ups
+         * are (decision 21): within the clean-up limit, and a failure or a timeout is logged as
+         * a warning, never tried again.
+         */
+        const undoOnce = (call: Transport.Call): Effect.Effect<void> =>
+            Effect.ignore(
+                Effect.timeoutOrElse(send(call), {
+                    duration: undoLimit,
+                    orElse: () =>
+                        Effect.logWarning(
+                            `surrealdb: ${call.method} of a late answer timed out, and is not tried again`,
+                        ),
+                }),
+                {
+                    log: "Warn",
+                    message: `surrealdb: ${call.method} of a late answer failed, and is not tried again`,
+                },
+            );
+
+        /**
+         * The engine's answer to a call that may make something on it. The engine is given the
+         * call apart from its caller, in the layer's scope: a caller that stops waiting, at its
+         * deadline or interrupted, leaves the engine to answer, and what that answer made is
+         * undone, once. The layer's closing ends both, as it ends every call.
+         */
+        const compensated = <E>(
+            executed: Effect.Effect<Uint8Array, E>,
+            undo: NonNullable<Transport.Call["compensate"]>,
+        ): Effect.Effect<Uint8Array, E> =>
+            Effect.gen(function* () {
+                const answered = yield* Deferred.make<Uint8Array, E>();
+                yield* Effect.forkIn(Deferred.into(executed, answered), layerScope);
+                return yield* Effect.onInterrupt(Deferred.await(answered), () =>
+                    Effect.asVoid(
+                        Effect.forkIn(
+                            Deferred.await(answered).pipe(
+                                Effect.flatMap(answerOf),
+                                Effect.flatMap((answer) => {
+                                    const next = undo(answer);
+                                    return next === undefined ? Effect.void : undoOnce(next);
+                                }),
+                                Effect.ignore,
+                            ),
+                            layerScope,
+                        ),
                     ),
                 );
             });
@@ -588,7 +728,9 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
         function request(
             call: Transport.Call | Transport.CheckedCall,
         ): Effect.Effect<unknown, EngineCallFailure | SurrealUsageError> {
-            return "recheck" in call ? send(call, call.recheck) : send(call);
+            const sent = "recheck" in call ? send(call, call.recheck) : send(call);
+            // The engine holds the session; the transport keeps its view from the calls (N03).
+            return sessionView.observe(call, sent);
         }
 
         function stream(
@@ -715,7 +857,9 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
         const transport: EngineShapes["transport"] = {
             connection,
             request,
-            copy: (value) => codec.decode<unknown>(codec.encode(value)),
+            copy,
+            session: sessionView.session,
+            credentials: sessionView.credentials,
             supports: (feature) => versionSupports(native.version, feature),
             status: {
                 current: SubscriptionRef.get(status),
@@ -798,7 +942,51 @@ export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, neve
             stream,
         };
 
-        return { transport, live, sessions, transactions, streaming };
+        /**
+         * An import or an export, handed to the engine's own function as 2.2.2 handed it: only
+         * while the engine is open and the check lets it go, under its one deadline. The engine
+         * refuses one with the server's error as text, read as an internal error: an engine
+         * gives no kind for it.
+         */
+        const transferred = <A>(
+            run: () => Effect.Effect<A, NativeRejection>,
+            request: Transport.EngineTransferRequest,
+        ): Effect.Effect<A, Transport.EngineTransferFailure> =>
+            Effect.suspend(() => {
+                const attempt: Attempt = { handed: false };
+                const handed: Effect.Effect<A, Transport.EngineTransferFailure> = Effect.suspend(
+                    () => {
+                        if (!open) return Effect.fail(unavailable);
+                        const refused = request.recheck();
+                        if (refused !== undefined) return Effect.fail(refused);
+                        attempt.handed = true;
+                        return Effect.catchTag(run(), "NativeRejection", (rejection) =>
+                            Effect.fail(readServerError({ message: messageOf(rejection.cause) })),
+                        );
+                    },
+                );
+                return Effect.timeoutOrElse(handed, {
+                    duration: request.timeout,
+                    orElse: () =>
+                        Effect.fail(
+                            attempt.handed
+                                ? new SurrealTimeoutError({ sent: true })
+                                : new SurrealTimeoutError({ sent: false }),
+                        ),
+                });
+            });
+
+        const transfer: EngineShapes["transfer"] = {
+            capability: "transfer",
+            connection,
+            via: {
+                kind: "engine",
+                import: (text, request) => transferred(() => native.import(text), request),
+                export: (options, request) => transferred(() => native.export(options), request),
+            },
+        };
+
+        return { transport, live, sessions, transactions, streaming, transfer };
     });
 
 /**
@@ -815,6 +1003,7 @@ export const layer = (open: Effect.Effect<NativeEngine, SurrealConnectError, Sco
                 Layer.succeed(Capability.Sessions, shapes.sessions),
                 Layer.succeed(Capability.Transactions, shapes.transactions),
                 Layer.succeed(Capability.Streaming, shapes.streaming),
+                Layer.succeed(Capability.Transfer, shapes.transfer),
             ),
         ),
     );

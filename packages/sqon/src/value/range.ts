@@ -1,4 +1,5 @@
 import { JsonCodec } from "../codec/json/codec.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { getRangeJoin, valueBound } from "../internal/range.ts";
 import { equals } from "../utils/equals.ts";
 import type { Bound } from "../utils/range.ts";
@@ -48,6 +49,11 @@ export class Range<Beg, End> extends Value {
         const beg = valueBound(this._beg);
         const end = valueBound(this._end);
         return `${beg}${getRangeJoin(this._beg, this._end)}${end}`;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.yellow, options);
     }
 
     /**

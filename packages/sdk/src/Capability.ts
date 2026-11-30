@@ -13,17 +13,27 @@ import * as Context from "effect/Context";
 import {
     type CapabilityName,
     capabilityNames,
+    type EndpointsShape,
     type Granted,
     type LiveShape,
     type SessionsShape,
     type StreamingShape,
     type TransactionsShape,
+    type TransferShape,
 } from "./transport/Transport.ts";
 
 /** The one list of capability names. */
 export const names = capabilityNames;
 export type Name = CapabilityName;
-export type { Granted, LiveShape, SessionsShape, StreamingShape, TransactionsShape };
+export type {
+    EndpointsShape,
+    Granted,
+    LiveShape,
+    SessionsShape,
+    StreamingShape,
+    TransactionsShape,
+    TransferShape,
+};
 
 /** Live queries: `live` and `liveOf`. */
 export class Live extends Context.Service<Live, LiveShape>()("surrealdb/Capability/Live") {}
@@ -43,8 +53,21 @@ export class Streaming extends Context.Service<Streaming, StreamingShape>()(
     "surrealdb/Capability/Streaming",
 ) {}
 
+/**
+ * The server's HTTP endpoints beside `/rpc`, with the session's namespace, database and token:
+ * `exportModel` and the custom API's endpoint. The WebSocket and HTTP transports grant it.
+ */
+export class Endpoints extends Context.Service<Endpoints, EndpointsShape>()(
+    "surrealdb/Capability/Endpoints",
+) {}
+
+/** An import and an export of SurrealQL: `import`, `export` and `exportStream`. */
+export class Transfer extends Context.Service<Transfer, TransferShape>()(
+    "surrealdb/Capability/Transfer",
+) {}
+
 /** Every capability. A transport that can do everything provides this. */
-export type All = Live | Sessions | Transactions | Streaming;
+export type All = Live | Sessions | Transactions | Streaming | Endpoints | Transfer;
 
 /**
  * The service of each capability, by name. The `satisfies` clause rejects this table unless it
@@ -55,4 +78,6 @@ export const byName = {
     sessions: Sessions,
     transactions: Transactions,
     streaming: Streaming,
+    endpoints: Endpoints,
+    transfer: Transfer,
 } as const satisfies { readonly [Granting in Name]: Context.Key<unknown, Granted<Granting>> };

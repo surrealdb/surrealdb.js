@@ -106,6 +106,15 @@ const answer = async (request: WorkerRequest): Promise<Answers[RequestKind]> => 
             if (engine === undefined) return Promise.reject(closed);
             return engine.execute(request.payload);
         }
+        case "import": {
+            if (engine === undefined) return Promise.reject(closed);
+            await engine.import(request.input);
+            return null;
+        }
+        case "export": {
+            if (engine === undefined) return Promise.reject(closed);
+            return engine.export(request.config);
+        }
         case "query-stream": {
             if (engine === undefined) return Promise.reject(closed);
             const stream: ReadableStream<unknown> = await engine.query_stream(request.payload);

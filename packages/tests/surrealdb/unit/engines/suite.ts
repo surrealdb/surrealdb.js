@@ -69,6 +69,26 @@ export const engineSuite = (
             expect(await namespacesOf(withoutDefaults())).toEqual([]);
         });
 
+        test("imports and exports through the engine's own functions, under Capability.Transfer", async () => {
+            const exported = await against(
+                make(),
+                Effect.gen(function* () {
+                    yield* useMain;
+                    const transfer = yield* Capability.Transfer;
+                    if (transfer.via.kind !== "engine") return "";
+                    const request = { recheck: () => undefined, timeout: "10 seconds" } as const;
+                    yield* transfer.via.import(
+                        "OPTION IMPORT;\nCREATE moved:1 SET n = 1;",
+                        request,
+                    );
+                    const answer = yield* query("SELECT VALUE n FROM moved");
+                    expect(resultOf(answer, 0)).toEqual([1]);
+                    return yield* transfer.via.export(new Uint8Array([0xa0]), request);
+                }),
+            );
+            expect(exported).toContain("moved");
+        });
+
         test("answers a call with the engine's value, in the core's value classes", async () => {
             const answer = await against(
                 make(),
@@ -250,6 +270,39 @@ export const engineSuite = (
             expect(result.names).toEqual(["live", "sessions", "transactions", "streaming"]);
             expect(result.distinct).toBe(true);
         });
+
+        test("what the engine answers after a call's deadline is undone, once (ruling 17)", async () => {
+            const result = await against(
+                make(),
+                Effect.gen(function* () {
+                    yield* useMain;
+                    // The engine answers after the deadline: what its answer made is undone by the
+                    // call the caller's own compensation gives, as a late live registration is killed.
+                    const late = yield* Effect.exit(
+                        query("SLEEP 300ms; CREATE late:1; RETURN 1", {
+                            timeout: "30 millis",
+                            compensate: () => ({
+                                method: "query",
+                                params: ["DELETE late:1; CREATE undone:1"],
+                            }),
+                        }),
+                    );
+                    // Waits for the undoing call to have run, however loaded the machine: it
+                    // leaves `undone:1`. Without it, nothing does, and the wait gives up.
+                    let undone: unknown = [];
+                    for (let tries = 0; tries < 200; tries++) {
+                        undone = resultOf(yield* query("SELECT VALUE id FROM undone"), 0);
+                        if (Array.isArray(undone) && undone.length > 0) break;
+                        yield* Effect.sleep("25 millis");
+                    }
+                    const stored = yield* query("SELECT VALUE id FROM late");
+                    return { late, undone, stored };
+                }),
+            );
+            expect(Exit.isFailure(result.late)).toBe(true);
+            expect(result.undone).toHaveLength(1);
+            expect(resultOf(result.stored, 0)).toEqual([]);
+        }, 15_000);
 
         test("a call, a `begin` and a stream whose check refuses are not run, and store nothing", async () => {
             const refused = new SurrealUsageError({ reason: "session-closed" });

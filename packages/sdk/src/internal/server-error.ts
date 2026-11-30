@@ -20,6 +20,7 @@ import {
     type QueryDetail,
     type SerializationDetail,
     type ServerConnectionDetail,
+    type ServerErrorCause,
     type ServerFailure,
     SurrealAlreadyExistsError,
     SurrealConfigurationError,
@@ -228,6 +229,25 @@ const open = (raw: unknown): OpenDetail | undefined => {
 };
 
 /**
+ * The wire's `cause`, and its cause in turn, as 2.2.2's `parseCause` read it: a cause with no
+ * message, or one that is not an object, ends the chain. Its detail is kept as an open one.
+ */
+const causeOf = (raw: unknown, depth = 0): ServerErrorCause | undefined => {
+    // A chain deeper than any server sends, or one that comes back to itself, ends here.
+    if (depth >= MAX_CAUSE_DEPTH) return undefined;
+    if (!isFields(raw) || typeof raw.message !== "string") return undefined;
+    return Object.freeze({
+        kind: typeof raw.kind === "string" && raw.kind.length > 0 ? raw.kind : "Internal",
+        message: raw.message,
+        details: open(raw.details),
+        cause: causeOf(raw.cause, depth + 1),
+    });
+};
+
+/** How many causes are read at most: far more than a server nests, few enough for any stack. */
+export const MAX_CAUSE_DEPTH = 32;
+
+/**
  * The legacy JSON-RPC codes, for a server that sends no `kind` (`parse-error.ts:51-70`).
  * `Connection` is the kind the server calls a connection error.
  */
@@ -283,66 +303,54 @@ export const readServerError = (raw: unknown, source: ErrorSource = {}): ServerF
         details = details.details;
     }
     const statement = source.statement;
+    const cause = causeOf(fields.cause);
+    // What every kind keeps: the cause only when the server gave one.
+    const base =
+        cause === undefined ? { code, message, statement } : { code, message, statement, cause };
     switch (kind) {
         case "Validation":
             return new SurrealValidationError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: validation(details),
             });
         case "Configuration":
             return new SurrealConfigurationError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: configuration(details),
             });
         case "Thrown":
-            return new SurrealThrownError({ code, message, statement, details: open(details) });
+            return new SurrealThrownError({ ...base, details: open(details) });
         case "Query":
-            return new SurrealQueryError({ code, message, statement, details: query(details) });
+            return new SurrealQueryError({ ...base, details: query(details) });
         case "Serialization":
             return new SurrealSerializationError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: serialization(details),
             });
         case "NotAllowed":
             return new SurrealNotAllowedError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: notAllowed(details),
             });
         case "NotFound":
             return new SurrealNotFoundError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: notFound(details),
             });
         case "AlreadyExists":
             return new SurrealAlreadyExistsError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: alreadyExists(details),
             });
         case "Connection":
             return new SurrealServerConnectionError({
-                code,
-                message,
-                statement,
+                ...base,
                 details: serverConnection(details),
             });
     }
     // `Internal`, and every kind this version does not know, as the server named it.
     return new SurrealServerInternalError({
-        code,
-        message,
-        statement,
+        ...base,
         kind,
         details: open(details),
     });

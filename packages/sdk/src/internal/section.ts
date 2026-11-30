@@ -118,8 +118,11 @@ export interface Section<Owner = unknown> {
             step: HandshakeStep,
         ): Registration<Owner, "internal">;
     };
-    /** Withdraws a call. The answer is the connection's own: whether it had been written. */
-    readonly cancel: (id: CallId<Owner>) => Cancellation<Owner>;
+    /**
+     * Withdraws a call. The answer is the connection's own: whether it had been written. `unread`
+     * says its caller did not read a result it had, which the connection then undoes.
+     */
+    readonly cancel: (id: CallId<Owner>, unread?: "unread") => Cancellation<Owner>;
     /** What the reader of a live query on the socket of `generation` has to take. */
     readonly pull: (generation: Generation<Owner>, id: LiveQueryId) => Pull;
 }
@@ -242,10 +245,11 @@ export const make = <Owner, Reason = never>(
             return entered;
         },
         register,
-        cancel: (id) => {
-            const cancelled = connection.cancel(id);
-            // Withdrawing the head of the queue can make another call due, and withdrawing a
-            // stream that was written registers its `query_cancel`.
+        cancel: (id, unread) => {
+            const cancelled = connection.cancel(id, unread);
+            // Withdrawing the head of the queue can make another call due, withdrawing a stream
+            // that was written registers its `query_cancel`, and withdrawing a result unread
+            // registers its clean-up.
             drain();
             return cancelled;
         },

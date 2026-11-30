@@ -81,6 +81,9 @@ type OtherTags =
     | "SurrealDecodeError"
     | "SurrealTransactionOutcomeUnknownError"
     | "SurrealLiveClosedError"
+    | "SurrealUnsuccessfulApiError"
+    | "SurrealEndpointTerminatedError"
+    | "SurrealImportError"
     | "SurrealExpressionError";
 
 type TagsWith<Kind> = {
@@ -134,6 +137,7 @@ export const exact: {
         | "query-streaming"
         | "sql-dialects"
         | "query-trace"
+        | "import-failures"
     >;
 } = {
     transport: true,
@@ -166,6 +170,7 @@ export const deliveries: {
     readonly outcomeUnknown: Types.Equals<
         TagsWith<"outcome-unknown">,
         | "SurrealCallTerminatedError"
+        | "SurrealEndpointTerminatedError"
         | "SurrealTransactionOutcomeUnknownError"
         | "SurrealProtocolError"
         | "SurrealHttpError"
@@ -173,7 +178,12 @@ export const deliveries: {
     readonly bySentField: Types.Equals<TagsWith<"by-sent-field">, "SurrealTimeoutError">;
     readonly answered: Types.Equals<
         TagsWith<"answered">,
-        ServerTags | "SurrealAuthenticationError" | "SurrealDecodeError" | "SurrealLiveClosedError"
+        | ServerTags
+        | "SurrealAuthenticationError"
+        | "SurrealDecodeError"
+        | "SurrealImportError"
+        | "SurrealLiveClosedError"
+        | "SurrealUnsuccessfulApiError"
     >;
 } = {
     everyTag: true,

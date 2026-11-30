@@ -25,6 +25,10 @@ export interface Requests {
     readonly "query-stream": { readonly payload: Uint8Array; readonly port: MessagePort };
     /** Answered with the engine's next notification, or `null` once it sends no more. */
     readonly notification: Readonly<Record<never, never>>;
+    /** Runs SurrealQL text as an import. */
+    readonly import: { readonly input: string };
+    /** Answered with the database as SurrealQL text; `config` is the CBOR of its options. */
+    readonly export: { readonly config: Uint8Array };
     /** Closes the engine. */
     readonly close: Readonly<Record<never, never>>;
 }
@@ -35,6 +39,8 @@ export interface Answers {
     readonly execute: Uint8Array;
     readonly "query-stream": null;
     readonly notification: Uint8Array | null;
+    readonly import: null;
+    readonly export: string;
     readonly close: null;
 }
 

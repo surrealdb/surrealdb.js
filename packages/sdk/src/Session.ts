@@ -1,46 +1,45 @@
 /**
- * Sessions: the calls of one session, its sign-in, and what is kept of it to restore it on a new
- * socket (decision 24).
+ * Sessions: the calls of one session, its sign-in, and its start (decision 24).
  *
  * A session's state, its namespace and database, its variables and how it is authenticated, is
- * kept by the client, never shown to the caller (decision 35), and replayed by `restore` on every
- * socket before the calls that waited are released. A token is kept as `Redacted` and exposed
- * only into the one call that sends it, so it does not print. A record sign-in's variables are
- * sent and not kept.
- *
- * After a reconnect a session is authenticated by the token it holds, else by the application's
- * credentials provider, else it stays unauthenticated. A sign-in whose outcome is unknown is never
- * repeated. Refresh tokens are kept and returned, and not yet spent on a restore.
+ * held by the transport, which learns it from the calls it carries and restores it after a
+ * reconnect: the client keeps no copy, and reads it through the transport's read-only `session`
+ * view (N03). `start` selects, sets and authenticates a new session once. A token is kept as
+ * `Redacted` and exposed only into the one call that sends it, so it does not print. A record
+ * sign-in's variables are sent and not kept.
  */
 import type { RecordId, Table } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import type { SessionApi } from "./Api.ts";
 import {
     type AccessName,
     AccessToken,
-    Database,
+    type Database,
     type LiveQueryId,
-    Namespace,
+    type Namespace,
     RefreshToken,
     type SessionId,
 } from "./Brand.ts";
 import type * as Capability from "./Capability.ts";
 import {
     type CallFailure,
-    deliveryOf,
     type SessionFailure,
     type SignInFailure,
     SurrealAuthenticationError,
     type SurrealAuthResolverError,
     type SurrealDecodeError,
     SurrealEncodeError,
-    type SurrealError,
     SurrealNotAllowedError,
     SurrealNotFoundError,
     SurrealProtocolError,
     type SurrealUnsupportedFeatureError,
+    SurrealUsageError,
 } from "./errors.ts";
+import { sessionApiOf } from "./internal/api.ts";
+import { signinParams } from "./internal/sessions.ts";
 import type { LiveFields, LiveHandle, LiveOptions, LiveQueryFields } from "./Live.ts";
 import {
     type AnyDecoder,
@@ -66,11 +65,14 @@ import {
 } from "./Sql.ts";
 import type { TransactionOptions, WithTransaction } from "./Transaction.ts";
 import { operation } from "./telemetry.ts";
+import type { SessionView, Subscribable } from "./transport/Transport.ts";
 
 export type Credentials =
     | {
           readonly username: string;
           readonly password: Redacted.Redacted<string>;
+          /** A system user signing in through an access method: 2.2.2's `AccessSystemAuth`. */
+          readonly access?: AccessName;
           readonly namespace?: Namespace;
           readonly database?: Database;
       }
@@ -79,11 +81,37 @@ export type Credentials =
           readonly namespace: Namespace;
           readonly database: Database;
           readonly variables: Bindings;
+      }
+    /** A bearer access method's key: 2.2.2's `AccessBearerAuth`. The key does not print. */
+    | {
+          readonly access: AccessName;
+          readonly key: Redacted.Redacted<string>;
+          readonly namespace?: Namespace;
+          readonly database?: Database;
       };
+
+/**
+ * What a credentials provider gives, 2.2.2's `ProvidedAuth`: credentials to sign in with, an
+ * access token to authenticate with as it is, or `undefined` for no authentication, which is
+ * 2.2.2's `null`.
+ */
+export type ProvidedAuth = Credentials | AccessToken | undefined;
 
 export interface Tokens {
     readonly access: AccessToken;
     readonly refresh: RefreshToken | undefined;
+}
+
+/** Tokens that can be exchanged for new ones: an access token and its refresh token. */
+export interface RefreshableTokens {
+    readonly access: AccessToken;
+    readonly refresh: RefreshToken;
+}
+
+/** What a session has selected, as its transport holds it: 2.2.2's `using` event's payload. */
+export interface Using {
+    readonly namespace: Namespace | undefined;
+    readonly database: Database | undefined;
 }
 
 export type Auth =
@@ -94,16 +122,16 @@ export type Auth =
      */
     | {
           readonly _tag: "Provider";
-          readonly credentials: Effect.Effect<Credentials, SurrealAuthResolverError>;
+          readonly credentials: Effect.Effect<ProvidedAuth, SurrealAuthResolverError>;
       };
 
 /** The two ways to authenticate a session. */
 export const Auth: {
     readonly token: (token: AccessToken) => Auth;
-    readonly provider: (credentials: Effect.Effect<Credentials, SurrealAuthResolverError>) => Auth;
+    readonly provider: (credentials: Effect.Effect<ProvidedAuth, SurrealAuthResolverError>) => Auth;
 } = Object.freeze({
     token: (token: AccessToken): Auth => Object.freeze({ _tag: "Token", token }),
-    provider: (credentials: Effect.Effect<Credentials, SurrealAuthResolverError>): Auth =>
+    provider: (credentials: Effect.Effect<ProvidedAuth, SurrealAuthResolverError>): Auth =>
         Object.freeze({ _tag: "Provider", credentials }),
 });
 
@@ -141,8 +169,25 @@ export interface Session extends Queryable {
     readonly variables: Effect.Effect<Readonly<Record<string, unknown>>>;
     /** The access token the session is authenticated with, if any. It does not print. */
     readonly accessToken: Effect.Effect<AccessToken | undefined>;
+    /**
+     * The tokens the session is authenticated with, to read and to watch (2.2.2's `auth` event,
+     * ruling 4): `changes` gives them now, then each time the transport holds others, after a
+     * sign-in, a restore, a renewal or an `invalidate`. Nothing to write (decision 35).
+     */
+    readonly tokens: Subscribable<Tokens | undefined>;
+    /**
+     * The namespace and database the session has selected, to read and to watch (2.2.2's `using`
+     * event, ruling 4): `changes` gives them now, then each time they change.
+     */
+    readonly using: Subscribable<Using>;
     /** True once the session was detached: its calls are refused from then on. */
     readonly closed: Effect.Effect<boolean>;
+    /**
+     * As `Queryable`'s `api`, and with `endpoint: true` each call goes to the server's `/api`
+     * endpoint, as 2.2.2's calls over HTTP did: it needs no right to run a query, and needs
+     * `Capability.Endpoints` and a selected namespace and database.
+     */
+    readonly api: SessionApi;
     readonly use: (target: {
         readonly namespace?: Namespace;
         readonly database?: Database;
@@ -152,6 +197,14 @@ export interface Session extends Queryable {
     readonly signin: (credentials: Credentials) => Effect.Effect<Tokens, SignInFailure>;
     readonly signup: (credentials: Credentials) => Effect.Effect<Tokens, SignInFailure>;
     readonly authenticate: (token: AccessToken) => Effect.Effect<void, SignInFailure>;
+    /**
+     * Exchanges a refresh token for new tokens, and authenticates the session with them: 2.2.2's
+     * `authenticate(tokens)`. The refresh token given is spent, and one whose outcome is unknown
+     * is never sent again. SurrealDB 3.0 or later.
+     */
+    readonly refresh: (
+        tokens: RefreshableTokens,
+    ) => Effect.Effect<Tokens, SignInFailure | SurrealUnsupportedFeatureError>;
     readonly invalidate: Effect.Effect<void, CallFailure>;
     /**
      * Clears the session on the server: its namespace and database, its variables and its
@@ -242,27 +295,32 @@ export interface Session extends Queryable {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * What the client keeps of one session, to restore it on a new socket. Internal: the caller is
- * shown none of it (decision 35). The fields change only after the server has answered the call
- * that changes them.
+ * What the client keeps of one session: its id, and whether it was detached. Everything else a
+ * session is, the transport holds (N03). Internal: the caller is shown none of it (decision 35).
  */
 export interface SessionState {
     /** `undefined` for the session every connection has. */
     readonly id: SessionId | undefined;
-    namespace: Namespace | undefined;
-    database: Database | undefined;
-    readonly variables: Map<string, unknown>;
-    token: AccessToken | undefined;
-    refresh: RefreshToken | undefined;
-    /**
-     * Asked again after every reconnect when there is no token, while the session is the
-     * provider's: the caller's own `signin`, `signup` or `authenticate` makes it the caller's, and
-     * lets the provider go, so that nothing, a fork included, signs it in as the provider again
-     * (2.2.2's `authOverriden`). `invalidate` and `reset` do not give it back.
-     */
-    provider: Effect.Effect<Credentials, SurrealAuthResolverError> | undefined;
     /** Set when the session is detached; its calls are refused from then on. */
     closed: boolean;
+    /**
+     * How many calls the caller has made that change who the session is: a sign-in, a sign-up,
+     * an `authenticate`, a `refresh`, an `invalidate` or a `reset`. Counted when the call is made,
+     * before it is written, so that a renewal before expiry begun before one is refused at write
+     * time (`renewalSignIn`): the caller is the one owner of who the session is.
+     */
+    identities: number;
+}
+
+/** How a new session is started, from its options: read once by `start`, and not kept. */
+export interface SessionStart {
+    readonly id: SessionId | undefined;
+    readonly namespace: Namespace | undefined;
+    readonly database: Database | undefined;
+    readonly variables: ReadonlyMap<string, unknown>;
+    readonly token: AccessToken | undefined;
+    /** The provider the start signs in with, then hands to the transport. */
+    readonly provider: Effect.Effect<ProvidedAuth, SurrealAuthResolverError> | undefined;
 }
 
 /**
@@ -296,49 +354,41 @@ const handedOut = (copy: Copy, value: unknown): unknown => {
     }
 };
 
-/** Fresh copies of every variable a session holds. */
-const variablesOf = (copy: Copy, variables: Map<string, unknown>): Record<string, unknown> =>
-    Object.fromEntries(Array.from(variables, ([name, value]) => [name, handedOut(copy, value)]));
+/** The state of a session that was just made. Nothing is sent. */
+export const stateOf = (id: SessionId | undefined): SessionState => ({
+    id,
+    closed: false,
+    identities: 0,
+});
 
-/** The state of a session that was just made, from its options. Nothing is sent. */
-export const stateOf = (
+/** How a session is started, from its options, each read by its name. Nothing is sent. */
+export const startOf = (
     copy: Copy,
     id: SessionId | undefined,
     options: SessionOptions = {},
-): SessionState => ({
-    id,
-    namespace: options.namespace,
-    database: options.database,
-    variables: new Map(
-        Object.entries(options.variables ?? {}).map(([name, value]) => [
-            name,
-            handedOut(copy, value),
-        ]),
-    ),
-    token: options.auth?._tag === "Token" ? options.auth.token : undefined,
-    refresh: undefined,
-    provider: options.auth?._tag === "Provider" ? options.auth.credentials : undefined,
-    closed: false,
-});
+): SessionStart => {
+    const auth = options.auth;
+    return {
+        id,
+        namespace: options.namespace,
+        database: options.database,
+        variables: new Map(
+            Object.entries(options.variables ?? {}).map(([name, value]) => [
+                name,
+                handedOut(copy, value),
+            ]),
+        ),
+        token: auth?._tag === "Token" ? auth.token : undefined,
+        provider: auth?._tag === "Provider" ? auth.credentials : undefined,
+    };
+};
 
 /**
- * The parameters of a sign-in or sign-up, as 2.2.2 sends them (`build-rpc-auth.ts`). The password
- * is exposed here, into the one call that sends it, and nowhere else.
+ * The parameters of a sign-in or sign-up, as 2.2.2 sends them (`build-rpc-auth.ts`): one reader,
+ * the transport's, so that a restore sends what the caller's sign-in sent. The password and a
+ * bearer key are exposed there, into the one call that sends them, and nowhere else.
  */
-const credentialsOf = (credentials: Credentials): Bindings =>
-    "username" in credentials
-        ? {
-              user: credentials.username,
-              pass: Redacted.value(credentials.password),
-              ...(credentials.namespace === undefined ? {} : { ns: credentials.namespace }),
-              ...(credentials.database === undefined ? {} : { db: credentials.database }),
-          }
-        : {
-              ...credentials.variables,
-              ac: credentials.access,
-              ns: credentials.namespace,
-              db: credentials.database,
-          };
+const credentialsOf = (credentials: Credentials): Bindings => signinParams(credentials);
 
 const isFields = (value: unknown): value is Readonly<Record<string, unknown>> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
@@ -397,14 +447,14 @@ const signInRefusalOf = <E extends { readonly _tag: string }>(
         ? new SurrealAuthenticationError({ details: undefined, message: error.message })
         : authenticationOf(error);
 
-/** One call of a restore: its method, its parameters and the session it belongs to. */
+/** One call of a start: its method, its parameters and the session it belongs to. */
 export type RestoreCall<E> = (
     method: "attach" | "use" | "let" | "authenticate" | "signin",
     params: ReadonlyArray<unknown>,
     session: SessionId | undefined,
 ) => Effect.Effect<unknown, E>;
 
-/** What a restore can fail with beyond its calls: a refused sign-in, or the provider's failure. */
+/** What a start can fail with beyond its calls: a refused sign-in, or the provider's failure. */
 export type RestoreFailure<E> =
     | E
     | SurrealAuthenticationError
@@ -412,51 +462,47 @@ export type RestoreFailure<E> =
     | SurrealProtocolError;
 
 /**
- * Restores one session on a socket (decision 24): attach it, select its namespace and database,
- * set its variables, and authenticate it with its token, or else with its provider. On the first
- * socket a refused token fails the restore. On a later one the token is let go of instead, so the
- * session is unauthenticated, or signed in by its provider, from the next attempt on.
+ * Starts one session (decision 23): attach it, select its namespace and database, set its
+ * variables, and authenticate it with its token, or else sign in with its provider. A refused
+ * token fails the start. The transport learns from these calls what the session is, the tokens of
+ * the sign-in included, and restores it from that after a reconnect (decision 24).
  */
 export const restore = <E extends { readonly _tag: string }>(
-    state: SessionState,
+    start: SessionStart,
     call: RestoreCall<E>,
-    first: boolean,
     attached = false,
 ): Effect.Effect<void, RestoreFailure<E>> =>
     Effect.gen(function* () {
-        if (state.closed) return;
-        if (state.id !== undefined && !attached) yield* call("attach", [], state.id);
-        if (state.namespace !== undefined || state.database !== undefined) {
-            yield* call("use", [state.namespace, state.database], state.id);
+        if (start.id !== undefined && !attached) yield* call("attach", [], start.id);
+        if (start.namespace !== undefined || start.database !== undefined) {
+            yield* call("use", [start.namespace, start.database], start.id);
         }
-        for (const [name, value] of state.variables) {
-            yield* call("let", [name, value], state.id);
+        for (const [name, value] of start.variables) {
+            yield* call("let", [name, value], start.id);
         }
-        const token = state.token;
-        if (token !== undefined) {
-            const exit = yield* Effect.exit(
-                Effect.mapError(
-                    call("authenticate", [Redacted.value(token)], state.id),
-                    authenticationOf,
-                ),
+        if (start.token !== undefined) {
+            yield* Effect.mapError(
+                call("authenticate", [Redacted.value(start.token)], start.id),
+                authenticationOf,
             );
-            if (exit._tag === "Success") return;
-            if (first || state.provider === undefined) {
-                // A later socket lets a refused token go, and says so by failing this attempt.
-                if (!first) state.token = undefined;
-                return yield* exit;
-            }
-            state.token = undefined;
+            return;
         }
-        if (state.provider !== undefined) {
-            const credentials = yield* state.provider;
+        if (start.provider !== undefined) {
+            const provided = yield* start.provider;
+            // No authentication: the session starts anonymous.
+            if (provided === undefined) return;
+            if (Redacted.isRedacted(provided)) {
+                yield* Effect.mapError(
+                    call("authenticate", [Redacted.value(provided)], start.id),
+                    authenticationOf,
+                );
+                return;
+            }
             const answer = yield* Effect.mapError(
-                call("signin", [credentialsOf(credentials)], state.id),
+                call("signin", [credentialsOf(provided)], start.id),
                 signInRefusalOf,
             );
-            const tokens = yield* tokensOf(answer);
-            state.token = tokens.access;
-            state.refresh = tokens.refresh;
+            yield* tokensOf(answer);
         }
     });
 
@@ -468,19 +514,118 @@ export type NewSession = (
     options?: SessionOptions,
 ) => Effect.Effect<Session, SessionFailure, Scope.Scope | Capability.Sessions>;
 
-/** The options that make a new session like this one is now. */
-const forkOptions = (copy: Copy, state: SessionState): SessionOptions => {
+/** The options that make a new session like this one is now, as its transport holds it. */
+const forkOptions = (view: SessionView | undefined): SessionOptions => {
+    if (view === undefined) return {};
     const auth =
-        state.token !== undefined
-            ? Auth.token(state.token)
-            : state.provider !== undefined
-              ? Auth.provider(state.provider)
+        view.access !== undefined
+            ? Auth.token(view.access)
+            : view.provider !== undefined
+              ? Auth.provider(view.provider)
               : undefined;
     return {
-        ...(state.namespace === undefined ? {} : { namespace: state.namespace }),
-        ...(state.database === undefined ? {} : { database: state.database }),
-        variables: variablesOf(copy, state.variables),
+        ...(view.namespace === undefined ? {} : { namespace: view.namespace }),
+        ...(view.database === undefined ? {} : { database: view.database }),
+        variables: view.variables,
         ...(auth === undefined ? {} : { auth }),
+    };
+};
+
+/** The tokens a session's view holds. */
+const tokensHeld = (view: SessionView | undefined): Tokens | undefined =>
+    view?.access === undefined
+        ? undefined
+        : Object.freeze({ access: view.access, refresh: view.refresh });
+
+const sameSecret = (
+    a: Redacted.Redacted<string> | undefined,
+    b: Redacted.Redacted<string> | undefined,
+): boolean =>
+    a === undefined || b === undefined ? a === b : Redacted.value(a) === Redacted.value(b);
+
+const sameTokens = (a: Tokens | undefined, b: Tokens | undefined): boolean =>
+    a === undefined || b === undefined
+        ? a === b
+        : sameSecret(a.access, b.access) && sameSecret(a.refresh, b.refresh);
+
+/** The selection a session's view holds. */
+const usingHeld = (view: SessionView | undefined): Using =>
+    Object.freeze({ namespace: view?.namespace, database: view?.database });
+
+const sameUsing = (a: Using, b: Using): boolean =>
+    a.namespace === b.namespace && a.database === b.database;
+
+/**
+ * One part of a session's view, to read and to watch: `changes` gives it now, then each time it
+ * differs from the last it gave.
+ */
+const watchedAs = <A>(
+    watched: Subscribable<SessionView | undefined>,
+    part: (view: SessionView | undefined) => A,
+    same: (a: A, b: A) => boolean,
+): Subscribable<A> =>
+    Object.freeze({
+        current: Effect.map(watched.current, part),
+        changes: Stream.changesWith(Stream.map(watched.changes, part), same),
+    });
+
+/** A sign-in or a sign-up: the transport keeps its tokens, and the caller is given them. */
+const signWith = (route: Route, method: "signin" | "signup", credentials: Credentials) =>
+    Effect.gen(function* () {
+        // 2.2.2 refused a database without its namespace before anything was sent
+        // (`MissingNamespaceDatabaseError`); so does 3.0, as a tagged failure.
+        if (
+            !("variables" in credentials) &&
+            credentials.database !== undefined &&
+            credentials.namespace === undefined
+        ) {
+            return yield* new SurrealEncodeError({
+                path: "namespace",
+                cause: "a database is named without its namespace",
+            });
+        }
+        const answer = yield* Effect.mapError(
+            send(route, method, [credentialsOf(credentials)]),
+            signInRefusalOf,
+        );
+        return yield* tokensOf(answer);
+    });
+
+/** An `authenticate` with a token. */
+const authenticateWith = (route: Route, token: AccessToken) =>
+    Effect.gen(function* () {
+        // A caller without types may give text, or 2.2.2's pair of tokens: a tagged failure,
+        // and nothing is sent, rather than a throw from reading a secret that is not one.
+        const exposed = yield* Effect.try({
+            try: () => Redacted.value(token),
+            catch: (cause) => new SurrealEncodeError({ path: "token", cause }),
+        });
+        yield* Effect.mapError(send(route, "authenticate", [exposed]), authenticationOf);
+    });
+
+/**
+ * How a renewal before expiry authenticates a session with what its provider gave, begun when the
+ * caller had made `identities` calls that change who the session is. The call is refused at write
+ * time, unsent, once the caller has made another, so a sign-in of the caller's that came while
+ * the provider was answering is never replaced by the provider's identity. The refusal is a
+ * `session-closed` usage error, which the renewal does not report: it reads `superseded` instead.
+ */
+export const renewalSignIn = (route: Route, state: SessionState) => {
+    const since = (identities: number): Route => ({
+        ...route,
+        recheck: () =>
+            route.recheck?.() ??
+            (state.identities === identities
+                ? undefined
+                : new SurrealUsageError({ reason: "session-closed" })),
+    });
+    return {
+        identities: Effect.sync(() => state.identities),
+        superseded: (identities: number) => Effect.sync(() => state.identities !== identities),
+        signin: (credentials: Credentials, identities: number) =>
+            signWith(since(identities), "signin", credentials),
+        authenticate: (token: AccessToken, identities: number) =>
+            authenticateWith(since(identities), token),
     };
 };
 
@@ -491,101 +636,72 @@ export const session = (
     parts: SessionParts,
     newSession: NewSession,
 ): Session => {
+    /** What the transport holds of this session: the one source of its state (N03). */
+    const watched = route.transport.session(state.id);
+    const view = watched.current;
+
     const use = operation("use")(function* (target: {
         readonly namespace?: Namespace;
         readonly database?: Database;
     }) {
-        const answer = yield* send(route, "use", [target.namespace, target.database]);
-        // A server of 3.x answers what it selected, its defaults included; one of 2.x answers
-        // nothing, and then what was asked is what is selected.
-        const chosen = isFields(answer) ? answer : undefined;
-        const namespace = chosen?.namespace;
-        const database = chosen?.database;
-        state.namespace =
-            typeof namespace === "string"
-                ? Namespace(namespace)
-                : (target.namespace ?? state.namespace);
-        state.database =
-            typeof database === "string" ? Database(database) : (target.database ?? state.database);
+        yield* send(route, "use", [target.namespace, target.database]);
     });
 
     const set = operation("set")(function* (name: string, value: unknown) {
         const copied = yield* accepted(route.transport.copy, name, value);
         yield* send(route, "let", [name, copied]);
-        state.variables.set(name, copied);
     });
 
     const unset = operation("unset")(function* (name: string) {
         yield* send(route, "unset", [name]);
-        state.variables.delete(name);
     });
 
-    /**
-     * A call that changes who the session is, and was written with no answer, may have changed
-     * it: the session's identity is no longer known, so none is kept, and a `fork` hands on none
-     * rather than the earlier one. The provider is let go of too, as a sign-in by the caller does.
-     */
-    const identityCall = <A, E extends SurrealError>(call: Effect.Effect<A, E>) =>
-        Effect.tapError(call, (error) =>
-            Effect.sync(() => {
-                if (deliveryOf(error) !== "outcome-unknown") return;
-                state.token = undefined;
-                state.refresh = undefined;
-                state.provider = undefined;
-            }),
-        );
-
-    /** A sign-in or a sign-up: its tokens are kept, to authenticate the session again later. */
-    const signWith = (method: "signin" | "signup", credentials: Credentials) =>
-        Effect.gen(function* () {
-            const answer = yield* Effect.mapError(
-                identityCall(send(route, method, [credentialsOf(credentials)])),
-                signInRefusalOf,
-            );
-            const tokens = yield* tokensOf(answer);
-            state.token = tokens.access;
-            state.refresh = tokens.refresh;
-            state.provider = undefined;
-            return tokens;
-        });
+    /** A call of the caller's that changes who the session is: counted before it is made. */
+    const counted = Effect.sync(() => {
+        state.identities += 1;
+    });
 
     const signin = operation("signin")(function* (credentials: Credentials) {
-        return yield* signWith("signin", credentials);
+        yield* counted;
+        return yield* signWith(route, "signin", credentials);
     });
     const signup = operation("signup")(function* (credentials: Credentials) {
-        return yield* signWith("signup", credentials);
+        yield* counted;
+        return yield* signWith(route, "signup", credentials);
     });
 
     const authenticate = operation("authenticate")(function* (token: AccessToken) {
-        yield* Effect.mapError(
-            identityCall(send(route, "authenticate", [Redacted.value(token)])),
+        yield* counted;
+        yield* authenticateWith(route, token);
+    });
+
+    const refresh = operation("refresh")(function* (tokens: RefreshableTokens) {
+        yield* counted;
+        yield* requireFeature(route, "refresh-tokens");
+        // The tokens are exposed here, into the one call that sends them.
+        const answer = yield* Effect.mapError(
+            send(route, "refresh", [
+                { access: Redacted.value(tokens.access), refresh: Redacted.value(tokens.refresh) },
+            ]),
             authenticationOf,
         );
-        // Another identity's access token: the refresh token of the one it replaces is let go
-        // of, so that a reconnect or a `revoke` never pairs it with this one.
-        state.token = token;
-        state.refresh = undefined;
-        state.provider = undefined;
+        return yield* tokensOf(answer);
     });
 
     const invalidate = operation("invalidate")(function* () {
+        yield* counted;
         yield* send(route, "invalidate");
-        state.token = undefined;
-        state.refresh = undefined;
     });
 
     const reset = operation("reset")(function* () {
+        yield* counted;
         yield* send(route, "reset");
-        state.namespace = undefined;
-        state.database = undefined;
-        state.variables.clear();
-        state.token = undefined;
-        state.refresh = undefined;
     });
 
     const revoke = operation("revoke")(function* (tokens?: Tokens) {
-        const access = tokens === undefined ? state.token : tokens.access;
-        const refresh = tokens === undefined ? state.refresh : tokens.refresh;
+        const held = tokens === undefined ? yield* view : undefined;
+        const access = tokens === undefined ? held?.access : tokens.access;
+        const refresh = tokens === undefined ? held?.refresh : tokens.refresh;
         if (refresh === undefined) return;
         yield* requireFeature(route, "refresh-tokens");
         // The tokens are exposed here, into the one call that sends them.
@@ -595,12 +711,6 @@ export const session = (
                 refresh: Redacted.value(refresh),
             },
         ]);
-        if (
-            state.refresh !== undefined &&
-            Redacted.value(state.refresh) === Redacted.value(refresh)
-        ) {
-            state.refresh = undefined;
-        }
     });
 
     const sqlOf = (dialect: SqlDialect) =>
@@ -613,19 +723,32 @@ export const session = (
     const fork = operation("fork")(function* () {
         // Admitted as every call that reaches the server: a detached session forks nothing.
         yield* route.admit;
-        return yield* newSession(forkOptions(route.transport.copy, state));
+        const held = yield* view;
+        const forked = yield* newSession(forkOptions(held));
+        // A fork of the provider's session, made with its token, is the provider's too, as 2.2.2's
+        // clone kept the connection's provider: a restore or a renewal before expiry asks it.
+        const provider = held?.access === undefined ? undefined : held.provider;
+        const credentials = route.transport.credentials;
+        if (provider !== undefined && credentials !== undefined) {
+            yield* credentials(forked.id, provider);
+        }
+        return forked;
     });
 
     const calls: Session = {
         ...queryable<never>(route),
         id: state.id,
-        namespace: Effect.sync(() => state.namespace),
-        database: Effect.sync(() => state.database),
-        variables: Effect.sync(() =>
-            Object.freeze(variablesOf(route.transport.copy, state.variables)),
-        ),
-        accessToken: Effect.sync(() => state.token),
+        namespace: Effect.map(view, (held) => held?.namespace),
+        database: Effect.map(view, (held) => held?.database),
+        variables: Effect.map(view, (held) => Object.freeze({ ...held?.variables })),
+        accessToken: Effect.map(view, (held) => held?.access),
+        tokens: watchedAs(watched, tokensHeld, sameTokens),
+        using: watchedAs(watched, usingHeld, sameUsing),
         closed: Effect.sync(() => state.closed),
+        api: sessionApiOf(route, {
+            namespace: Effect.map(view, (held) => held?.namespace),
+            database: Effect.map(view, (held) => held?.database),
+        }),
         reset: reset(),
         revoke,
         pgsql: sqlOf("pgsql"),
@@ -637,6 +760,7 @@ export const session = (
         signin,
         signup,
         authenticate,
+        refresh,
         invalidate: invalidate(),
         transaction: parts.transaction,
         withTransaction: parts.withTransaction,

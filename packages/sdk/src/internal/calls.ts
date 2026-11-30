@@ -400,11 +400,14 @@ export const userCall = <Owner, W = never>(
                     fromEnding(request.method, ending, userUnavailable, onWithheld),
                 );
             },
-            (admitted) =>
+            (admitted, exit) =>
                 Effect.sync(() => {
                     if (!("id" in admitted)) return;
                     const ending = admitted.ending;
-                    const answer = calls.withdraw(admitted, section.cancel);
+                    // A call that ended without giving its caller an answer it had leaves that
+                    // answer unread: the connection undoes what it made.
+                    const unread = Exit.isSuccess(exit) ? undefined : "unread";
+                    const answer = calls.withdraw(admitted, (id) => section.cancel(id, unread));
                     withdrawn = answer;
                     config.observe?.(deliveredOf(ending, answer));
                 }),

@@ -49,6 +49,8 @@ import {
     SurrealCallTerminatedError,
     SurrealConnectionUnavailableError,
     SurrealEncodeError,
+    SurrealEndpointTerminatedError,
+    SurrealHttpError,
     SurrealLiveClosedError,
     SurrealProtocolError,
     SurrealTimeoutError,
@@ -173,6 +175,13 @@ export interface TestTransportOptions {
     readonly startup?: "connected" | "connecting";
     /** Covers the wait for a connection and for the answer. No limit when absent. */
     readonly requestTimeout?: Duration.Input;
+    /**
+     * What the server's endpoints beside `/rpc` answer, such as `/import`: a status and a body.
+     * 200 with an empty body when absent. Called once for each request that was sent.
+     */
+    readonly endpoints?: (
+        request: Transport.EndpointRequest,
+    ) => Effect.Effect<Transport.EndpointAnswer>;
 }
 
 /** The controls of a scripted transport. */
@@ -356,11 +365,14 @@ const build = (options: TestTransportOptions) =>
             return SubscriptionRef.set(status, "connected");
         });
 
+        /** Done when the connection closes: what ends a request to an endpoint in flight. */
+        const shut = Deferred.makeUnsafe<void>();
         const close = (reason: RefusalReason = "closed"): Effect.Effect<void> =>
             Effect.suspend(() => {
                 if (link.phase === "closed") return Effect.void;
                 const before = link;
                 link = { phase: "closed", reason };
+                Deferred.doneUnsafe(shut, Exit.void);
                 if (before.phase === "waiting")
                     Deferred.doneUnsafe(
                         before.ready,
@@ -472,6 +484,9 @@ const build = (options: TestTransportOptions) =>
          * the wait for a connection, as the real transports make it: a call it refuses is not
          * written, is not received, and fails with the check's error.
          */
+        const copy = (value: unknown) => wire.decode<unknown>(wire.encode(value));
+        const sessionView = yield* Transport.sessionLedger(copy);
+
         const send = <W = never>(
             call: Transport.Call,
             recheck?: () => W | undefined,
@@ -532,7 +547,9 @@ const build = (options: TestTransportOptions) =>
         function request(
             call: Transport.Call | Transport.CheckedCall,
         ): Effect.Effect<unknown, Transport.RequestFailure | SurrealUsageError> {
-            return "recheck" in call ? send(fieldsOf(call), call.recheck) : send(call);
+            const sent = "recheck" in call ? send(fieldsOf(call), call.recheck) : send(call);
+            // What the session is, kept from the calls carried, as a real transport keeps it.
+            return sessionView.observe(call, sent);
         }
 
         const unsupported = (feature: ServerFeature) =>
@@ -621,7 +638,9 @@ const build = (options: TestTransportOptions) =>
         const transport: Transport.TransportShape = Object.freeze({
             connection,
             request,
-            copy: (value: unknown) => wire.decode<unknown>(wire.encode(value)),
+            copy,
+            session: sessionView.session,
+            credentials: sessionView.credentials,
             supports: (feature: ServerFeature) => features.has(feature),
             status: Object.freeze({
                 current: SubscriptionRef.get(status),
@@ -714,9 +733,76 @@ const build = (options: TestTransportOptions) =>
             stream,
         });
 
+        // An endpoint is asked as the WebSocket transport asks one, beside the connection: it
+        // does not wait for it. It is refused after the transport closed, checked again when it
+        // is sent, and under its deadline; a closing ends one in flight.
+        const answerEndpoint =
+            options.endpoints ??
+            (() => Effect.succeed({ status: 200, contentType: null, body: new Uint8Array() }));
+        const endpointRequest = (endpoint: Transport.EndpointRequest) =>
+            Effect.suspend(
+                (): Effect.Effect<Transport.EndpointAnswer, Transport.EndpointFailure> => {
+                    if (link.phase === "closed") {
+                        return Effect.fail(
+                            new SurrealConnectionUnavailableError({ reason: link.reason }),
+                        );
+                    }
+                    const refused = endpoint.recheck();
+                    if (refused !== undefined) return Effect.fail(refused);
+                    const answered = Effect.raceFirst(
+                        answerEndpoint(endpoint),
+                        Effect.andThen(
+                            Deferred.await(shut),
+                            Effect.fail(
+                                new SurrealEndpointTerminatedError({
+                                    path: endpoint.path,
+                                    reason: "closed",
+                                }),
+                            ),
+                        ),
+                    );
+                    const deadline = endpoint.timeout ?? options.requestTimeout;
+                    return deadline === undefined
+                        ? answered
+                        : Effect.timeoutOrElse(answered, {
+                              duration: deadline,
+                              orElse: () => Effect.fail(new SurrealTimeoutError({ sent: true })),
+                          });
+                },
+            );
+        const endpointsShape: Capability.EndpointsShape = Object.freeze({
+            capability: "endpoints",
+            connection,
+            request: endpointRequest,
+            // The scripted answer, its body as one chunk; a status other than 200 fails it.
+            stream: (endpoint: Transport.EndpointRequest) =>
+                Stream.unwrap(
+                    Effect.map(
+                        endpointRequest(endpoint),
+                        (answered): Stream.Stream<Uint8Array, SurrealHttpError> =>
+                            answered.status === 200
+                                ? Stream.make(answered.body)
+                                : Stream.fail(
+                                      new SurrealHttpError({
+                                          status: answered.status,
+                                          body: new TextDecoder().decode(answered.body),
+                                      }),
+                                  ),
+                    ),
+                ),
+        });
+
         yield* Effect.addFinalizer(() => close("closed"));
 
-        return { transport, controls, liveShape, sessionsShape, transactionsShape, streamingShape };
+        return {
+            transport,
+            controls,
+            liveShape,
+            sessionsShape,
+            transactionsShape,
+            streamingShape,
+            endpointsShape,
+        };
     });
 
 /** The id of a transaction, read from the answer to `begin`. */
@@ -739,6 +825,12 @@ type Built = Effect.Success<ReturnType<typeof build>>;
 const callsOnly = (built: Built) =>
     Context.make(SurrealTransport, built.transport).pipe(
         Context.add(TestTransport, built.controls),
+        Context.add(Capability.Endpoints, built.endpointsShape),
+        Context.add(Capability.Transfer, {
+            capability: "transfer",
+            connection: built.endpointsShape.connection,
+            via: { kind: "endpoints", endpoints: built.endpointsShape },
+        }),
     );
 
 const everyCapability = (built: Built) =>
@@ -751,8 +843,13 @@ const everyCapability = (built: Built) =>
 
 /** A scripted transport with every capability, as the WebSocket transport has. */
 export type TestTransportLayer = Layer.Layer<SurrealTransport | Capability.All | TestTransport>;
-/** A scripted transport with none of the four capabilities, as the HTTP transport has. */
-export type TestTransportCallsOnlyLayer = Layer.Layer<SurrealTransport | TestTransport>;
+/**
+ * A scripted transport with none of the four capabilities of a connection, and the endpoints, as
+ * the HTTP transport has.
+ */
+export type TestTransportCallsOnlyLayer = Layer.Layer<
+    SurrealTransport | Capability.Endpoints | Capability.Transfer | TestTransport
+>;
 
 /**
  * A scripted transport with every capability. Closing its scope closes the connection: written

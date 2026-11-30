@@ -1,5 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidTableError } from "../errors.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { escapeIdent } from "../utils/escape.ts";
 import { hasSymbol, markSymbol, TABLE_SYMBOL } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
@@ -63,6 +64,11 @@ class Table<Tb extends string = string, T = unknown> extends Value {
      */
     toString(): string {
         return escapeIdent(this._name);
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its name. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.blue, options);
     }
 
     /**

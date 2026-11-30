@@ -209,9 +209,9 @@ VS Code's built-in language service uses the legacy workspace SDK. Run `bun run 
 
 ### Run tests
 
-`bun run test` - the SDK against a local `surreal` binary, over WebSocket and HTTP
+`bun run test` - the 3.0 integration suite against a local `surreal` binary, over WebSocket, HTTP and both embedded engines
 
-`bun run test:node`, `bun run test:wasm` - the same suites on the embedded engines
+`bun run test:node`, `bun run test:wasm` - the tests of each embedded engine's layer, against the built engine, with no server
 
 `bun run v3:unit` - the tests that need no server
 

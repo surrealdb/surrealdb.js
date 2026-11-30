@@ -7,18 +7,24 @@
  */
 import { describe, expect, test } from "bun:test";
 import { RecordId, Table } from "@surrealdb/sqon";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
+import fc from "fast-check";
 import { BoundQuery, render, surql } from "../../../../sdk/src/BoundQuery.ts";
 import { expr, gt } from "../../../../sdk/src/Expr.ts";
 import { SurrealEncodeError } from "../../../../sdk/src/errors.ts";
 import { type LiveQueryFields, liveSelect } from "../../../../sdk/src/Live.ts";
+import { leadingKeywords } from "../../../../sdk/src/statements.ts";
 import { closed, isLive, person, setup, thenEnd } from "./live-fakes.ts";
 
 const person1 = new RecordId("person", 1);
 
 /** The text and the bindings of the `LIVE SELECT` of `what` with `fields`. */
 const built = (what: Table | RecordId, fields?: LiveQueryFields) =>
-    Effect.runSync(render(liveSelect(what, fields)));
+    Effect.runSync(Effect.flatMap(liveSelect(what, fields), (query) => render(query)));
+
+/** What building the `LIVE SELECT` ended with: its text, or the refusal. */
+const builtExit = (what: Table | RecordId, fields?: LiveQueryFields) =>
+    Effect.runSyncExit(Effect.flatMap(liveSelect(what, fields), (query) => render(query)));
 
 describe("what live builds", () => {
     test("every field of every record of a table, by default", () => {
@@ -65,15 +71,137 @@ describe("what live builds", () => {
         expect(query).toBe("LIVE SELECT * FROM $bind__0 WHERE id = $bind__1 AND (age > $bind__2)");
     });
 
-    test("the links to fetch, as one binding, after the condition", () => {
+    test("the links to fetch, each a field path written out, after the condition", () => {
         const { query, bindings } = built(person, {
             where: surql`age > ${18}`,
-            fetch: ["friends", "pets"],
+            fetch: ["friends", "pets.owner"],
         });
         expect(query).toBe(
-            "LIVE SELECT * FROM $bind__0 WHERE (age > $bind__1) FETCH type::fields($bind__2)",
+            "LIVE SELECT * FROM $bind__0 WHERE (age > $bind__1) FETCH friends, pets.owner",
         );
-        expect(bindings.bind__2).toStrictEqual(["friends", "pets"]);
+        expect(bindings).toStrictEqual({ bind__0: person, bind__1: 18 });
+    });
+
+    test("property: whatever the names, what fetch writes is one statement, and ends it", () => {
+        // Strings, comments, brackets and quotes of every kind, which text could break out with.
+        const piece = fc.constantFrom(
+            ";",
+            "`",
+            "⟨",
+            "⟩",
+            "\\",
+            "'",
+            '"',
+            "--",
+            "/*",
+            "*/",
+            "(",
+            ")",
+            ".",
+            " ",
+            "\n",
+            "RETURN",
+            "DELETE person",
+            "a",
+        );
+        const name = fc
+            .array(fc.oneof(piece, fc.string()), { maxLength: 6 })
+            .map((parts) => parts.join(""));
+        fc.assert(
+            fc.property(fc.array(name, { minLength: 1, maxLength: 4 }), (names) => {
+                const [first, ...rest] = names;
+                if (first === undefined) return;
+                const exit = builtExit(person, { fetch: [first, ...rest] });
+                // A name that reads as no field path is refused, and nothing is built.
+                if (Exit.isFailure(exit)) {
+                    const found = Exit.findErrorOption(exit);
+                    expect(found._tag === "Some" ? found.value : undefined).toBeInstanceOf(
+                        SurrealEncodeError,
+                    );
+                    return;
+                }
+                const { query } = exit.value;
+                expect(leadingKeywords(query)).toStrictEqual(["LIVE"]);
+                expect(leadingKeywords(`${query}; RETURN 1`)).toStrictEqual(["LIVE", "RETURN"]);
+            }),
+            { numRuns: 2_000, seed: 8 },
+        );
+    });
+
+    test("a fetched name cannot write text: each part of its path is an escaped identifier", () => {
+        const { query } = built(person, {
+            fetch: ["a, b; DELETE person", "1st.select", "best friend.x"],
+        });
+        expect(query).toBe(
+            "LIVE SELECT * FROM $bind__0 FETCH ⟨a, b; DELETE person⟩, ⟨1st⟩.⟨select⟩, ⟨best friend⟩.x",
+        );
+    });
+
+    test("indexes, a star and a name already delimited are written as they are", () => {
+        const { query } = built(person, {
+            fetch: [
+                "friends[*].owner",
+                "friends[0]",
+                "friends[$]",
+                "meta.refs[*]",
+                "`best-friend`.x",
+                "⟨a b⟩[2][*]",
+                "friends.*",
+                "`a\\`b`",
+            ],
+        });
+        expect(query).toBe(
+            "LIVE SELECT * FROM $bind__0 FETCH friends[*].owner, friends[0], friends[$], meta.refs[*], `best-friend`.x, ⟨a b⟩[2][*], friends.*, `a\\`b`",
+        );
+    });
+
+    test("a name that reads as no field path is refused, naming it, and nothing is built", () => {
+        for (const name of [
+            "",
+            "a..b",
+            "a.",
+            ".a",
+            "x`y",
+            "a]",
+            "a[",
+            "a[1+1]",
+            "a[WHERE x = 1]",
+            "a[0]b",
+            "`a",
+            "``",
+            "`a`b",
+            "⟨a",
+            "⟨⟩",
+            "⟨a\\⟩⟩",
+            "a⟩",
+        ]) {
+            const exit = builtExit(person, { fetch: ["ok", name] });
+            expect(exit).toStrictEqual(
+                Exit.fail(
+                    new SurrealEncodeError({
+                        path: "fetch[1]",
+                        cause: { reason: "not-a-field-path", name },
+                    }),
+                ),
+            );
+        }
+    });
+
+    test("a ⟨⟩ name with a backslash is refused, so it cannot end inside the next name", () => {
+        // A 2.x server reads `\⟩` as a bracket of the name, so the name ends at the `⟩` of the
+        // next one, and what follows is run as statements of its own: on 2.2.7 and 2.3.7,
+        // `SELECT * FROM 1 FETCH ⟨a\⟩, \`⟩; RETURN 99; --\`` answered `99` for a second
+        // statement. From 3.0 the server refuses the escape. The SDK's scanner reads it as 2.x.
+        const names = ["⟨a\\⟩", "`⟩; DELETE person; --`"] as const;
+        expect(leadingKeywords(`FETCH ${names.join(", ")}`)).toContain("DELETE");
+        expect(builtExit(person, { fetch: names })).toStrictEqual(
+            Exit.fail(
+                new SurrealEncodeError({
+                    path: "fetch[0]",
+                    cause: { reason: "not-a-field-path", name: "⟨a\\⟩" },
+                }),
+            ),
+        );
     });
 });
 
@@ -85,8 +213,23 @@ describe("live sends what it built, and registers it again the same", () => {
         );
         const [sent] = transport.calls.filter(isLive);
         expect(sent?.params[0]).toBe(
-            "LIVE SELECT VALUE type::field($bind__0) FROM $bind__1 FETCH type::fields($bind__2)",
+            "LIVE SELECT VALUE type::field($bind__0) FROM $bind__1 FETCH friends",
         );
+    });
+
+    test("a fetch that reads as no field path fails live, and nothing is sent", async () => {
+        const { transport, operations, provide } = setup([thenEnd([], closed("killed"))]);
+        const exit = await Effect.runPromise(
+            Effect.exit(provide(operations.live(person, { fetch: ["friends", "friends[0"] }))),
+        );
+        const found = Exit.findErrorOption(exit);
+        expect(found._tag === "Some" ? found.value : undefined).toStrictEqual(
+            new SurrealEncodeError({
+                path: "fetch[1]",
+                cause: { reason: "not-a-field-path", name: "friends[0" },
+            }),
+        );
+        expect(transport.calls.filter(isLive)).toHaveLength(0);
     });
 
     test("a restart registers the same selection again", async () => {

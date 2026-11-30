@@ -45,17 +45,44 @@ export interface ServerGate {
     readonly reason: string;
 }
 
-/** The reason a test is not run on this server, or nothing if it runs. */
-export const gatedBy = (gate: ServerGate | undefined): string | undefined =>
-    gate !== undefined && serverBefore(gate.from)
+/**
+ * What a test cannot do on certain server versions only, each of them run and seen to lack it:
+ * those versions, exactly, and what they lack. A version not listed runs the test.
+ */
+export interface ServerDefect {
+    /** The server versions seen to lack it, as `major.minor.patch`. */
+    readonly versions: ReadonlyArray<string>;
+    /** What those versions lack. */
+    readonly reason: string;
+}
+
+/** A gate by the first version that can, or by the versions that cannot. */
+export type ServerNeed = ServerGate | ServerDefect;
+
+const gatedByOne = (gate: ServerNeed): string | undefined => {
+    if ("versions" in gate)
+        return gate.versions.includes(serverVersion)
+            ? `SurrealDB ${serverVersion} is one of ${gate.versions.join(", ")}: ${gate.reason}`
+            : undefined;
+    return serverBefore(gate.from)
         ? `SurrealDB ${serverVersion} is before ${gate.from}: ${gate.reason}`
         : undefined;
+};
 
-/** `test`, or, on a server before the gate's version, the test registered as not run. */
+/** The reason a test is not run on this server, the first of its gates', or nothing if it runs. */
+export const gatedBy = (...gates: ReadonlyArray<ServerNeed | undefined>): string | undefined => {
+    for (const gate of gates) {
+        const reason = gate === undefined ? undefined : gatedByOne(gate);
+        if (reason !== undefined) return reason;
+    }
+    return undefined;
+};
+
+/** `test`, or, on a server one of the gates keeps it from, the test registered as not run. */
 export const testOn =
-    (gate: ServerGate) =>
+    (...gates: ReadonlyArray<ServerNeed>) =>
     (name: string, body: () => Promise<void> | void, timeout?: number): void => {
-        const reason = gatedBy(gate);
+        const reason = gatedBy(...gates);
         if (reason === undefined) test(name, body, timeout);
         else notRunnable(name, reason);
     };
@@ -66,10 +93,49 @@ export const streaming: ServerGate = {
     reason: "the server does not stream a query, so 3.0 answers it SurrealUnsupportedFeatureError",
 };
 
-/** A lost transaction conflict with a kind of its own: SurrealDB 3.1.0 and later give one. */
+/**
+ * A lost transaction conflict with a kind of its own: SurrealDB 3.1.0 and later give one, except
+ * the versions of `mislabelledConflicts`.
+ */
 export const structuredConflicts: ServerGate = {
     from: "3.1.0",
     reason: "the server gives a lost transaction conflict no kind, only a message",
+};
+
+/**
+ * Run on 3.1.0 and 3.2.0, two transactions on one record over two connections: the loser's
+ * answer reports its `COMMIT` as `{ kind: "Query", details: { kind: "NotExecuted" } }`, with the
+ * message "Cannot COMMIT: Transaction conflict: Write conflict, retry the transaction", the kind
+ * of a statement that did not run. 2.2.2 read it by that kind too (`isSecondaryError`,
+ * `isTransactionConflict`), so it found the first statement's "not executed" as the cause and
+ * retried nothing. An interactive transaction's `commit` that loses a conflict there fails with
+ * the kind `Internal` and no details, so `withTransaction` retries nothing either. 3.3.4 gives
+ * both the kind `TransactionConflict`.
+ */
+export const mislabelledConflicts: ServerDefect = {
+    versions: ["3.1.0", "3.2.0"],
+    reason: "the server gives a lost transaction conflict no TransactionConflict kind: a batch's COMMIT has the kind NotExecuted, as if it had not run, and an interactive commit the kind Internal, so neither 3.0 nor 2.2.2 can tell the conflict",
+};
+
+/**
+ * Two transactions on two connections that update one record at once: SurrealDB 2.2.7 commits
+ * both, most of the time, and one update is lost with no conflict reported. 2.3.7 is the first
+ * version seen to report the conflict every time; 2.2.2's own test of this ran only from 3.0.
+ */
+export const conflictsReported: ServerGate = {
+    from: "2.3.7",
+    reason: "the server commits both of two overlapping transactions on one record and reports no conflict, most of the time",
+};
+
+/**
+ * The RPC method `gql` on 3.2.0: run there, every call is answered "Experimental capability `gql`
+ * is not enabled", a SurrealNotAllowedError, as the suite's server enables no experimental
+ * capability. 2.2.2's suite passed there only because it started its server with
+ * `SURREAL_CAPS_ALLOW_EXPERIMENTAL=*`. 3.3.4 serves `gql` without the capability.
+ */
+export const experimentalGql: ServerDefect = {
+    versions: ["3.2.0"],
+    reason: "the server serves gql only as an experimental capability, which the suite's server does not enable",
 };
 
 /** An error of the server with a kind of its own: 2.x servers give a message and no kind. */
@@ -94,6 +160,12 @@ export const killedOnRemove: ServerGate = {
 export const returnIsLast: ServerGate = {
     from: "3.0.0",
     reason: "a RETURN replaces the results of the statements before it, as 2.2.2 gated too",
+};
+
+/** A RETURN at the top level of a transaction is a value, and the statements after it run. */
+export const returnIsAValue: ServerGate = {
+    from: "3.4.0",
+    reason: "a RETURN at the top level of a transaction ends it early, and the statements after it do not run",
 };
 
 /** A set value: SurrealDB 3.0.0 and later have one. */
@@ -133,14 +205,16 @@ export const killedOnKill: ServerGate = {
     reason: "the server sends no KILLED notification for a KILL",
 };
 
-/**
- * The live query of `live` with `fetch`, as 3.0 writes it: `FETCH type::fields($…)`. A server of
- * 4.0 or later refuses it. This is a regression against decision 8, open: 3.0 is to send a form
- * every supported server takes.
- */
-export const liveFetchBefore4: ServerGate = {
+/** The `cbor.2` protocol: before 4.0.0 a server speaks plain `cbor` only. */
+export const cbor2Protocol: ServerGate = {
     from: "4.0.0",
-    reason: "LIVE query cannot be served: its clauses do not compile: a FETCH path did not resolve: Invalid query: Projection function 'type::fields' argument could not be resolved to a field path",
+    reason: "the server does not speak the cbor.2 protocol, so sized numbers are widened",
+};
+
+/** The types SurrealDB 4.0 shares with SQL, and its `pgsql` and `mysql` methods. */
+export const types40: ServerGate = {
+    from: "4.0.0",
+    reason: "the server has no dates, times, timestamps, intervals, big decimals or regexes of SQL, and no pgsql or mysql method",
 };
 
 /** `testOn(from)`, or, on a server from the version of `until` on, the test registered as not run. */

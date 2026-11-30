@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { NodeEngine } from "@surrealdb/node";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import { Database, Namespace, Surreal } from "surrealdb";
 import { clientOf, run, suite, Target } from "../harness.ts";
 
@@ -90,6 +92,86 @@ run(
                         expect(yield* selected).toStrictEqual([["foo", "bar"]]);
                         yield* db.query("DEFINE TABLE IF NOT EXISTS person SCHEMALESS");
                         expect(yield* db.query("SELECT * FROM person")).toStrictEqual([[]]);
+                    }),
+                ),
+            },
+            {
+                name: "can select default namespace and database",
+                server: {
+                    from: "3.0.0",
+                    reason: "a 2.x server selects no default namespace and database",
+                },
+                run: withClient(
+                    {},
+                    Effect.gen(function* () {
+                        const db = yield* Surreal;
+                        yield* db.use({});
+                        expect([yield* db.namespace, yield* db.database]).toStrictEqual([
+                            Namespace("main"),
+                            Database("main"),
+                        ]);
+                    }),
+                ),
+            },
+            {
+                name: "connected event version: connected, and the version the server gives",
+                run: withClient(
+                    {},
+                    Effect.gen(function* () {
+                        const db = yield* Surreal;
+                        expect(yield* db.status.current).toBe("connected");
+                        expect(yield* db.version).toStartWith("surrealdb-");
+                    }),
+                ),
+            },
+            {
+                name: "access token: the client's sign-in gives one, on a server",
+                run: Effect.gen(function* () {
+                    const target = yield* Target;
+                    const token = yield* Effect.provide(
+                        Effect.flatMap(Surreal, (db) => db.accessToken),
+                        clientOf(target, {}),
+                    );
+                    // An engine is not signed in: there is no server to refuse an anonymous call.
+                    expect(token !== undefined).toBe(target.server !== undefined);
+                }),
+            },
+            {
+                name: "using event: the selection, then each change of it",
+                run: withClient(
+                    { namespace: Namespace("foo"), database: Database("bar") },
+                    Effect.scoped(
+                        Effect.gen(function* () {
+                            const db = yield* Surreal;
+                            const watching = yield* Effect.forkScoped(
+                                Stream.runCollect(Stream.take(db.using.changes, 2)),
+                            );
+                            yield* Effect.yieldNow;
+                            yield* db.use({
+                                namespace: Namespace("hello"),
+                                database: Database("there"),
+                            });
+                            expect([...(yield* Fiber.join(watching))]).toStrictEqual([
+                                { namespace: Namespace("foo"), database: Database("bar") },
+                                { namespace: Namespace("hello"), database: Database("there") },
+                            ]);
+                        }),
+                    ),
+                ),
+            },
+            {
+                name: "feature support",
+                run: withClient(
+                    {},
+                    Effect.gen(function* () {
+                        const db = yield* Surreal;
+                        for (const feature of [
+                            "sessions",
+                            "refresh-tokens",
+                            "transactions",
+                        ] as const) {
+                            expect(typeof db.supports(feature)).toBe("boolean");
+                        }
                     }),
                 ),
             },

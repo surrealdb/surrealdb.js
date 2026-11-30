@@ -18,6 +18,8 @@ import {
 } from "effect";
 import {
     AccessToken,
+    type ApiEndpointFailure,
+    type ApiFailure,
     Auth,
     type CallFailure,
     type Capability,
@@ -47,6 +49,7 @@ import {
     type SurrealTimeoutError,
     type SurrealTransactionOutcomeUnknownError,
     type SurrealTransport,
+    type SurrealUnsuccessfulApiError,
     type SurrealUnsupportedFeatureError,
     type SurrealUsageError,
     statement,
@@ -83,6 +86,13 @@ const live = Layer.unwrap(
 const test = Surreal.layer({ namespace: Namespace("t"), database: Database("t") }).pipe(
     Layer.provideMerge(WasmEngine.layerLocal({ storage: "memory" })),
 );
+
+// An embedded engine imports and exports through its own functions: `Capability.Transfer`.
+export const engineTransfer = Effect.gen(function* () {
+    const db = yield* Surreal;
+    yield* db.import("OPTION IMPORT; CREATE person:one;");
+    return yield* db.export({ records: true });
+}).pipe(Effect.provide(test));
 
 // 3. An address that is not a literal is narrowed before it reaches a transport.
 const fromConfig = Layer.unwrap(
@@ -508,7 +518,8 @@ type EngineCapabilities =
     | Capability.Live
     | Capability.Sessions
     | Capability.Transactions
-    | Capability.Streaming;
+    | Capability.Streaming
+    | Capability.Transfer;
 
 const exact: {
     // What the programs above need, and that a layer meets it.
@@ -583,7 +594,7 @@ const exact: {
     >;
     readonly httpLayer: Types.Equals<
         [Layer.Success<typeof http>, Layer.Error<typeof http>, Layer.Services<typeof http>],
-        [Surreal, StartupFailure, never]
+        [Surreal | Capability.Endpoints | Capability.Transfer, StartupFailure, never]
     >;
     readonly transportLayer: Types.Equals<
         [
@@ -895,3 +906,19 @@ function plainStream() {
 // The connection's status holds what the last restore of each session did.
 export const lastRestores: Effect.Effect<ReadonlyArray<Transport.Restored>> =
     db.status.restored.current;
+
+// A custom API endpoint, typed by its paths: the response is what the decoder gives, and with
+// `value: true` the body alone. Through the `/api` endpoint it needs `Capability.Endpoints`.
+type ExamplePaths = {
+    "/users": { get: [undefined, ReadonlyArray<{ readonly name: string }>] };
+};
+const Users = Schema.Array(Schema.Struct({ name: Schema.String }));
+export const listUsers: Effect.Effect<
+    ReadonlyArray<{ readonly name: string }>,
+    ApiFailure | SurrealDecodeError | SurrealUnsuccessfulApiError
+> = db.api<ExamplePaths>().get("/users", { decoder: Users, value: true });
+export const listUsersByEndpoint: Effect.Effect<
+    ReadonlyArray<{ readonly name: string }>,
+    ApiEndpointFailure | SurrealDecodeError | SurrealUnsuccessfulApiError,
+    Capability.Endpoints
+> = db.api<ExamplePaths>({ endpoint: true }).get("/users", { decoder: Users, value: true });

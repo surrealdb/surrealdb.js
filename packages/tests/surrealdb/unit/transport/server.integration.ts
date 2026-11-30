@@ -33,10 +33,8 @@ import { HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { connect, open, WebSocketTransport } from "../../../../sdk/src/transport/WebSocket.ts";
 import {
-    gatedBy,
     killedOnKill,
     refreshTokens,
-    type ServerGate,
     sessions,
     streaming,
     structuredErrors,
@@ -110,12 +108,6 @@ const resultOf = (answer: unknown): unknown => {
     return typeof first === "object" && first !== null && "result" in first ? first.result : first;
 };
 
-/** The same gate, and reason, as the reconnect test of `integration/ported/protocol.test.ts`. */
-const restoredVariables: ServerGate = {
-    from: "3.0.0",
-    reason: "3.0.0-alpha does not yet restore a session's variables after a reconnect to a 2.x server",
-};
-
 const runScoped = <A, E>(program: Effect.Effect<A, E, Scope.Scope>) =>
     Effect.runPromise(Effect.scoped(program));
 
@@ -179,15 +171,9 @@ describe("the WebSocket transport against a server", () => {
         );
         expect(results.before).toEqual(["test", "test", "hello"]);
         expect(results.dropped).toBe("reconnecting");
-        // The namespace and database are restored on every server. The variable is not on a 2.x
-        // server: the restore sets it before it authenticates (decision 24), and a 2.x server
-        // refuses `let` on a socket not yet signed in.
-        if (gatedBy(restoredVariables) === undefined) {
-            expect(results.after).toEqual(["test", "test", "hello"]);
-        } else {
-            const after = Array.isArray(results.after) ? results.after.slice(0, 2) : results.after;
-            expect(after).toEqual(["test", "test"]);
-        }
+        // Restored on every server: a 2.x server refuses `let` on a socket not yet signed in, and
+        // the restore sends it once more after it authenticated (ruling 16).
+        expect(results.after).toEqual(["test", "test", "hello"]);
         expect(typeof results.created === "object" && results.created !== null).toBe(true);
         expect(results.created).toHaveProperty("namespaces");
         expect(results.restored.map((each) => each.authentication)).toEqual(["credentials"]);

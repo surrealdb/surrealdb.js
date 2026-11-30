@@ -10,12 +10,34 @@
 // classes are built into this entry, so a value made from a separate copy of the package is
 // another class, which the wire check refuses.
 export * from "@surrealdb/sqon";
+export type {
+    ApiAnswer,
+    ApiBodyFields,
+    ApiCallFields,
+    ApiEndpointFailure,
+    ApiEndpointOptions,
+    ApiFailure,
+    ApiInvokeFields,
+    ApiMethod,
+    ApiOptions,
+    ApiRequest,
+    ApiRequestDecoder,
+    ApiResponse,
+    DefaultPaths,
+    PathDef,
+    RequestBody,
+    ResponseBody,
+    SessionApi,
+    SurrealApi,
+    ValidPaths,
+} from "./Api.ts";
 export { BoundQuery, surql } from "./BoundQuery.ts";
 export * from "./Brand.ts";
 export * as Capability from "./Capability.ts";
 export type * from "./Clauses.ts";
 export * from "./Expr.ts";
 export * from "./errors.ts";
+export type { DataStream, FetchOptions, Nullable, Version, VersionInfo } from "./Helpers.ts";
 // The reader of a server's error and the gates of the features that depend on the version, for
 // a transport built outside the core, as the embedded engines are: one copy of each, so that an
 // engine reads an error and gates a feature as the core's own transports do.
@@ -28,6 +50,8 @@ export {
 } from "./internal/version.ts";
 export type * from "./Live.ts";
 export { LIVE_ACTIONS } from "./LiveActions.ts";
+export { mergeBindings } from "./MergeBindings.ts";
+export { d, type PrefixValue, r, s, u } from "./Prefixes.ts";
 export type {
     Answer,
     AnyDecoder,
@@ -43,16 +67,22 @@ export type {
     NoIndexSignature,
     OnlyKeysOf,
     Queryable,
+    QueryCall,
     QueryChunk,
     QueryFields,
     QueryOptions,
+    QueryStats,
     RelateFields,
     RelateOptions,
     RowStreamFields,
     RowStreamOptions,
+    RunFields,
+    RunOptions,
     SelectFields,
     SelectOptions,
     StatementAnswer,
+    StreamFields,
+    StreamOptions,
     TracedAnswer,
     TraceFields,
     TraceOptions,
@@ -61,6 +91,9 @@ export type {
     WithDecoder,
     WithoutDecoder,
 } from "./Query.ts";
+export type { QueryInput, QueryListRefusal } from "./QueryList.ts";
+export { queryParams } from "./QueryParams.ts";
+export type { RequestTimeoutLimit } from "./RequestTimeout.ts";
 export {
     Auth,
     type BatchOptions,
@@ -68,9 +101,12 @@ export {
     type Credentials,
     type LiveOfFields,
     type LiveOfOptions,
+    type ProvidedAuth,
+    type RefreshableTokens,
     type Session,
     type SessionOptions,
     type Tokens,
+    type Using,
 } from "./Session.ts";
 export type * from "./Sql.ts";
 export {
@@ -90,11 +126,13 @@ export {
     type ValueOf,
     type Work,
 } from "./Statement.ts";
+export type { QueryType, StatementResult } from "./StatementResult.ts";
 export {
     type Connection,
     type HttpConfig,
     type HttpTransportOptions,
     type LayerConfig,
+    type RenewalFailure,
     type StatusView,
     Surreal,
     type SurrealConfig,
@@ -104,7 +142,21 @@ export {
 } from "./Surreal.ts";
 export * from "./Trace.ts";
 export type * from "./Transaction.ts";
+export type {
+    ExportFailure,
+    ExportOptions,
+    ImportFailure,
+    ImportInput,
+    ImportOptions,
+    MlExportOptions,
+    ModelExportFailure,
+    ModelExportOptions,
+    SqlExportOptions,
+    Transfer,
+    TransferOptions,
+} from "./Transfer.ts";
 export { type HttpOptions, HttpTransport } from "./transport/Http.ts";
+export type { ProgressCallback, TransferProgress } from "./transport/Transport.ts";
 export * as Transport from "./transport/Transport.ts";
 export {
     type ConnectionId,

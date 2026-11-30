@@ -4,7 +4,7 @@
  * Each tag says whether the request reached the server. The `delivery` table below holds that
  * answer for every tag, and does not compile unless every tag has an entry.
  */
-import type { Duration } from "@surrealdb/sqon";
+import { Duration } from "@surrealdb/sqon";
 import * as Data from "effect/Data";
 import type * as EffectDuration from "effect/Duration";
 
@@ -52,6 +52,7 @@ export const serverFeatures = [
     "query-streaming",
     "sql-dialects",
     "query-trace",
+    "import-failures",
 ] as const;
 export type ServerFeature = (typeof serverFeatures)[number];
 
@@ -172,6 +173,17 @@ export class SurrealCallTerminatedError extends Data.TaggedError("SurrealCallTer
 }> {}
 
 /**
+ * A request to one of the server's HTTP endpoints beside `/rpc`, such as `/import`, was sent and
+ * then failed below HTTP, or its transport closed. Sent. The outcome is unknown.
+ */
+export class SurrealEndpointTerminatedError extends Data.TaggedError(
+    "SurrealEndpointTerminatedError",
+)<{
+    readonly path: string;
+    readonly reason: "disconnected" | "closed";
+}> {}
+
+/**
  * A transport's failure of a call that was written and not answered: every member of
  * `TransportFailure` whose delivery is `outcome-unknown`, and a timeout that was sent. What a
  * commit that was not acknowledged can have as its cause. Written out, not read from the table,
@@ -212,6 +224,8 @@ export class SurrealProtocolError extends Data.TaggedError("SurrealProtocolError
 /** An HTTP transport failure outside the RPC envelope. Sent. The outcome is unknown. */
 export class SurrealHttpError extends Data.TaggedError("SurrealHttpError")<{
     readonly status: number;
+    /** The answer's status text, as 2.2.2's `HttpConnectionError#statusText`, when it has one. */
+    readonly statusText?: string;
     readonly body: string;
     /**
      * How long the server asked the caller to wait before trying again, from the answer's
@@ -331,9 +345,34 @@ export class SurrealAuthenticationError extends Data.TaggedError("SurrealAuthent
 }> {}
 
 /** The server's answer did not fit the decoder. Sent, and the statement ran. */
+/**
+ * An import ran, and some of its statements did not apply. An import is not transactional: each
+ * statement is applied on its own and the import carries on past one that fails, so every
+ * statement not reported here was applied. SurrealDB 3.1 and later report them, answering 422.
+ * Answered.
+ */
+export class SurrealImportError extends Data.TaggedError("SurrealImportError")<{
+    /** The statements that failed, as the server's errors, up to the first hundred. */
+    readonly failures: ReadonlyArray<ServerFailure>;
+    /** How many statements failed. */
+    readonly failed: number;
+}> {}
+
 export class SurrealDecodeError extends Data.TaggedError("SurrealDecodeError")<{
     readonly statement: number;
     readonly cause: unknown;
+}> {}
+
+/**
+ * A custom API endpoint answered with a status outside 200 to 299, to a call that asked for its
+ * body alone (`value: true`). Sent, and answered: the endpoint ran. It carries the whole response.
+ */
+export class SurrealUnsuccessfulApiError extends Data.TaggedError("SurrealUnsuccessfulApiError")<{
+    readonly path: string;
+    readonly method: string;
+    readonly status: number;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly body: unknown;
 }> {}
 
 /**
@@ -355,6 +394,30 @@ export interface ServerFields<Detail> {
     readonly message: string;
     readonly details: Detail | undefined;
     readonly statement: number | undefined;
+    /**
+     * What the server gave as the error's cause, and its cause in turn, as 2.2.2 parsed the
+     * wire's `cause` into a chain (`internal/parse-error.ts:92-99`). Absent when it gave none.
+     */
+    readonly cause?: ServerErrorCause | undefined;
+}
+
+/**
+ * One cause of a server's error, read from the wire's `cause`: its kind, which is `Internal` when
+ * the server named none, its message, never read for meaning, its detail, and its own cause.
+ */
+export interface ServerErrorCause {
+    readonly kind: string;
+    readonly message: string;
+    readonly details: OpenDetail | undefined;
+    readonly cause: ServerErrorCause | undefined;
+}
+
+/** The cause of an error on the wire, as 2.2.2's `RpcErrorCause`: what `ServerErrorCause` reads. */
+export interface RpcErrorCause {
+    readonly kind?: string;
+    readonly message: string;
+    readonly details?: Readonly<Record<string, unknown>> | null;
+    readonly cause?: RpcErrorCause | null;
 }
 
 export class SurrealValidationError extends Data.TaggedError("SurrealValidationError")<
@@ -461,6 +524,9 @@ export type SurrealError =
     | SurrealDecodeError
     | SurrealTransactionOutcomeUnknownError
     | SurrealLiveClosedError
+    | SurrealUnsuccessfulApiError
+    | SurrealEndpointTerminatedError
+    | SurrealImportError
     | SurrealExpressionError;
 
 // ---------------------------------------------------------------------------------------------
@@ -501,12 +567,15 @@ export const delivery = Object.freeze({
     SurrealExpressionError: "never-sent",
     SurrealTimeoutError: "by-sent-field",
     SurrealCallTerminatedError: "outcome-unknown",
+    SurrealEndpointTerminatedError: "outcome-unknown",
     SurrealTransactionOutcomeUnknownError: "outcome-unknown",
     SurrealProtocolError: "outcome-unknown",
     SurrealHttpError: "outcome-unknown",
     SurrealAuthenticationError: "answered",
     SurrealDecodeError: "answered",
+    SurrealImportError: "answered",
     SurrealLiveClosedError: "answered",
+    SurrealUnsuccessfulApiError: "answered",
     SurrealValidationError: "answered",
     SurrealConfigurationError: "answered",
     SurrealThrownError: "answered",
@@ -559,3 +628,16 @@ export type TransactionConflict = SurrealQueryError & {
  */
 export const isTransactionConflict = (error: unknown): error is TransactionConflict =>
     error instanceof SurrealQueryError && error.details?.kind === "TransactionConflict";
+
+/**
+ * The timeout that passed, of a query error whose detail is `TimedOut`, as 2.2.2's
+ * `QueryError#timeout`: always a `Duration`, made of the plain `{ secs, nanos }` when the server
+ * sent that form. `undefined` for any other error or value.
+ */
+export const timeoutOf = (error: unknown): Duration | undefined => {
+    if (!(error instanceof SurrealQueryError) || error.details?.kind !== "TimedOut") {
+        return undefined;
+    }
+    const duration = error.details.details.duration;
+    return duration instanceof Duration ? duration : new Duration([duration.secs, duration.nanos]);
+};

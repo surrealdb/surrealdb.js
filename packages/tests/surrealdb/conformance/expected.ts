@@ -42,32 +42,6 @@ export const expectedFailures = {
         op: "query",
         message: 'integral_float: expected {"$float":2}, got 2',
     },
-
-    // `import` is not built.
-    "deny-http-route-import": {
-        transports: both,
-        reason: "import is not built",
-        owed: "PARITY `Surreal#import`",
-        step: 1,
-        op: "import",
-        message: 'error.kind: expected "NotAllowed", got "Unsupported"',
-    },
-    "import-reports-failed-statements": {
-        transports: both,
-        reason: "import is not built",
-        owed: "PARITY `Surreal#import`",
-        step: 1,
-        op: "import",
-        message: "surrealdb 3.0 has no import of a SurrealQL script",
-    },
-    "import-needs-option-import": {
-        transports: both,
-        reason: "import is not built",
-        owed: "PARITY `Surreal#import`",
-        step: 1,
-        op: "import",
-        message: 'error.kind: expected "Validation", got "Unsupported"',
-    },
 } as const satisfies { readonly [name: string]: ExpectedFailure };
 
 export type ExpectedScenario = keyof typeof expectedFailures;

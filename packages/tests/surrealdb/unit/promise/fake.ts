@@ -4,7 +4,19 @@
  * all a test needs to see.
  */
 import { Effect, Layer, Stream } from "effect";
-import { type Capability, type Connection, Surreal } from "surrealdb";
+import {
+    type Capability,
+    type Connection,
+    type RenewalFailure,
+    Surreal,
+    SurrealAuthResolverError,
+} from "surrealdb";
+
+/** The failed renewal the fake connection's status view shows. */
+export const fakeRenewal: RenewalFailure = Object.freeze({
+    session: undefined,
+    cause: new SurrealAuthResolverError({ cause: "the provider is down" }),
+});
 
 /** One call that reached the core: the operation's name and the arguments it was given. */
 export interface Reached {
@@ -39,6 +51,7 @@ const effectNames = [
     "newSession",
     "gql",
     "queryAnswers",
+    "gqlAnswers",
     "queryTraced",
     "auth",
     "revoke",
@@ -91,7 +104,11 @@ export const fakeConnection = (
     operations.supports = (feature: unknown) => feature === "refresh-tokens";
     operations.version = Effect.succeed("3.3.4");
     operations.health = Effect.void;
-    operations.status = { current: Effect.succeed("connected"), changes: statusChanges };
+    operations.status = {
+        current: Effect.succeed("connected"),
+        changes: statusChanges,
+        renewal: { current: Effect.succeed(fakeRenewal), changes: Stream.make(fakeRenewal) },
+    };
     return operations as unknown as Connection; // type assertion: a scripted stand-in for the client lane's `Connection`; the type keys of `Queryable` exist only as types
 };
 

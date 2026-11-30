@@ -31,6 +31,18 @@ const streaming: Capability.StreamingShape = {
     connection,
     stream: () => Stream.empty,
 };
+const endpoints: Capability.EndpointsShape = {
+    capability: "endpoints",
+    connection,
+    request: () => Effect.die("not in a type test"),
+    stream: () => Stream.empty,
+};
+
+const transfer: Capability.TransferShape = {
+    capability: "transfer",
+    connection,
+    via: { kind: "endpoints", endpoints },
+};
 
 const watch = Effect.gen(function* () {
     const live = yield* Capability.Live;
@@ -42,6 +54,8 @@ const everything = Layer.mergeAll(
     Layer.succeed(Capability.Sessions, sessions),
     Layer.succeed(Capability.Transactions, transactions),
     Layer.succeed(Capability.Streaming, streaming),
+    Layer.succeed(Capability.Endpoints, endpoints),
+    Layer.succeed(Capability.Transfer, transfer),
 );
 const nothing = Layer.empty;
 const sessionsOnly = Layer.succeed(Capability.Sessions, sessions);
@@ -55,7 +69,7 @@ export const exact: {
     readonly all: Types.Equals<Layer.Success<typeof everything>, Capability.All>;
     readonly names: Types.Equals<
         Capability.Name,
-        "live" | "sessions" | "transactions" | "streaming"
+        "live" | "sessions" | "transactions" | "streaming" | "endpoints" | "transfer"
     >;
     readonly everyNameHasAService: Types.Equals<keyof typeof Capability.byName, Capability.Name>;
     readonly eachGrantsItsOwn: Types.Equals<
@@ -71,6 +85,8 @@ export const exact: {
             readonly sessions: "sessions";
             readonly transactions: "transactions";
             readonly streaming: "streaming";
+            readonly endpoints: "endpoints";
+            readonly transfer: "transfer";
         }
     >;
 } = { needs: true, all: true, names: true, everyNameHasAService: true, eachGrantsItsOwn: true };

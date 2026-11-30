@@ -101,6 +101,15 @@ const value = <A, E>(exit: Exit.Exit<A, E>): A => {
     throw new Error(`expected success, got ${Cause.pretty(exit.cause)}`);
 };
 
+/** What the server reports of a statement: how long it took, and no count (ruling 5, `QueryStats`). */
+const timed = {
+    recordsReceived: -1,
+    bytesReceived: -1,
+    recordsScanned: -1,
+    bytesScanned: -1,
+    duration: expect.any(Duration),
+};
+
 describe.each(["ws", "http"] as const)("query (2.x query.test.ts), over %s", (transport) => {
     test("every statement's result, a bound query and native dates", async () => {
         const when = new DateTime("2024-01-02T03:04:05Z");
@@ -164,6 +173,33 @@ describe.each(["ws", "http"] as const)("query (2.x query.test.ts), over %s", (tr
 describe.each(["ws", "http"] as const)(
     "several queries as one (2.x query-batch.test.ts), over %s",
     (transport) => {
+        test("a list of texts and bound queries runs as one request, each statement in its slot (ruling 11)", async () => {
+            const got = value(
+                await run(transport, (db) =>
+                    db.query([
+                        "RETURN 1; RETURN 2 -- a comment at the end",
+                        surql`RETURN ${3}`,
+                        new BoundQuery("RETURN $four", { four: 4 }),
+                    ]),
+                ),
+            );
+            expect(got).toEqual([1, 2, 3, 4]);
+        });
+
+        test("a list is a batch, not a transaction: what did not fail stays (ruling 11)", async () => {
+            const got = await run(transport, (db) =>
+                Effect.gen(function* () {
+                    const exit = yield* Effect.exit(
+                        db.query(["CREATE person:a", "THROW 'no'", "CREATE person:b"]),
+                    );
+                    return { exit, kept: yield* db.query("SELECT VALUE id FROM person") };
+                }),
+            );
+            const { exit, kept } = value(got);
+            expect(Exit.isFailure(exit)).toBe(true);
+            expect(kept).toEqual([[new RecordId("person", "a"), new RecordId("person", "b")]]);
+        });
+
         test("texts and bound queries joined run as one request, each statement in its slot", async () => {
             const got = value(
                 await run(transport, (db) =>
@@ -178,10 +214,10 @@ describe.each(["ws", "http"] as const)(
                 ),
             );
             expect(got).toEqual([
-                { ok: true, value: 1 },
-                { ok: true, value: 2 },
-                { ok: true, value: "session" },
-                { ok: true, value: 3 },
+                { ok: true, value: 1, stats: timed },
+                { ok: true, value: 2, stats: timed },
+                { ok: true, value: "session", stats: timed },
+                { ok: true, value: 3, stats: timed },
             ]);
         });
 

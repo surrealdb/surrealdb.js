@@ -74,6 +74,9 @@ jobs:
       - name: Every defect of 2.2.2 marked fixed in v3/DEFECTS.md names a proof that exists
         run: bun run v3:defects
 
+      - name: MIGRATING.md maps every 2.x call that has a row in v3/PARITY.md
+        run: bun run v3:migrating
+
       - name: Type tests against the source
         run: bun run v3:types
 
@@ -526,6 +529,147 @@ jobs:
           group_suite: true
           skip_success_summary: true
 
+  # v3/GOAL.md, check 9: a pnpm project with default settings installs surrealdb from this
+  # commit of this repository on GitHub, builds it, and imports it under Node 22.19 from an ES
+  # module and a CommonJS file. Only on a push: the commit must be fetchable from GitHub.
+  link:
+    name: Install from git with pnpm
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Install pnpm
+        run: npm install --global pnpm@12.23.0
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Install this commit from GitHub and import it
+        run: bun run v3:link --remote --repo "${{ github.repository }}" --ref "${{ github.sha }}"
+
+  # One program, packages/tests/surrealdb/runtime/program.ts, run against the built SDK under
+  # each runtime (v3/GOAL.md, check 11): a connection with credentials, a query with a decoder,
+  # a transaction, a live query, a timeout, an interruption and the close, over WebSocket and
+  # HTTP. Only this program runs there; the suites run under Bun in the jobs above, under Node
+  # in the node-suites job, and in part in Chromium in the chromium-suites job. Chromium is the
+  # runner's Google Chrome, headless; workerd is fetched by bunx at the version its script pins.
+  runtime:
+    name: Runtime (${{ matrix.runtime }}, ${{ matrix.surrealdb }})
+    needs: build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [node, bun, deno, chromium, workerd]
+        surrealdb: [v3.3.4]
+        # The oldest server CI tests, on Node too (decision 8).
+        include:
+          - runtime: node
+            surrealdb: v2.2.7
+    steps:
+      - name: Install SurrealDB ${{ matrix.surrealdb }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version ${{ matrix.surrealdb }}
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        if: matrix.runtime == 'node'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Install Deno 2.9.8
+        if: matrix.runtime == 'deno'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSfL -o /tmp/deno.zip https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip
+          unzip -o /tmp/deno.zip -d "$HOME/.deno-bin"
+          echo "$HOME/.deno-bin" >> "$GITHUB_PATH"
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Download SDK build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sdk-build
+          path: packages/sdk/dist/
+
+      - name: Run the program
+        run: bun run v3:runtime:${{ matrix.runtime }}
+
+  # The suites of check 6, unchanged, under Node 22.19 (v3/GOAL.md, check 11): vitest, at the
+  # version scripts/v3-runtime-node-suites.ts pins and fetched by bunx, runs the bun:test files
+  # through the adapters of packages/tests/surrealdb/runtime/suites. The tests that hold only
+  # under Bun are listed there with their reasons. The server is the newest release the
+  # integration job tests.
+  node-suites:
+    name: Suites on Node (${{ matrix.set }})
+    runs-on: ubuntu-latest
+    # Experimental until its exit code is clean on every push: it is extra coverage for check 11,
+    # and the suites under Bun in the test job are the gate.
+    continue-on-error: true
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [unit, integration]
+    steps:
+      - name: Install SurrealDB v3.3.4
+        if: matrix.set == 'integration'
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          surreal version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install Node 22.19
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The unit set reads the files of 2.2.2 from its commit, as the 3.0 Gates job does.
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: Run the suites under Node
+        run: bun run v3:runtime:node:suites ${{ matrix.set }}
+
   # The scenarios of the SurrealDB protocol's conformance suite, run against this SDK's
   # build through the 3.0 driver in packages/tests/surrealdb/conformance. The suite comes from
   # the surrealdb-protocol release which packages/tests pins as a dev dependency, fetched when
@@ -641,6 +785,73 @@ jobs:
           include_skipped: false
           group_suite: true
           skip_success_summary: true
+
+  # The WASM engine's two layers in headless Chrome: the default worker script, an IndexedDB
+  # store, and the engine in the page's own thread (unit/engines/browser/worker.browser.ts).
+  test-wasm-browser:
+    name: Test WASM in a browser
+    needs: build-wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Download SDK build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sdk-build
+          path: packages/sdk/dist/
+
+      - name: Download WASM build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: wasm-build
+          path: packages/wasm/dist/
+
+      - name: Run the browser test
+        run: bun run v3:runtime:wasm-browser
+
+  # The unit and fault suites in headless Chromium (v3/GOAL.md, check 11): each test file that
+  # needs no module and no global of Node or Bun is bundled for the browser, unchanged, and run in
+  # one page by scripts/v3-runtime-chromium-suites.ts, with vitest's expect at the version it
+  # pins, installed into a temporary folder. The browser is the runner's Google Chrome. The
+  # integration suite is not run in a page: its harness starts the server from the test process.
+  chromium-suites:
+    name: Suites in Chromium
+    runs-on: ubuntu-latest
+    # Experimental until its exit code is clean on every push: it is extra coverage for check 11,
+    # and the suites under Bun in the test job are the gate.
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install dependencies
+        run: bun ci
+
+      - name: Build SQON, the connection machine and the SDK
+        run: |
+          bun run build:sqon
+          bun run build:connection
+          bun run build:sdk
+
+      - name: Run the suites in the page
+        run: bun run v3:runtime:chromium:suites
 
   test-node:
     name: Test Node

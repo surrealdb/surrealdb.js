@@ -1,5 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidDecimalError } from "../errors.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { DECIMAL_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
 
@@ -151,6 +152,11 @@ export class Decimal extends Value {
         fracStr = fracStr.slice(0, end);
 
         return fracStr === "" ? `${sign}${absInt}` : `${sign}${absInt}.${fracStr}`;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text with the `dec` suffix. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(`${this.toString()}dec`, Colour.yellow, options);
     }
 
     /** Returns the integer part of the number */

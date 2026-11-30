@@ -131,10 +131,6 @@ run(
         tests: [
             {
                 name: "reconnect on disconnect: the client reconnects, and its session is restored",
-                server: {
-                    from: "3.0.0",
-                    reason: "3.0.0-alpha does not yet restore a session's variables after a reconnect to a 2.x server",
-                },
                 run: Effect.gen(function* () {
                     if (committedLayers === undefined) return;
                     const folder = mkdtempSync(join(tmpdir(), "surreal-reconnect-"));

@@ -1,5 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidRecordIdError } from "../errors.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { isValidIdPart, isValidTable } from "../internal/validation.ts";
 import type { WidenRecordIdValue } from "../types/internal.ts";
 import { equals } from "../utils/equals.ts";
@@ -69,6 +70,11 @@ class RecordId<
         const tb = escapeIdent(this._table.name);
         const id = escapeIdPart(this._id);
         return `${tb}:${id}`;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.blue, options);
     }
 
     /**

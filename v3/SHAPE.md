@@ -24,6 +24,8 @@ packages/connection/src/
   call.ts             the call record, its states, the ticket of a send, the evidence of a handshake step,
                       and the only functions that make, move or end them
   machine.ts          phases, gating, generations, cancel, shutdown
+  connection.ts       one connection as a synchronous whole: the machine, the wire, streams,
+                      live routing and heartbeat, driven by one `step`
   frames.ts           request framing and response routing
   streams.ts          streamed query frames
   live.ts             live notification routing and staging
@@ -35,8 +37,22 @@ packages/sdk/src/
   Surreal.ts          the service, its layers and configuration
   Session.ts          sessions, sign-in, restore
   Query.ts            query, queryRows and the record operations
+  StatementResult.ts  the statements of a streamed query, each once it is final (`queryStatements`)
+  Api.ts              the custom API endpoints a database defines, typed by their paths (`api`)
+  RequestTimeout.ts   `Surreal.withRequestTimeout`, a limit for the calls it is piped to
+  QueryList.ts        the list form of `query`: several queries in one request, as a batch
+  Transfer.ts         `import` and `export` under `Capability.Transfer`, `exportModel` under `Capability.Endpoints`
+  Prefixes.ts         the string prefixes `s`, `d`, `r` and `u` (D36)
+  Clauses.ts          the clauses of the record operations, as fields of their options (decision 9)
+  Expr.ts             expressions: conditions written as values, as 2.2.2's `expr`
+  Sql.ts              PostgreSQL and MySQL text, by the server's `pgsql` and `mysql` methods
+  Trace.ts            what a query reports of the graph its statements walked, when asked
+  Helpers.ts          2.2.2's helper types: `Version`, `Nullable`, `DataStream`, `FetchOptions`
+  MergeBindings.ts    `mergeBindings`, which gives the merged bindings and changes neither
+  QueryParams.ts      `queryParams`, the parameters of a `query` or `gql` call
   Transaction.ts      both transaction shapes
   Live.ts             live queries
+  LiveActions.ts      `LIVE_ACTIONS` and `LiveAction`, the one place the actions are named
   errors.ts           every tagged error, the unions and the delivery table
   Brand.ts            the branded names and tokens, and the sealed ids
   Url.ts              the address type of each transport
@@ -45,6 +61,12 @@ packages/sdk/src/
   decoder.ts          Standard Schema decoding, and Effect Schema decoding through a lazy import
   BoundQuery.ts       `BoundQuery` and `surql`, immutable values, and what an operation sends
   telemetry.ts        the span of every public operation
+  Route.ts            where a call goes, and what is checked before it is sent
+  answers.ts          the one reader of a `query` call's answer, a result or failure per statement
+  statements.ts       each statement's leading keyword; a batch's own `BEGIN`, `COMMIT` or `CANCEL` refused
+  body.ts             an operation's body checked against its declared channels (`Exactly`)
+  cleanup.ts          the `cancel` and `KILL` after a step that could not be interrupted
+  parts.ts            the transactions and live queries a session builds on its own route
   transport/
     Transport.ts      the transport contract
     WebSocket.ts      socket adapter, machine driver, supervisor, reconnect
@@ -52,7 +74,13 @@ packages/sdk/src/
   internal/           helpers that are not exported
   schema/index.ts     the `surrealdb/schema` entry: brands.ts, none.ts and values.ts
   promise/index.ts    the `surrealdb/promise` entry
+    client.ts         `SurrealClient`, the core's client run by one `ManagedRuntime`
+    run.ts            how a call runs and settles its Promise from its exit
+    iterate.ts        a stream of the client as an async iterable
+    types.ts          the facade's public types
+    api.ts            the custom API endpoints in the facade
   testing/index.ts    the `surrealdb/testing` entry: a scripted transport and fault injection
+    TestTransport.ts  the scripted transport, `TestTransport`, with no network
 
 packages/node/src-ts/, packages/wasm/src-ts/     the engine transport layers
 packages/tests/surrealdb/
@@ -70,7 +98,7 @@ The core entry is built alone. Every other entry imports the core by the package
 
 | Import | Holds |
 | --- | --- |
-| `surrealdb` | `Surreal`, `SurrealTransport`, `WebSocketTransport`, `HttpTransport`, `Capability`, `Auth`, the brands with their constructors (`Namespace`, `Database`, `AccessName`, `AccessToken`, `RefreshToken`, `LiveQueryId`), the sealed ids as types (`SessionId`, `TransactionId`), `WebSocketUrl`, `HttpUrl` and their guards, the errors and their unions, `delivery`, `deliveryOf`, `isTransactionConflict`, `surql`, `BoundQuery`, `Statement` with `statement`, `ok` and `err`, `Transport` with `connection` and the shapes of each capability, the types `Queryable`, `Transaction`, `TransactionHandle`, `TransactionOptions`, `ConnectionId` and `Subscribable`, and the value types re-exported from `@surrealdb/sqon` |
+| `surrealdb` | `Surreal`, `SurrealTransport`, `WebSocketTransport`, `HttpTransport`, `Capability`, `Auth`, the brands with their constructors (`Namespace`, `Database`, `AccessName`, `AccessToken`, `RefreshToken`, `LiveQueryId`), the sealed ids as types (`SessionId`, `TransactionId`), `WebSocketUrl`, `HttpUrl` and their guards, the errors and their unions, `delivery`, `deliveryOf`, `isTransactionConflict`, `timeoutOf`, `surql`, `BoundQuery`, `Statement` with `statement`, `ok` and `err`, `Transport` with `connection` and the shapes of each capability, the types `Queryable`, `Transaction`, `TransactionHandle`, `TransactionOptions`, `ConnectionId`, `Subscribable`, `StatusView` and `RenewalFailure`; `expr` and the expression types, `LIVE_ACTIONS`, `mergeBindings` and `queryParams`, the prefixes `s`, `d`, `r` and `u`, the helper types `Version`, `VersionInfo`, `Nullable`, `DataStream` and `FetchOptions`, `serverFeatures`, and the types of the clauses, the custom API, the SQL dialects, the trace and the transfers; and the value types re-exported from `@surrealdb/sqon` |
 | `surrealdb/schema` | Effect Schema codecs for the SurrealDB value types, and `NoneAsAbsent` |
 | `surrealdb/promise` | `SurrealClient` and the same errors |
 | `surrealdb/testing` | `TestTransport` and the fault-injection controls |
@@ -80,7 +108,7 @@ The examples in `packages/tests/surrealdb/typecheck/target` use these names agai
 
 ## The machine's contract
 
-Settled for the life of a call, the send boundary, the handshake's evidence and the owner of every value, and implemented in `packages/connection/src`. Request framing, streamed query frames, live notifications and the heartbeat are implemented beside it, in their own modules, each taking the ids of one machine; the machine's `step` does not drive them yet. To come, through the driver: a `frame` input and an encoded write, a `tick` input and a `wake-at` command, the close reasons `pong-timeout` and `ping-failed`, `Reply.error` narrowed to the framing's `CallError`, and a call bound to one socket while the machine is `ready`, which `query_cancel` and the heartbeat's `ping` need.
+Settled for the life of a call, the send boundary, the handshake's evidence and the owner of every value, and implemented in `packages/connection/src`. Request framing, streamed query frames, live notifications and the heartbeat are implemented beside it, in their own modules, each taking the ids of one machine, and `connection.ts` drives them all with one `step`: a `frame` input of the bytes read, a `tick` input and a `wake-at` command for the one time the driver must wake at, and requests the machine frames itself, so the driver sends bytes and reads bytes. A ping and a `query_cancel` are the machine's own calls, bound to their socket; the heartbeat ends a socket with `pong-timeout` or `ping-failed`.
 
 ```ts
 export type Phase = "connecting" | "handshaking" | "ready" | "closed";
@@ -163,10 +191,11 @@ Settled in `packages/sdk/src/transport/Transport.ts`. A transport offers:
 - `request(call)`, of type `TransportRequest`: one `Call`, an RPC method of 2.2.2 with its parameters, session and transaction, answered with `unknown` or failing with `TransportFailure | ServerFailure`. A `Call` may carry its own `timeout`, and an optional `compensate`: a pure function from a late answer to the one call that undoes it, sent once when the answer comes after the deadline. A `CheckedCall` carries a `recheck` as well, which the transport runs in the turn it is about to write the call; the call fails with the check's `SurrealUsageError`, unsent, when it gives one. A plain `Call` cannot fail with `SurrealUsageError`, which the client gives before a call reaches its transport.
 - `copy(value)`: required. The value as the server would receive it now, a round trip through the codec the connection writes with. A session keeps its variables as `copy` gives them. It throws the codec's error for a value the codec cannot carry.
 - `supports(feature)`: what this server's version allows. The `feature` is one of the fixed list of version-gated features.
+- `session(id)`: required. What the transport holds of a session, a `SessionView`, as a `Subscribable` to read and to watch, or `undefined` for a session it never attached or has detached. The client reads a session's state from it (N03, ruling 4).
 - `status`: the connection's state, as a `Subscribable`.
-- Optionally `ready`, `health`, `credentials` and `restores`: the stream of `Restored`, one report for each session restored after a reconnect, with how it was authenticated, the `refusals` of each way that did not work, the restore calls the server refused as `DroppedRestore` in `dropped`, and the tokens a restore gave it.
+- Optionally `ready`, `health`, `credentials` and `restores`: the stream of `Restored`, one report for each session restored after a reconnect, with how it was authenticated, the `refusals` of each way that did not work, the restore calls the server refused as `DroppedRestore` in `dropped`, and the tokens a restore gave it. Also optional, `failures`: the stream of each failure of an attempt to make the socket ready, as it happens, the last replayed to a late reader, 2.2.2's `error` event; the WebSocket transport has it, HTTP and the engines leave it out.
 
-The client shows these reports on `Connection.status`, a `StatusView`: the connection's state as a `Subscribable`, and `restored`, a read-only `Subscribable` of the last report of each session, latest first. `typecheck/transport/restored.ts` holds each of the three types with equality.
+The client shows these reports on `Connection.status`, a `StatusView`: the connection's state as a `Subscribable`, `restored`, a read-only `Subscribable` of the last report of each session, latest first, `failure`, a read-only `Subscribable` of the last failure to connect, `undefined` until one failed, and `renewal`, a read-only `Subscribable` of the last renewal before expiry that failed, a `RenewalFailure` with its session and cause, `undefined` until one failed (ruling 4). `typecheck/transport/restored.ts` holds each of the three types with equality, and the view to those members and no other (`viewKeys`).
 
 What only some transports can do is not on this contract. Each is a capability, a service of its own that the transport's layer provides beside the transport, whose value holds the granting transport's `ConnectionId`:
 
@@ -176,10 +205,12 @@ What only some transports can do is not on this contract. Each is a capability, 
 | `Capability.Sessions` | `attach`, `detach(session)` | yes | no | yes |
 | `Capability.Transactions` | `begin(session, options?)`, a `TransactionBegin`, which can fail with `SurrealUnsupportedFeatureError`; `commit` and `cancel`. `BeginOptions` gives a `begin` its own `timeout`; `CheckedBeginOptions` adds a `recheck`, and only that form can fail with `SurrealUsageError` | yes | no | yes |
 | `Capability.Streaming` | `stream(call)`, a `StreamRequest`: one call, many frames, pulled by the reader where the transport can be pulled. A `CheckedCall` is checked as `request` checks it, and only it can fail with `SurrealUsageError` | yes | no | yes |
+| `Capability.Endpoints` | `request(request)`: one request to an HTTP endpoint of the server beside `/rpc`, such as `/import`, `/export` and `/ml/export`, with the session's namespace, database and token. It fails with `SurrealConnectionUnavailableError`, `SurrealEndpointTerminatedError` or `SurrealTimeoutError` | yes | yes | no |
+| `Capability.Transfer` | `via`: how the transport carries an import and an export of SurrealQL, which need it in place of `Capability.Endpoints`; a model export still needs `Capability.Endpoints`. An embedded engine carries them through its own import and export functions | yes | yes | yes |
 
-The layer types are `WebSocketTransportLayer` (every capability, no error, no requirement), `HttpTransportLayer` (none of the four) and `EngineTransportLayer` (the engine's capabilities named one by one, and `SurrealConnectError`). `typecheck/transport/transport.ts` asserts each channel of each with equality. A transport lane checks its implementation against these with `Transport.Channels` before it widens it to the published signature.
+The layer types are `WebSocketTransportLayer` (every capability, no error, no requirement), `HttpTransportLayer` (none of the four capabilities of a connection, and `Capability.Endpoints` and `Capability.Transfer`) and `EngineTransportLayer` (the engine's capabilities named one by one, and `SurrealConnectError`). `typecheck/transport/transport.ts` asserts each channel of each with equality. A transport lane checks its implementation against these with `Transport.Channels` before it widens it to the published signature.
 
-These four are the capabilities settled so far. `Capability.All` names them together. The parity inventory adds one for each further operation that some transport lacks. At 2.2.2 those are refresh tokens and model export, which WebSocket and HTTP have and the embedded engines lack. An engine's layer therefore names its capabilities one by one and never uses `Capability.All`.
+These six are the capabilities settled so far. `Capability.All` names them together. The parity inventory adds one for each further operation that some transport lacks. At 2.2.2 those are refresh tokens and model export, which WebSocket and HTTP have and the embedded engines lack. An engine's layer therefore names its capabilities one by one and never uses `Capability.All`.
 
 An operation that uses a capability compares its `ConnectionId` with its client's transport's, by reference, before anything is sent, and fails with `SurrealUsageError` of reason `other-connection` otherwise (decision 30).
 
@@ -196,13 +227,17 @@ Settled in `packages/sdk/src/Statement.ts` (decision 11, `v3/TYPES.md` technique
 | `SurrealConnectionUnavailableError` | Closed, or reconnecting gave up, before the call was written | No | `never-sent` |
 | `SurrealUnsupportedFeatureError` | This server's version cannot do this | No | `never-sent` |
 | `SurrealUsageError` | Used where it cannot work, such as a transaction's handle after its end | No | `never-sent` |
-| `SurrealEncodeError` | A value failed the strict wire check or a request decoder | No | `never-sent` |
+| `SurrealEncodeError` | A value failed the strict wire check or a request decoder, or an input was refused before it was sent: a model's name or version that is not one path segment, a header `fetch` would refuse, a sign-in that names a database without its namespace, or, from an untyped caller, a query that is neither text nor a `BoundQuery`, `run` arguments that are not a list, or an `authenticate` token that is not one | No | `never-sent` |
+| `SurrealExpressionError` | An expression could not be written: `expr` was given one that says it cannot be, or that threw | No | `never-sent` |
 | `SurrealAuthResolverError` | The application's credentials provider failed | No | `never-sent` |
 | `SurrealTimeoutError` | The request timeout passed | Its `sent` field says | `by-sent-field` |
 | `SurrealCallTerminatedError` | The call was written and its connection then ended | Yes. Outcome unknown | `outcome-unknown` |
+| `SurrealEndpointTerminatedError` | A request to an HTTP endpoint beside `/rpc` was sent and then failed below HTTP, or its transport closed | Yes. Outcome unknown | `outcome-unknown` |
 | `SurrealTransactionOutcomeUnknownError` | A commit was written and not acknowledged | Yes. Read back first | `outcome-unknown` |
 | `SurrealProtocolError` | The client could not read the server's frame | Yes. Outcome unknown | `outcome-unknown` |
 | `SurrealHttpError` | An HTTP failure outside the RPC envelope. `retryAfter`, when present, is the wait the server's `Retry-After` header named; the call is not sent again for it | Yes. Outcome unknown | `outcome-unknown` |
+| `SurrealUnsuccessfulApiError` | A custom API endpoint answered with a status outside 200 to 299 a call that asked for its body alone (`value: true`). It carries the whole response | Yes. The endpoint ran | `answered` |
+| `SurrealImportError` | An import ran and some of its statements did not apply; it holds their errors, up to the first hundred, and how many failed. Every statement not reported was applied | Yes | `answered` |
 | `SurrealAuthenticationError` | The server rejected a sign-in, sign-up or token | Yes | `answered` |
 | `SurrealDecodeError` | The answer did not fit the decoder | Yes. The statement ran | `answered` |
 | `SurrealLiveClosedError` | A live query ended: `killed`, `disconnected`, `overflow`, `restart-failed` | Yes | `answered` |
@@ -210,13 +245,13 @@ Settled in `packages/sdk/src/Statement.ts` (decision 11, `v3/TYPES.md` technique
 
 The last column is the `delivery` table in `errors.ts`. The compiler rejects the table unless it has one entry for every tag. `deliveryOf(error)` returns `never-sent`, `outcome-unknown` or `answered`, and decides a timeout by its `sent` field. A call that was never sent is always safe to send again.
 
-`StartupFailure` is what building the client's layer can fail with. What it holds for a failure after the socket has opened, such as selecting the namespace or setting a variable, is not settled by a decision yet. The `client` lane settles it, and the equality test of the layer's error then holds it.
+`StartupFailure` is what building the client's layer can fail with. It is `SurrealConnectError`, `SurrealUnsupportedVersionError`, `SurrealAuthenticationError` or `SurrealAuthResolverError`. A failure after the socket has opened, such as selecting the namespace or setting a variable, is a `SurrealConnectError` whose `cause` is the call's failure: the server was reached, and the client did not connect (`Surreal.ts`, `startupOf`). `typecheck/client/errors.ts` holds the union with equality (`startup`).
 
 No error says that a transport cannot do something. That is a capability the transport's layer does not provide, and the call does not compile (decision 30).
 
 A transaction conflict is a `SurrealQueryError` whose detail kind is `TransactionConflict`. Any statement can raise one. `isTransactionConflict` classifies it and says nothing of what was applied. The SDK repeats a conflict only for a unit it made atomic, with the `retryConflicts` option of `transaction([...])` and of `withTransaction` (decision 37). `query` has no such option: in a query of several statements that are not one transaction, the statements before the failing one may have been applied, and trying it again applies them twice. The database undoes only its own writes: whatever else a body of `withTransaction` does is done again when it is tried again.
 
-Every field that names a member of a known set has that set's type. The server's details are the unions of 2.2.2, one for each kind that 2.2.2 types, and the reader of a frame gives `undefined` for a detail it does not know. A thrown error and an internal one carry the open shape every detail has on the wire, and `SurrealServerInternalError.kind` is the kind as the server sent it. The reasons of `SurrealUsageError` and `SurrealProtocolError` are `usageReasons` and `protocolReasons`, and the method of a terminated call is one of `rpcMethods`. The `delivery` table is frozen. `rpcMethods` are the methods as 2.2.2 sends them; `LIVE SELECT` and `KILL` are sent as `query`. 2.2.2 also chains a server error to the inner error that caused it (`ServerError.cause`); the ten server tags do not carry that chain yet, and the `client` lane settles it with the reader of a frame.
+Every field that names a member of a known set has that set's type. The server's details are the unions of 2.2.2, one for each kind that 2.2.2 types, and the reader of a frame gives `undefined` for a detail it does not know. A thrown error and an internal one carry the open shape every detail has on the wire, and `SurrealServerInternalError.kind` is the kind as the server sent it. The reasons of `SurrealUsageError` and `SurrealProtocolError` are `usageReasons` and `protocolReasons`, and the method of a terminated call is one of `rpcMethods`. The `delivery` table is frozen. `rpcMethods` are the methods as 2.2.2 sends them; `LIVE SELECT` and `KILL` are sent as `query`. 2.2.2 also chains a server error to the inner error that caused it (`ServerError.cause`); each server tag keeps that chain as `cause`, a read-only `ServerErrorCause` (`ServerFields.cause`), which the reader of a frame reads to at most 32 causes.
 
 ## What 2.x code goes away
 

@@ -54,7 +54,7 @@ const scripted = (script: Script = {}) =>
     Effect.gen(function* () {
         const seen: Array<Readonly<Record<string, unknown>>> = [];
         const notifications = yield* Queue.unbounded<Uint8Array | null>();
-        const counts = { pulls: 0, closes: 0, interrupted: 0 };
+        const counts = { pulls: 0, closes: 0, interrupted: 0, transfers: 0 };
         const native: NativeEngine = {
             version: script.version ?? "surrealdb-4.0.0",
             execute: (payload) =>
@@ -81,6 +81,15 @@ const scripted = (script: Script = {}) =>
                     counts.interrupted += 1;
                 }),
             ),
+            import: () =>
+                Effect.sync(() => {
+                    counts.transfers += 1;
+                }),
+            export: () =>
+                Effect.sync(() => {
+                    counts.transfers += 1;
+                    return "";
+                }),
         };
         return { native, seen, notifications, counts };
     });
@@ -780,5 +789,27 @@ describe("closing an embedded engine with a call in flight (A-R14)", () => {
             }),
         );
         expect(reasonOf(exit)).toBe("closed");
+    });
+});
+
+describe("an import or an export handed to an embedded engine", () => {
+    test("is checked again when handed over: a refusal hands the engine nothing", async () => {
+        const result = await run(
+            Effect.gen(function* () {
+                const engine = yield* opened();
+                const via = engine.shapes.transfer.via;
+                if (via.kind !== "engine") return undefined;
+                const refused = new SurrealUsageError({ reason: "session-closed" });
+                const request = { recheck: () => refused, timeout: "1 minute" } as const;
+                const imported = yield* Effect.flip(via.import("CREATE a;", request));
+                const exported = yield* Effect.flip(via.export(new Uint8Array([0xa0]), request));
+                const allowed = { recheck: () => undefined, timeout: "1 minute" } as const;
+                yield* via.import("CREATE a;", allowed);
+                return { imported, exported, transfers: engine.counts.transfers };
+            }),
+        );
+        expect(result?.imported).toEqual(new SurrealUsageError({ reason: "session-closed" }));
+        expect(result?.exported).toEqual(new SurrealUsageError({ reason: "session-closed" }));
+        expect(result?.transfers).toBe(1);
     });
 });

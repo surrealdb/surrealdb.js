@@ -59,6 +59,42 @@ export function formatDate(days: number): string {
     return `${yyyy}-${pad2(month)}-${pad2(day)}`;
 }
 
+/** The latest whole second `Date` holds, either side of 1970: 8.64e15 milliseconds */
+export const DATE_SECONDS_LIMIT = 8_640_000_000_000n;
+
+/**
+ * `seconds` since 1970 as `Date.prototype.toISOString` writes a whole second, for any count of
+ * seconds, where `Date` holds only those within `DATE_SECONDS_LIMIT` and throws a `RangeError`
+ * past them: `YYYY-MM-DDTHH:MM:SS.000Z`, with a sign and at least six digits for a year outside
+ * 0 to 9999. The era is a bigint, so the date is exact however far the moment is.
+ */
+export function formatIsoSeconds(seconds: bigint): string {
+    const day = BigInt(SECONDS_PER_DAY);
+    const floorDiv = (n: bigint, d: bigint): bigint => (n % d < 0n ? n / d - 1n : n / d);
+    const days = floorDiv(seconds, day);
+    const time = Number(seconds - days * day);
+    // Hinnant's `civil_from_days`, as `civilFromDays` above, with the era kept as a bigint
+    const z = days + 719468n;
+    const era = floorDiv(z, 146097n);
+    const doe = Number(z - era * 146097n);
+    const yoe = Math.floor(
+        (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+    );
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    const dd = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const mm = mp < 10 ? mp + 3 : mp - 9;
+    const year = BigInt(yoe) + era * 400n + (mm <= 2 ? 1n : 0n);
+    const yyyy =
+        year >= 0n && year <= 9999n
+            ? String(year).padStart(4, "0")
+            : `${year < 0n ? "-" : "+"}${String(year < 0n ? -year : year).padStart(6, "0")}`;
+    const hh = pad2(Math.floor(time / 3600));
+    const mi = pad2(Math.floor(time / 60) % 60);
+    const ss = pad2(time % 60);
+    return `${yyyy}-${pad2(mm)}-${pad2(dd)}T${hh}:${mi}:${ss}.000Z`;
+}
+
 /**
  * The days of a `YYYY-MM-DD` date, which may carry a sign and more year digits.
  */

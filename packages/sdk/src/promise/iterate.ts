@@ -112,7 +112,13 @@ export class Loop<A, E> implements AsyncIterator<A> {
         }
         const open = this.#open;
         if (open === undefined) {
-            return this.runner.run(this.#start(), this.#callOptions(undefined)).then(
+            // The stream is opened under the call's own `requestTimeout`, which its requests
+            // read as they are sent: the limit of an operation streamed, as of one awaited.
+            const opening: CallOptions = {
+                signal: this.options?.signal,
+                requestTimeout: this.options?.requestTimeout,
+            };
+            return this.runner.run(this.#start(), opening).then(
                 (started) => {
                     // `return` came while the loop was opening: close what was opened.
                     if (this.#done) return this.runner.release(started.scope).then(() => finished);

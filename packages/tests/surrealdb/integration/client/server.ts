@@ -10,12 +10,15 @@ export interface Server {
     readonly port: number;
     readonly version: string;
     readonly stop: () => Promise<void>;
+    /** Stops the server's process answering, as a server that hangs, until `resume`. */
+    readonly pause: () => void;
+    readonly resume: () => void;
 }
 
 const executable = import.meta.env.SURREAL_EXECUTABLE_PATH ?? "surreal";
 
-/** Starts a server and waits until its health endpoint answers. */
-export const start = async (): Promise<Server> => {
+/** Starts a server, with `args` added to its command, and waits until its health endpoint answers. */
+export const start = async (args: ReadonlyArray<string> = []): Promise<Server> => {
     const port = await getPort();
     const versionText = await new Response(spawn([executable, "version"]).stdout).text();
     const process: Subprocess = spawn(
@@ -29,6 +32,7 @@ export const start = async (): Promise<Server> => {
             "root",
             "--pass",
             "root",
+            ...args,
         ],
         { stdout: "ignore", stderr: "ignore" },
     );
@@ -50,8 +54,12 @@ export const start = async (): Promise<Server> => {
         port,
         version: versionText.trim(),
         stop: async () => {
+            // A paused process ends only once it runs again.
+            process.kill("SIGCONT");
             process.kill();
             await process.exited;
         },
+        pause: () => process.kill("SIGSTOP"),
+        resume: () => process.kill("SIGCONT"),
     };
 };

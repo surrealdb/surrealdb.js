@@ -9,6 +9,7 @@
  * rule over any answer.
  */
 import { describe, expect, test } from "bun:test";
+import { Duration } from "@surrealdb/sqon";
 import { Effect, Exit } from "effect";
 import fc from "fast-check";
 import { causeOf, readAnswers, resultsOf, single } from "../../../../sdk/src/answers.ts";
@@ -30,7 +31,17 @@ const aborted = failed("Query", "NotExecuted", "Cannot COMMIT: aborted due to a 
 describe("reading an answer", () => {
     test("one entry for each statement: its result, or the server's failure naming it", () => {
         const answers = read([ok(1), failed("Thrown", undefined, "no")]);
-        expect(answers[0]).toStrictEqual({ ok: true, value: 1 });
+        expect(answers[0]).toStrictEqual({
+            ok: true,
+            value: 1,
+            stats: {
+                recordsReceived: -1,
+                bytesReceived: -1,
+                recordsScanned: -1,
+                bytesScanned: -1,
+                duration: Duration.parseFloat("1µs"),
+            },
+        });
         const second = answers[1];
         expect(second?.ok).toBe(false);
         expect(second?.ok === false && second.error).toBeInstanceOf(SurrealThrownError);
@@ -194,5 +205,35 @@ describe("the rule, over any answer", () => {
                     : Exit.isSuccess(exit) && exit.value.length === entries.length;
             }),
         );
+    });
+});
+
+describe("the server's time for each statement (ruling 5 of the second review, 2.2.2 QueryStats)", () => {
+    const counts = { recordsReceived: -1, bytesReceived: -1, recordsScanned: -1, bytesScanned: -1 };
+
+    test("an answer, kept or failed, carries the time the server reports, and -1 for every count", () => {
+        const answers = read([
+            { status: "OK", result: 1, time: "152.25µs" },
+            { status: "ERR", result: "no", time: "2.5ms", kind: "Thrown" },
+        ]);
+        expect(answers[0]?.stats).toStrictEqual({
+            ...counts,
+            duration: Duration.parseFloat("152.25µs"),
+        });
+        expect(answers[1]?.stats).toStrictEqual({
+            ...counts,
+            duration: Duration.parseFloat("2.5ms"),
+        });
+        expect(answers[1]?.stats?.duration.milliseconds).toBe(2n);
+    });
+
+    test("an entry with no time, or one that is not a duration, has no stats and is still read", () => {
+        const answers = read([
+            { status: "OK", result: 1 },
+            { status: "OK", result: 2, time: "soon" },
+            { status: "OK", result: 3, time: 5 },
+        ]);
+        expect(answers.map((answer) => (answer.ok ? answer.value : undefined))).toEqual([1, 2, 3]);
+        expect(answers.map((answer) => "stats" in answer)).toEqual([false, false, false]);
     });
 });

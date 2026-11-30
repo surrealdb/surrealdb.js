@@ -17,7 +17,10 @@ import {
     addressOf,
     consumerManifest,
     consumerWorkspace,
+    githubSource,
     judge,
+    nodeCommand,
+    pnpmCommand,
 } from "../../../../../scripts/v3-link.ts";
 
 const root = resolve(import.meta.dir, "../../../../..");
@@ -127,4 +130,22 @@ describe("v3:link", () => {
         expect(judge('{"client":"true"}', checks)[0]?.passed).toBe(false);
         expect(judge("not json", checks).every(({ passed }) => !passed)).toBe(true);
     });
+});
+
+describe("v3:link runs under the Node version it is given", () => {
+    test("with --node, Node and pnpm both run under that version through fnm", () => {
+        expect(nodeCommand("22.19.0")).toEqual(["fnm", "exec", "--using=22.19.0", "--", "node"]);
+        expect(pnpmCommand("22.19.0")).toEqual(["fnm", "exec", "--using=22.19.0", "--", "pnpm"]);
+    });
+
+    test("without it, the node and pnpm on the path", () => {
+        expect(nodeCommand(undefined)).toEqual(["node"]);
+        expect(pnpmCommand(undefined)).toEqual(["pnpm"]);
+    });
+});
+
+test("--repo names the repository a remote install fetches from", () => {
+    expect(addressOf(githubSource("owner/fork"), "abc")).toBe(
+        "github:owner/fork#abc&path:/packages/sdk",
+    );
 });

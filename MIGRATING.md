@@ -9,7 +9,7 @@
 
 The entries are `surrealdb` and `surrealdb/promise`, beside `surrealdb/schema` and `surrealdb/testing`; the 2.x API is gone. Each example in this guide is compiled by `packages/tests/surrealdb/typecheck/promise/migrating.ts`, under the same heading.
 
-This guide maps every 2.x call in [`v3/PARITY.md`](v3/PARITY.md): each function, method and option. The types, which have no call, and the test files have their rows there.
+This guide maps every 2.x call in [`v3/PARITY.md`](v3/PARITY.md): each function, method and option, and each type. The test files have their rows there. `bun run v3:migrating` fails when a row of `v3/PARITY.md` has no line here.
 
 The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 
@@ -27,13 +27,18 @@ The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 | Plain strings for namespace, database, access, tokens and live ids | Brands: `Namespace("app")`, `Database("main")`, `AccessName(...)`, `AccessToken(Redacted.make(...))`, `LiveQueryId(...)` (decision 29) |
 | A password as a string | `Redacted.make("...")`, so that it never prints |
 | An operation the engine cannot do throws `UnsupportedFeatureError` | A capability. Over HTTP, `live`, `queryRows`, `withTransaction` and `newSession` do not compile (decision 30) |
+| `package.json#exports`: `import`, `require` and `node` conditions | One `types` and one `default` condition for each entry. ESM only (decision 7): a CommonJS program loads the package with `require` of an ES module, from Node 22.19. No `node` export condition is needed: each value class renders itself for `util.inspect`, as the `node` build of 2.2.2 rendered it |
 | `.signal(abort)` | Effect: interruption. Facade: `{ signal }` in any call's options |
-| `.requestTimeout(ms)` | The layer's `requestTimeout`, which fails with `SurrealTimeoutError` and says whether the call was sent. Effect: `Effect.timeout` around a call. Facade: `{ timeout }` in any call's options |
+| `.requestTimeout(ms)` | `Surreal.withRequestTimeout(limit)` piped to the call: a duration, or `"none"` for 2.2.2's `0`, in place of the layer's `requestTimeout`; it fails with `SurrealTimeoutError` and says whether the call was sent. `Effect.timeout` around a call only shortens. Facade: `{ requestTimeout }` in the call's options; `{ timeout }` abandons the call |
 | A call written to a socket that dropped is sent again | It fails with `SurrealCallTerminatedError` and is never repeated (decision 17). Repeat a read with `Effect.retry` |
 | An HTTP call answered 503 is sent once more | It is never sent again: it may have run. It fails with `SurrealHttpError`, whose `retryAfter` is the wait the server's `Retry-After` header named, when it named one. Wait that long in your own `Effect.retry` if the call is safe to repeat |
 | A streamed query over WebSocket has no deadline | It is under the request timeout, as every other call is |
 | A call made before the connection is ready waits for it | With `startup: "background"`, a start that fails because the connection never became ready fails `startup`, and every later call fails with `SurrealConnectionUnavailableError` of reason `startup-failed`; nothing more is sent |
 | Authenticating as another identity keeps the earlier refresh token | It lets go of it: a restore after a reconnect uses the new identity's token and spends nothing of the old one |
+
+## Runtimes
+
+3.0 is ESM only and needs Node 22.19 or later, as Effect does; a CommonJS program loads it with `require` of an ES module. The same program, through both APIs and over WebSocket and HTTP, runs against a real server on Node 22.19, Bun, Deno, headless Chromium and, as a smoke test, Cloudflare's `workerd`: `bun run v3:runtime:<runtime>`, in CI on every push. The test suites themselves run under Bun. React Native is not tested. Node 22.19 does not parse `await using`: write `try` and `finally` there, or let TypeScript lower it.
 
 ## Connecting
 
@@ -70,18 +75,18 @@ SurrealClient.connect(
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
-| `new Surreal()` then `connect(url, options)` | Build `Surreal.layerWebSocket(url, config)` or `Surreal.layerHttp(url, config)`, or `Surreal.layer(config)` over a transport's layer. Give the address with its `/rpc` path for now: 2.2.2 appended it, and decision 34 as ruled keeps that, but 3.0 does not append it yet, and an address without it does not connect | `SurrealClient.connect(url, options)`, or `SurrealClient.connect(layer)`, with the same address | todo |
+| `new Surreal()` then `connect(url, options)` | Build `Surreal.layerWebSocket(url, config)` or `Surreal.layerHttp(url, config)`, or `Surreal.layer(config)` over a transport's layer. An address whose path does not end `/rpc` gets it appended, as 2.2.2 does (ruling 10), and a mount path is kept | `SurrealClient.connect(url, options)`, or `SurrealClient.connect(layer)`, with the same address | done |
 | `Surreal#close` | Close the scope the layer was built in, for example the end of `Effect.provide` | `db.close()`, or `await using db` | done |
-| `Surreal#ready` | With the default `startup: "connected"`, the layer is built once the first connection is ready | `connect` resolves once the first connection is ready | todo |
+| `Surreal#ready` | With the default `startup: "connected"`, the layer is built once the first connection is ready | `connect` resolves once the first connection is ready | done |
 | `Surreal#status` | `db.status.current`; `db.status.changes` to watch. It cannot be set (decision 35) | `db.status()`; `db.statusChanges()` to watch | done |
-| `Surreal#isConnected` | `db.status.current`, compared with `"connected"` | `(await db.status()) === "connected"` | todo |
-| `Surreal#subscribe` (`connecting`, `connected`, `reconnecting`, `disconnected`, `error`) | `Stream.runForEach(db.status.changes, ...)` | `for await (const status of db.statusChanges())` | todo |
+| `Surreal#isConnected` | `db.status.current`, compared with `"connected"` | `(await db.status()) === "connected"` | done |
+| `Surreal#subscribe` (`connecting`, `connected`, `reconnecting`, `disconnected`, `error`) | `Stream.runForEach(db.status.changes, ...)`; `error` is `db.status.failure.changes`, each failure to connect, and `db.status.renewal.changes`, each renewal before expiry that failed | `for await (const status of db.statusChanges())`; `db.failureChanges()`, `db.renewalChanges()` | done |
 | `Surreal#health` | `db.health` | `db.health()` | done |
 | `Surreal#version` | `db.version` | `db.version()` | done |
-| `Surreal#isFeatureSupported` | Not yet in 3.0. A feature the server's version lacks fails with `SurrealUnsupportedFeatureError` | Same | todo |
-| `Surreal#import`, `SurrealRequestScope#import` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `Surreal#export`, `SurrealRequestScope#export` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `Surreal#exportModel`, `SurrealRequestScope#exportModel` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `Surreal#isFeatureSupported` | `db.supports(feature)`, by 2.2.2's version gates. A call the server's version cannot make fails with `SurrealUnsupportedFeatureError`; what a transport cannot do is a capability (decision 30) | `db.supports(feature)` | done |
+| `Surreal#import`, `SurrealRequestScope#import` | `db.import(text)`: text, bytes, a `Blob` or a `ReadableStream`, under `Capability.Transfer` (WebSocket, HTTP and the embedded engines). Statements that failed are `SurrealImportError`. `SurrealRequestScope#import` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.import(text)` | done |
+| `Surreal#export`, `SurrealRequestScope#export` | `db.export({ tables: ["person"] })`, the text, under `Capability.Transfer`. `SurrealRequestScope#export` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.export({ tables: ["person"] })` | done |
+| `Surreal#exportModel`, `SurrealRequestScope#exportModel` | `db.exportModel({ name, version })`, the bytes, under `Capability.Endpoints`. `SurrealRequestScope#exportModel` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.exportModel({ name, version })` | done |
 | `createRemoteEngines` | Removed: a transport is a layer chosen in code (decision 15) | The URL form chooses it by the scheme | removed |
 | `@surrealdb/node.createNodeEngines` | `Layer.provideMerge(Surreal.layer(config), NodeEngine.layer({ storage }))`, from `@surrealdb/node` | `SurrealClient.connect` of that layer | done |
 | `@surrealdb/node.engineVersion` | `NodeEngine.version` | `db.runEffect(NodeEngine.version)` | done |
@@ -93,8 +98,8 @@ SurrealClient.connect(
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
-| `ConnectOptions.namespace`, `ConnectOptions.database` | `namespace: Namespace(...)`, `database: Database(...)` in the layer's config | The same, in `connect`'s options | todo |
-| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked again after every reconnect, so it must be safe to repeat | `auth`, which also takes a function that returns credentials or a Promise of them | todo |
+| `ConnectOptions.namespace`, `ConnectOptions.database` | `namespace: Namespace(...)`, `database: Database(...)` in the layer's config | The same, in `connect`'s options | done |
+| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked when the session is made and again when its token is refused or no longer valid, so it must be safe to repeat | `auth`, which also takes a function that returns credentials or a Promise of them | done |
 | `ConnectOptions.reconnect`, `ReconnectOptions.enabled` | `reconnect`, a `Schedule`. `Schedule.recurs(0)` does not reconnect. HTTP has no reconnect, and the option does not compile there | The same, in `connect`'s options | done |
 | `ConnectOptions.reconnect` under `Surreal.layer` | `Surreal.layer(config)` takes no `reconnect`: the transport's layer reconnects, so give the schedule to `WebSocketTransport.layer(url, { reconnect })`, or use `Surreal.layerWebSocket` | `connect` of a layer built so | done |
 | `ReconnectOptions.attempts` | `Schedule.recurs(n)` | The same | done |
@@ -102,16 +107,16 @@ SurrealClient.connect(
 | `ReconnectOptions.retryDelayMax` | `Schedule.modifyDelay` | The same | done |
 | `ReconnectOptions.retryDelayJitter` | `Schedule.jittered` | The same | done |
 | `ReconnectOptions.catch` | The schedule's input is the attempt's failure; `Schedule.while` decides | The same | done |
-| `ConnectOptions.requestTimeout` | `requestTimeout` in the layer's config: `SurrealTimeoutError`, with `sent` | The same; a call's own `timeout` abandons the call and rejects with a `DOMException` named `TimeoutError` | todo |
-| `ConnectOptions.pingInterval`, `pongTimeout`, `DriverOptions.pingInterval`, `pongTimeout` | `heartbeat: { interval, timeout }` in `WebSocketTransport.layer`'s options | The layer form of `connect` | todo |
-| `ConnectOptions.versionCheck` | `checkVersion` in the transport's options | The layer form of `connect` | todo |
-| `ConnectOptions.invalidateOnExpiry`, `ConnectOptions.expiryMargin` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `ConnectOptions.retry`, `RetryOptions.*` | `Effect.retry` around the call, with a `Schedule`. A conflict is repeated for an atomic unit only: `retryConflicts` (decision 37) | `retryConflicts` on `transaction` and `withTransaction`; a loop of the caller's own otherwise | todo |
-| `DriverOptions.websocketImpl` | `dial` in `WebSocketTransport.layer`'s options | The layer form of `connect` | todo |
-| `DriverOptions.fetchImpl`, `FetchOptions.*` | `fetch` in `HttpTransport.layer`'s options. Your own `fetch` sets what it needs on each request | The layer form of `connect` | done for `FetchOptions`, todo for `fetchImpl` |
-| `DriverOptions.codecs`, `codecOptions`, `shaped` | `codecs` in the transport's options | The layer form of `connect` | todo |
-| `DriverOptions.streaming` | `queryRows`, which needs `Capability.Streaming` | `queryRows` | todo |
-| `DriverOptions.engines`, `DriverOptions.fetchOptions` | A transport's layer, chosen in code | The same | todo |
+| `ConnectOptions.requestTimeout` | `requestTimeout` in the layer's config: `SurrealTimeoutError`, with `sent`. As in 2.2.2, it does not apply to `import`, `export` and `exportModel`, which only `Surreal.withRequestTimeout` bounds | The same; a call's own `timeout` abandons the call and rejects with a `DOMException` named `TimeoutError` | done |
+| `ConnectOptions.pingInterval`, `pongTimeout`, `DriverOptions.pingInterval`, `pongTimeout` | `heartbeat: { interval, timeout }` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
+| `ConnectOptions.versionCheck` | `checkVersion` in the transport's options | The layer form of `connect` | done |
+| `ConnectOptions.invalidateOnExpiry`, `ConnectOptions.expiryMargin` | `invalidateOnExpiry` and `expiryMargin`, a `Duration.Input`, in the layer's config: a session is renewed, or invalidated, that long before its access token expires, and a restore after a reconnect reads them as 2.2.2's did. Over `Surreal.layer` they are also the WebSocket transport's own options | The same, in the options of `connect` | done |
+| `ConnectOptions.retry`, `RetryOptions.*` | `Effect.retry` around the call, with a `Schedule`. A conflict is repeated for an atomic unit only: `retryConflicts` (decision 37) | `retryConflicts` on `transaction` and `withTransaction`; a loop of the caller's own otherwise | removed |
+| `DriverOptions.websocketImpl` | `dial` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
+| `DriverOptions.fetchImpl`, `FetchOptions.*` | `fetch` in `HttpTransport.layer`'s options. Your own `fetch` sets what it needs on each request | The layer form of `connect` | done |
+| `DriverOptions.codecs`, `codecOptions`, `shaped` | `codecs` in the transport's options | The layer form of `connect` | done |
+| `DriverOptions.streaming` | `queryRows`, which needs `Capability.Streaming` | `queryRows` | removed |
+| `DriverOptions.engines`, `DriverOptions.fetchOptions` | `engines` is removed: an engine is a transport's layer, chosen in code (decisions 15 and 34). `fetchOptions` is the `fetch` option of `HttpTransport.layer` | The same | done |
 
 ## Sessions and authentication
 
@@ -119,23 +124,24 @@ SurrealClient.connect(
 | --- | --- | --- | --- |
 | `Surreal#newSession` | `db.newSession(options)`, in a `Scope`; needs `Capability.Sessions` | `await db.newSession(options)`, closed with `close()` or `await using` | done |
 | `Surreal#closeSession`, `SurrealSession#closeSession` | Leave the scope `newSession` ran in. A later call fails with `SurrealUsageError`, reason `session-closed` | `session.close()` | done |
-| `SurrealSession#Symbol.asyncDispose` | Leaving the scope | `await using session = await db.newSession()` | todo |
-| `Surreal#sessions` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession#forkSession` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession.of` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `SurrealSession#Symbol.asyncDispose` | Leaving the scope | `await using session = await db.newSession()` | removed |
+| `Surreal#sessions` | Removed: a session is the scope `newSession` or `fork` ran in, and its id is sealed (decision 29) | The same | removed |
+| `SurrealSession#forkSession` | `session.fork`: a new session with this one's selection, variables and authentication, in the caller's scope, under `Capability.Sessions` | `await session.fork()` | done |
+| `SurrealSession.of` | Removed: a session id is sealed and a session is made only by `newSession` or `fork` (decision 29) | The same | removed |
 | `SurrealSession#use` | `session.use({ namespace, database })` | `await session.use({ namespace, database })` | done |
-| `SurrealSession#namespace`, `SurrealSession#database` | Not yet in 3.0 as a property; `query("RETURN session::ns()")` | The same | todo |
+| `SurrealSession#namespace`, `SurrealSession#database` | `session.namespace`, `session.database`: an `Effect` of what the server answered `use`, its defaults included | `await session.namespace()`, `await session.database()` | done |
 | `SurrealSession#set`, `SurrealSession#unset` | `session.set(name, value)`, `session.unset(name)` | `await session.set(name, value)`, `await session.unset(name)` | done |
-| `SurrealSession#parameters` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `SurrealSession#parameters` | `session.variables`: an `Effect` of the session's variables, the SDK's own copy (N16) | `await session.variables()` | done |
 | `SurrealSession#signin`, `SurrealSession#signup` | `session.signin(credentials)`, answering `Tokens` that are `Redacted` | `await session.signin(credentials)` | done |
 | `SurrealSession#authenticate` | `session.authenticate(AccessToken(...))` | `await session.authenticate(token)` | done |
-| `SurrealSession#authenticate(tokens)`, which exchanged a refresh token and answered `Tokens` | Not yet in 3.0: `authenticate` takes an `AccessToken` only | Same | todo |
+| `SurrealSession#authenticate(tokens)`, which exchanged a refresh token and answered `Tokens` | `session.refresh({ access, refresh })`, answering the new `Tokens`; `authenticate` takes an `AccessToken` only | `await session.refresh({ access, refresh })` | done |
 | `SurrealSession#invalidate` | `session.invalidate` | `await session.invalidate()` | done |
-| `SurrealSession#accessToken`, `SurrealSession#isValid`, `SurrealSession#session` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession#revoke`, `SurrealSession#reset` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession#subscribe` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession#withSignal`, `SurrealRequestScope#withSignal` | Interruption | `{ signal }` on each call | todo |
-| `SurrealQueryable#auth` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `SurrealSession#accessToken` | `session.accessToken`, the token the transport holds for the session; `session.tokens` to read and watch the pair | `await session.accessToken()`; `session.tokens()`, `session.tokensChanges()` | done |
+| `SurrealSession#isValid`, `SurrealSession#session` | `session.closed`, an `Effect` that is `true` once the session was detached; `session.id`, the sealed `SessionId`, `undefined` for the connection's own session | `await session.closed()`; `session.id` | done |
+| `SurrealSession#revoke`, `SurrealSession#reset` | `session.revoke(tokens?)`, by default the tokens the client holds, sending nothing when there is no refresh token where 2.2.2 throws; `session.reset`, cleared once the server has answered | `await session.revoke(tokens?)`, `await session.reset()` | done |
+| `SurrealSession#subscribe` (`auth`, `using`) | `Stream.runForEach(session.tokens.changes, ...)` and `Stream.runForEach(session.using.changes, ...)`: the value now, then each change, a restore's and a renewal's included. Nothing to publish to (decision 35) | `for await (const tokens of session.tokensChanges())`, `for await (const selected of session.usingChanges())` | done |
+| `SurrealSession#withSignal`, `SurrealRequestScope#withSignal` | Interruption | `{ signal }` on each call | removed |
+| `SurrealQueryable#auth` | `auth({ decoder })`: the session's `$auth` record | `await db.auth(options?)` | done |
 
 ```ts
 // Effect
@@ -175,7 +181,7 @@ const one = await db.create(new RecordId("person", "ada"), {
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
-| `SurrealQueryable#query` | `db.query(text, { bindings, decoder })`: one answer per statement. The text is a string or a `BoundQuery`. The list form is kept by decision 9 as ruled, and not built yet: until then join several `BoundQuery`s with `append`, or send them as `db.transaction([...])` | `await db.query(text, { bindings, decoder })` | done |
+| `SurrealQueryable#query` | `db.query(text, { bindings, decoder })`: one answer per statement. The text is a string or a `BoundQuery`. A list of texts and `BoundQuery`s, `db.query([a, b])`, is one request, a batch, as in 2.2.2; an empty input is refused with `SurrealEncodeError`; a name bound twice to one value is sent, where 2.2.2 refused it | `await db.query(text, { bindings, decoder })`, and `await db.query([a, b])` | done |
 | A typed query | `db.execute(statement, ...args)`, for a `statement({ text, bind, decode, classify })` (decision 11) | `await db.execute(statement, [args])`: the arguments are a tuple, so that the options can follow | done |
 | `SurrealQueryable#select` | `db.select(what, { decoder })` | `await db.select(what, { decoder })` | done |
 | `SurrealQueryable#create` | `db.create(what, { content, decoder })` | `await db.create(what, { content, decoder })` | done |
@@ -183,16 +189,17 @@ const one = await db.create(new RecordId("person", "ada"), {
 | `SurrealQueryable#update` | `db.update(what, { content, decoder })` | `await db.update(what, { content, decoder })` | done |
 | `SurrealQueryable#upsert` | `db.upsert(what, { content, decoder })` | `await db.upsert(what, { content, decoder })` | done |
 | `SurrealQueryable#delete` | `db.delete(what, { decoder })`: answers what it deleted, as 2.x does; `output` asks for another answer | `await db.delete(what, { decoder })` | done |
-| `SurrealQueryable#relate` | `db.relate(from, edge, to, { content, decoder })`, one `RecordId` on each side. 2.x's lists of `from` and `to` are kept by decision 9 as ruled, and not built yet: until then one `relate` for each pair, or a `RELATE` written with `surql` | `await db.relate(from, edge, to, { content, decoder })` | done |
+| `SurrealQueryable#relate` | `db.relate(from, edge, to, { content, decoder })`, one `RecordId` on each side. 2.x's lists of `from` and `to` are kept: `db.relate([a, b], new Table("knows"), [c])` makes an edge from each to each, in a table, and answers the list | `await db.relate(from, edge, to, { content, decoder })` | done |
 | `SurrealQueryable#run` | `db.run(name, args, { decoder })`. A name that is not a function's fails with `SurrealEncodeError` before anything is sent | `await db.run(name, args, { decoder })` | done |
-| `SurrealQueryable#run(name, version, args)` | Not yet in 3.0: `run` calls a function with no version | Same | todo |
-| `SurrealQueryable#api`, `SurrealApi#*` (`header`, `invoke`, `get`, `post`, `put`, `delete`, `patch`, `trace`) | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealQueryable#gql` | Not yet in 3.0 | Not yet in 3.0 | todo |
-| `SurrealSession#pgsql`, `SurrealSession#mysql` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `SurrealQueryable#run(name, version, args)` | `db.run(name, args, { functionVersion })`: the version is an option; one that is not digits and dots fails with `SurrealEncodeError` before anything is sent | `await db.run(name, args, { functionVersion })` | done |
+| `SurrealQueryable#gql` | `gql(text, { bindings, decoder })`, with the forms and the answer of `query` | `await db.gql(text, options?)` | done |
+| `SurrealQueryable#gql(...).responses()` | `gqlAnswers(text, { bindings })`: each statement's result or the server's failure for it, as `queryAnswers` gives for SurrealQL | `await db.gqlAnswers(text, options?)` | done |
+| `SurrealSession#pgsql`, `SurrealSession#mysql` | `pgsql(statements, { variables, ...options })` and `mysql`, answering `SqlResult`; `SurrealUnsupportedFeatureError` before 4.0 | `await session.pgsql(statements, options?)`, `await session.mysql(...)` | done |
+| `SurrealQueryable#api`, `SurrealApi#*` (`header`, `invoke`, `get`, `post`, `put`, `delete`, `patch`, `trace`) | `db.api<Paths>({ prefix, headers })`, then `api.get(path, { headers, query, value, decoder })`, `api.post(path, { body, ... })` and the others, each an `Effect`. A body is the option `body`, a prefix the option `prefix`. `header(name, value)` gives a new value and leaves the old one as it was. A body is `unknown` unless the call has a `decoder`. Over HTTP, 2.x sent each call to the `/api` endpoint, which needs no right to run a query: in 3.0 that is `db.api({ endpoint: true })`, under `Capability.Endpoints`; without it the call is `api::invoke` on every transport | `await db.api<Paths>().get(path, { value: true })`, the same options and `signal`, `timeout` | done |
 
 ### Builder methods
 
-Every 2.x builder is a `DispatchedPromise`. In 3.0 the call itself returns an `Effect`, or a Promise in the facade, and a builder's chain becomes options or SurrealQL:
+Every 2.x builder is a `DispatchedPromise`. In 3.0 the call itself returns an `Effect`, or a Promise in the facade, and a builder's chain becomes the options of the record operation: `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) ``, where `surql` makes only the condition. A clause the options do not have, `ORDER BY` here, is written in SurrealQL and run with `query`:
 
 ```ts
 // Effect
@@ -208,7 +215,7 @@ const [adults] = await db.query(
 );
 ```
 
-Each value in `surql` is a binding, never text.
+Each value in `surql` is a binding, never text. The table below says which clauses are options.
 
 The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromise`, `UpsertPromise`, `DeletePromise`, `RelatePromise`, `RunPromise`, `Query`, `AuthPromise`, `ApiPromise`, `ExportPromise`, `ExportModelPromise`, `ImportPromise` and `ManagedLivePromise`. Each 2.x member below is mapped once, for every builder that has it. Most clauses are options of the record operation; what is not built yet says so, and each member's state is its row of `v3/PARITY.md`.
 
@@ -218,7 +225,7 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 | `as` | every builder but `ManagedLive` | Removed on purpose (decision 30): a call runs as its session. Another identity is another session (`newSession` or `fork`, then `signin`), or over HTTP a client of its own with that identity's `auth` | The same |
 | `json` | every builder that has it | `jsonify(answer)`, re-exported by `surrealdb` | The same |
 | `signal` | every builder but `ManagedLive` | Interruption | `{ signal }` |
-| `requestTimeout`, `timeout` | `requestTimeout` on every builder but `ManagedLive`; `timeout` on the record builders | `timeout`, SurrealQL's `TIMEOUT`, is `serverTimeout`, a `Duration`, in the options of each record operation. A longer limit, or none, for some calls is ruled as `Surreal.withRequestTimeout` (decision 19) and not yet built: until then the layer's `requestTimeout` limits every call, and `Effect.timeout` can only shorten it | `{ timeout }`, and `serverTimeout` in the options |
+| `requestTimeout`, `timeout` | `requestTimeout` on every builder but `ManagedLive`; `timeout` on the record builders | `timeout`, SurrealQL's `TIMEOUT`, is `serverTimeout`, a `Duration`, in the options of each record operation. A longer limit, or none, for some calls is `Surreal.withRequestTimeout(limit)` around them (decision 19); `Effect.timeout` can only shorten | `{ requestTimeout }` and `{ timeout }`, and `serverTimeout` in the options |
 | `retry` | `Create`, `Delete`, `Insert`, `Relate`, `Run`, `Update`, `Upsert`, `Query` | `Effect.retry` around the call. A written call is never sent again by the SDK (decision 17) | A loop of the caller's own |
 | `content` | `Create`, `Update`, `Upsert` | `content` in the options | `content` in the options |
 | `merge`, `replace`, `patch` | `Create` (`patch`), `Update`, `Upsert` | `merge`, `replace` or `patch` in the options, as `content` is: one way of writing a record, so two of them do not compile | The same |
@@ -230,14 +237,36 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 | `args`, `returns` | `Run` | `run(name, args, { decoder })` | The same |
 | `diff` | `ManagedLive` | `LIVE SELECT DIFF` through `query`; `live` gives whole records | The same |
 | `compile` | every builder that has it | `surql` builds a `BoundQuery` that holds the text and its bindings | The same |
-| `rows`, `stream` | the record builders, `Run`, `Auth`, `Api` | Not yet in 3.0 on a record operation: `queryRows(text, { decoder })` or `queryStream(text)` on the statement's text, under `Capability.Streaming` | `for await (const row of db.queryRows(text))` |
+| `rows`, `stream` | the record builders, `Run`, `Auth`, `Api` | Removed on a record operation (decisions 9 and 30): `queryRows(text, { decoder })` or `queryStream(text)` on the statement's text, under `Capability.Streaming` | `for await (const row of db.queryRows(text))` |
 | `rows` | `Query` | `queryRows(query, { decoder })`, a `Stream` of rows; under `Capability.Streaming` | `for await (const row of db.queryRows(query))` |
-| `header`, `query`, `request`, `response`, `value` | `Api` | Not yet in 3.0 | Not yet in 3.0 |
-| `raw`, `progress` | `Export`, `ExportModel`, `Import` | Not yet in 3.0 | Not yet in 3.0 |
-| `inner`, `trace`, `collect`, `statements`, `dispatch` | `Query` | Not yet in 3.0 | Not yet in 3.0 |
+| `header`, `query`, `response`, `value` | `Api` | The options `headers`, `query`, `decoder` and `value: true` of the call. `value` fails with `SurrealUnsuccessfulApiError` on a status outside 200 to 299; only a successful body is decoded, and `ok` on the response says which it is | The same |
+| `request` | `Api` | The option `request`, a schema the body must pass before it is sent; a refused body fails with `SurrealEncodeError` | The same |
+| `progress` | `Export`, `ExportModel`, `Import` | `{ progress }` in the options of `import`, `export` and `exportModel` | The same |
+| `raw` | `Export`, `ExportModel` | `exportStream(options)` and `exportModelStream(options)`, a `Stream` of the bytes | `for await (const bytes of db.exportStream())` |
+| `trace` | `Query` | `queryTraced(text, { bindings, kinds })`: each statement's answer with its `QueryTrace`; `SurrealUnsupportedFeatureError` before 4.0. On a stream, `queryStream(text, { trace: kinds })`: each chunk's `trace` | `await db.queryTraced(text, options?)` |
+| `collect` | `Query` | `query(text, { bindings, decoder })`, every statement's result; the caller indexes the list where 2.2.2 picked statements by index | `await db.query(text, options?)` |
+| `statements` | `Query` | `queryStatements(query, options)`, a `Stream` of each statement once it is final; under `Capability.Streaming` | `for await (const statement of db.queryStatements(query))` |
+| `inner`, `dispatch` | `Query` | Removed: the caller holds the text or `BoundQuery` it passed, and there are no thenable builders (decision 9) | The same |
 | `stream` | `Query` | `queryStream(query)`, a `Stream` of every statement's chunks; under `Capability.Streaming` | `for await (const chunk of db.queryStream(query))` |
 | `responses` | `Query` | `queryAnswers(query)`: one answer per statement, a failed one in its place | `await db.queryAnswers(query)` |
 | `next`, `return`, `throw`, `Symbol.asyncIterator`, `Symbol.asyncDispose` | `StreamView` | An Effect `Stream` | An async iterable: leaving the loop ends the stream |
+
+### Custom API endpoints
+
+`api<Paths>()` gives the calls of the endpoints a database defines with `DEFINE API`, typed by their paths. 2.x's builder methods are options, and a body is `unknown` unless the call has a `decoder`:
+
+```ts
+type Paths = { "/users": { get: [undefined, ReadonlyArray<{ readonly name: string }>] } };
+const Users = Schema.Array(Schema.Struct({ name: Schema.String }));
+
+// Effect
+const users = yield* db.api<Paths>().get("/users", { decoder: Users, value: true });
+// Through the /api endpoint, as 2.x did over HTTP: no right to run a query is needed
+const same = yield* db.api<Paths>({ endpoint: true }).get("/users", { decoder: Users, value: true });
+
+// Promise
+const listed = await db.api<Paths>().get("/users", { decoder: Users, value: true });
+```
 
 ## Transactions
 
@@ -274,7 +303,8 @@ With `retryConflicts`, the body runs again in a new transaction. Set it only for
 | `SurrealTransaction#withSignal`, `TransactionOptions.signal` | Removed: interruption | `{ signal }` | removed |
 | `SurrealSession#transaction`, `SurrealRequestScope#transaction` | `transaction(queries, { retryConflicts })`: one request wrapped in `BEGIN` and `COMMIT`, which works over HTTP | `await db.transaction(queries, options)` | done for the session |
 | `TransactionOptions.retry` | `retryConflicts`, a `Schedule` of conflicts | The same | done |
-| `TransactionOptions.requestTimeout`, `TransactionOptions.as` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `TransactionOptions.requestTimeout` | Removed: the client's `requestTimeout` covers every call of a transaction (decision 19). A limit on the whole transaction is `Effect.timeout` around it, which interrupts the body and cancels the transaction; more time, or none, is `Surreal.withRequestTimeout`, piped to the batch of `transaction([...])`, to `withTransaction`, whose wait for a connection and `begin` read it, or to one call of its body | `{ timeout }` or `{ signal }` on `withTransaction` | removed |
+| `TransactionOptions.as` | Removed: a call has no identity of its own. Sign a session in as the other identity, `fork` then `signin`, and run `withTransaction` on it; over HTTP, a client of its own with that identity's `auth` | The same, with `fork()` and `signin()` | removed |
 | `isRetryableConflict` | `isTransactionConflict` | `isTransactionConflict` | done |
 
 ## Live queries
@@ -306,6 +336,7 @@ for await (const event of live) {
 | --- | --- | --- | --- |
 | `SurrealQueryable#live` | `live(what, { decoder, buffer, restart })`, in a `Scope`; needs `Capability.Live` | `await db.live(what, options)`, a `LiveSubscription` | done |
 | `SurrealQueryable#liveOf` | `liveOf(LiveQueryId(...), options)`; never restarted | `await db.liveOf(id, options)` | done |
+| `ManagedLivePromise#fetch` | `live(what, { fetch: ["friend", "friend.owner"] })`: each name a field path, its parts split at `.`, each a name written as an escaped identifier, a name already delimited, or `*`, with any of `[n]`, `[*]` and `[$]` after it; any other name fails `live` with `SurrealEncodeError` before anything is sent. 2.2.2 wrote `FETCH type::fields($names)`, which a SurrealDB 4.x server refuses in a live query; 3.0's form works on every supported server | `await db.live(what, { fetch })` | done |
 | `LiveSubscription#Symbol.asyncIterator`, and the same of `Managed…` and `Unmanaged…` | `handle.events`, a `Stream` of `LiveEvent` | `for await (const event of live)` | done |
 | `LiveSubscription#id`, and the same of `Managed…` and `Unmanaged…` | `handle.id.current`; `handle.id.changes` to watch | `live.id()`; `live.ids()` to watch | done |
 | `LiveSubscription#kill`, and the same of `Managed…` and `Unmanaged…` | Removed: leaving the scope sends `KILL` once, with a time limit | `live.kill()`, the end of a loop over it, `await using`, or the abort of the `signal` given to `live` | removed |
@@ -342,7 +373,7 @@ Each error says whether the request reached the server: `deliveryOf(error)` is `
 | `ValidationError` | `SurrealValidationError` | done |
 | `ConfigurationError` | `SurrealConfigurationError` | done |
 | `ThrownError` | `SurrealThrownError` | done |
-| `QueryError` | `SurrealQueryError` | done |
+| `QueryError` | `SurrealQueryError`. Its `timeout` is `timeoutOf(error)`, a `Duration` or `undefined` | done |
 | `SerializationError` | `SurrealSerializationError` | done |
 | `NotAllowedError` | `SurrealNotAllowedError` | done |
 | `NotFoundError` | `SurrealNotFoundError` | done |
@@ -366,31 +397,33 @@ Each error says whether the request reached the server: `deliveryOf(error)` is `
 | `ReconnectIterationError` | Removed: reconnecting is a `Schedule` | removed |
 | `ResponseError` | Removed: a deprecated alias of `ServerError` | removed |
 | `PublishError` | Removed: there is no event publisher | removed |
-| `parseRpcError`, `RpcErrorObject`, `RpcErrorCause` | Not yet in 3.0. The client reads the server's errors into their tags itself | todo |
-| `UnexpectedConnectionError`, `MissingNamespaceDatabaseError`, `InvalidSessionError`, `UnsuccessfulApiError`, `ImportError`, `SurrealSqonError` | Not yet in 3.0 | todo |
+| `UnsuccessfulApiError` | `SurrealUnsuccessfulApiError`, with `path`, `method`, `status`, `headers` and `body` | done |
+| `parseRpcError`, `RpcErrorObject`, `RpcErrorCause` | `parseRpcError` and `RpcErrorObject` are removed: the client reads the server's errors into their tags itself (decision 25). `RpcErrorCause` is exported as the wire's shape, and the chain it carries is the error's `cause`, a read-only `ServerErrorCause` with its own `cause` | done |
+| `ImportError` | `SurrealImportError`: `failures`, the first hundred, and `failed`, the count | done |
+| `UnexpectedConnectionError`, `MissingNamespaceDatabaseError`, `InvalidSessionError`, `SurrealSqonError` | `SurrealConnectError`, whose `cause` is what failed; `MissingNamespaceDatabaseError` removed, since a record sign-in's `Credentials` require a namespace and a database by type (decision 27), and a system user's or a bearer key's sign-in that names a database without its namespace fails with `SurrealEncodeError` on the path `namespace`, unsent; `SurrealUsageError` with `reason: "session-closed"`; `SurrealEncodeError` for a value the wire check refuses, and `SurrealProtocolError` `unreadable-frame` for a frame the codec cannot read | done |
 
 ## Functions and values
 
-The value classes and the codecs come from `@surrealdb/sqon`, and the core re-exports them. `DateTime`, `Decimal`, `Duration`, `FileRef`, the geometries, `Range`, `RecordId`, `RecordIdRange`, `StringRecordId`, `Table`, `Uuid` and the sized numbers are re-exported now. `surrealdb/schema` has a schema for each. The rest of sqon's exports are `todo` for the values lane.
+The value classes and the codecs come from `@surrealdb/sqon`, and the core re-exports them. The core re-exports every export of sqon (`export *` in `packages/sdk/src/index.ts`). `surrealdb/schema` has a schema for `DateTime`, `Decimal`, `Duration`, `FileRef`, the geometries, `Range`, `RecordId`, `RecordIdRange`, `StringRecordId`, `Table`, `Uuid` and the sized numbers.
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
 | `surql` | `surql`: each value is a binding, and a `BoundQuery` inside it is spliced in | The same | done |
 | `BoundQuery` | `BoundQuery`, an immutable value | The same | done |
-| `mergeBindings` | Removed: `BoundQuery#append`, and `surql` | The same | removed |
+| `mergeBindings` | `mergeBindings(target, source)`, an `Effect` of the merged bindings that fails with `SurrealEncodeError` on a name both hold; it no longer changes `target` | The same | done |
 | `expr` | `expr(expression)`, an `Effect` of a `BoundQuery` that fails with `SurrealExpressionError` | `await db.runEffect(expr(expression))` | done |
 | `raw` | `raw(text)` | The same | done |
 | `eq`, `eeq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `containsAny`, `containsAll`, `containsNone`, `inside`, `outside`, `intersects`, `matches`, `knn`, `between`, `and`, `or`, `not` | The same names | The same | done |
 | `escapeIdent`, `escapeNumber`, `escapeIdPart`, `escapeRangeBound` | Re-exported from `@surrealdb/sqon`. `escapeNumber`, `escapeIdPart` and `escapeRangeBound` follow the server's key rules | The same | done |
-| `equals`, `jsonify`, `toSurqlString`, `toSurrealqlString` | Re-exported from `@surrealdb/sqon` once the values lane lands them | The same | todo |
-| `s`, `d`, `r`, `u` | Not yet in 3.0; the constructors of `StringRecordId`, `DateTime`, `RecordId` and `Uuid` | The same | todo |
-| `isVersionSupported` | Kept as 2.2.2 has it (decision 8) | The same | todo |
-| `queryParams`, `applyDiagnostics`, `dedupeTrace` | Not yet in 3.0 | Not yet in 3.0 | todo |
+| `equals`, `jsonify`, `toSurqlString`, `toSurrealqlString` | Re-exported from `@surrealdb/sqon` | The same | done |
+| `s`, `d`, `r`, `u` | The same tags. `d`, `r` and `u` now write each value in its own slot, where 2.2.2 wrote them all into the first; `s` takes text, numbers, bigints and booleans, so a `null` or `undefined`, which 2.2.2 dropped, does not compile | The same | done |
+| `isVersionSupported` | Kept as 2.2.2 has it (decision 8) | The same | done |
+| `queryParams`, `applyDiagnostics`, `dedupeTrace` | `queryParams(query, method, options)` is kept, as an `Effect` of the parameters that fails with `SurrealEncodeError` on a binding conflict. `applyDiagnostics`: each RPC call runs in its own span, `surrealdb.rpc.<method>`, read by any `Tracer` the program provides (decision 38). `dedupeTrace`, kept | The same | done |
 | `framesToChunks` | Removed: frames are read into chunks inside the WebSocket transport | Removed | removed |
 
 ## Settings with no 2.x call
 
-These 2.x option groups have no call of their own. Each is `todo` in `v3/PARITY.md` and is not yet in 3.0: `CodecOptions`, `CborCodecOptions`, `ShapedCodecOptions` and `TextCodecOptions` (for the values lane); `ServerErrorOptions` (the fields of each error class, `ServerFields`); `SqlOptions`, `RequestOptions` and `CredentialedRequestOptions` (with `pgsql`, `mysql` and `api`); `SqlExportOptions` and `MlExportOptions` (with `export` and `exportModel`).
+These 2.x option groups have no call of their own. `CodecOptions`, `CborCodecOptions`, `ShapedCodecOptions` and `TextCodecOptions` are re-exported from `@surrealdb/sqon`; `ServerErrorOptions` is `ServerFields`, the fields of each error class; `SqlOptions` are the options of `pgsql` and `mysql`, the call's `variables` among them. `RequestOptions` is removed: its signal is an interruption (decision 9), and its stream is `queryRows` or `queryStream`. `CredentialedRequestOptions` is removed: a call carries no credentials of its own (decision 30). `SqlExportOptions` and `MlExportOptions` are the options of `export` and `exportModel`, each field read by its name.
 
 ## Every other export
 
@@ -398,28 +431,30 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 
 | 2.x | 3.0 | Status |
 | --- | --- | --- |
-| `InvalidDateError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidRecordIdError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidDurationError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidDecimalError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidNumberError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidTableError` | Re-exported from `@surrealdb/sqon` | todo |
-| `TextParseError` | Re-exported from `@surrealdb/sqon` | todo |
-| `ShapedFrameError` | Re-exported from `@surrealdb/sqon` | todo |
-| `InvalidRegexError` | Re-exported from `@surrealdb/sqon` | todo |
-| `UnsupportedValueError` | Re-exported from `@surrealdb/sqon` | todo |
+| `SqonError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidDateError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidRecordIdError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidDurationError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidDecimalError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidNumberError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidTableError` | Re-exported from `@surrealdb/sqon` | done |
+| `TextParseError` | Re-exported from `@surrealdb/sqon` | done |
+| `ShapedFrameError` | Re-exported from `@surrealdb/sqon` | done |
+| `InvalidRegexError` | Re-exported from `@surrealdb/sqon` | done |
+| `UnsupportedValueError` | Re-exported from `@surrealdb/sqon` | done |
 | `WireValueError` | Added: re-exported from `@surrealdb/sqon`. A subclass of `UnsupportedValueError`, thrown by `CborCodec#encode` and `ShapedCodec#encode` before anything is written, with `reason`, `path`, `detail` and `at` | done |
 | `wireRejections` | Added: re-exported from `@surrealdb/sqon`. The rules of the strict wire check, the one list `WireRejection` is read from | done |
 | `WireRejection` | Added: re-exported from `@surrealdb/sqon` | done |
 | `WirePath` | Added: re-exported from `@surrealdb/sqon` | done |
 | `jsonOnlyWireRejections` | Added: re-exported from `@surrealdb/sqon`. The rules only the JSON codec has, which CBOR carries | done |
 | `JsonOnlyWireRejection` | Added: re-exported from `@surrealdb/sqon` | done |
-| `ValueCodec` | Re-exported from `@surrealdb/sqon` | todo |
-| `Jsonify` | Re-exported from `@surrealdb/sqon` | todo |
-| `BoundIncluded` | Re-exported from `@surrealdb/sqon` | todo |
-| `BoundExcluded` | Re-exported from `@surrealdb/sqon` | todo |
-| `BigDecimal` | Re-exported from `@surrealdb/sqon` | todo |
-| `Future` | Re-exported from `@surrealdb/sqon` | todo |
+| `ValueCodec` | Re-exported from `@surrealdb/sqon` | done |
+| `Jsonify` | Re-exported from `@surrealdb/sqon` | done |
+| `BoundIncluded` | Re-exported from `@surrealdb/sqon` | done |
+| `BoundExcluded` | Re-exported from `@surrealdb/sqon` | done |
+| `Bound` | Re-exported from `@surrealdb/sqon` | done |
+| `BigDecimal` | Re-exported from `@surrealdb/sqon` | done |
+| `Future` | Re-exported from `@surrealdb/sqon` | done |
 | `Geometry` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometrySchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
 | `GeometryCollection` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryCollectionSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
 | `GeometryLine` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryLineSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
@@ -428,55 +463,63 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `GeometryMultiPolygon` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryMultiPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
 | `GeometryPoint` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryPointSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
 | `GeometryPolygon` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `IntervalParts` | Re-exported from `@surrealdb/sqon` | todo |
-| `PlainDate` | Re-exported from `@surrealdb/sqon` | todo |
-| `PlainTime` | Re-exported from `@surrealdb/sqon` | todo |
+| `Interval` | Re-exported from `@surrealdb/sqon` | done |
+| `IntervalParts` | Re-exported from `@surrealdb/sqon` | done |
+| `PlainDate` | Re-exported from `@surrealdb/sqon` | done |
+| `PlainTime` | Re-exported from `@surrealdb/sqon` | done |
 | `RecordIdValue` | Re-exported from `@surrealdb/sqon` by `surrealdb`, as a type | done |
-| `Regex` | Re-exported from `@surrealdb/sqon` | todo |
+| `Regex` | Re-exported from `@surrealdb/sqon` | done |
 | `F16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `F32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `I8` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `I16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `I32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `SizedNumber` | Re-exported from `@surrealdb/sqon` | todo |
-| `SizedNumberKind` | Re-exported from `@surrealdb/sqon` | todo |
+| `SizedNumber` | Re-exported from `@surrealdb/sqon` | done |
+| `SizedNumberKind` | Re-exported from `@surrealdb/sqon` | done |
 | `U8` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `U16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `U32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `U64` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `Timestamp` | Re-exported from `@surrealdb/sqon` | todo |
-| `TimestampTuple` | Re-exported from `@surrealdb/sqon` | todo |
-| `Value` | Re-exported from `@surrealdb/sqon` | todo |
-| `FlatBufferCodec` | Re-exported from `@surrealdb/sqon` | todo |
+| `Timestamp` | Re-exported from `@surrealdb/sqon` | done |
+| `TimestampTuple` | Re-exported from `@surrealdb/sqon` | done |
+| `Value` | Re-exported from `@surrealdb/sqon` | done |
+| `FlatBufferCodec` | Re-exported from `@surrealdb/sqon` | done |
 | `JsonCodec` | Re-exported from `@surrealdb/sqon`. Changed: `encode` makes the strict wire check of `CborCodec`, with the path to what fails it, and refuses `NaN` and the infinities too, which JSON has no form for: 2.x wrote a `Map` as an object, an `ArrayBuffer` as `{}`, an instance of another class, a function or a symbol as itself, and dropped a symbol key and a key named `__proto__`. A bigint is still written as itself, for a writer that puts it in the text as an integer. `decode` keeps a field that is NONE, as `undefined`, where 2.x dropped it. A datetime's text is read by the server's rule, with `useNativeDates` too | done |
-| `BlockReader` | Re-exported from `@surrealdb/sqon` | todo |
-| `decodeRow` | Re-exported from `@surrealdb/sqon` | todo |
-| `ShapedBlock` | Re-exported from `@surrealdb/sqon` | todo |
-| `BLOCK_THRESHOLD` | Re-exported from `@surrealdb/sqon` | todo |
-| `Columns` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAX_COLUMNS` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAX_DEPTH` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAX_FIXED` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAX_SHAPES` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAY_BE_ABSENT` | Re-exported from `@surrealdb/sqon` | todo |
-| `MAY_BE_NULL` | Re-exported from `@surrealdb/sqon` | todo |
-| `NO_SLOT` | Re-exported from `@surrealdb/sqon` | todo |
-| `SHAPED_TAG` | Re-exported from `@surrealdb/sqon` | todo |
-| `SHAPED_VERSION` | Re-exported from `@surrealdb/sqon` | todo |
-| `deriveShape` | Re-exported from `@surrealdb/sqon` | todo |
-| `kindOf` | Re-exported from `@surrealdb/sqon` | todo |
-| `ByteReader` | Re-exported from `@surrealdb/sqon` | todo |
-| `Slices` | Re-exported from `@surrealdb/sqon` | todo |
-| `Column` | Re-exported from `@surrealdb/sqon` | todo |
-| `DynamicDecoder` | Re-exported from `@surrealdb/sqon` | todo |
-| `DynamicEncoder` | Re-exported from `@surrealdb/sqon` | todo |
-| `writeBlock` | Re-exported from `@surrealdb/sqon` | todo |
-| `writeRow` | Re-exported from `@surrealdb/sqon` | todo |
-| `ApiRequest` | Not yet in 3.0 | todo |
-| `PathDef` | Not yet in 3.0 | todo |
-| `DefaultPaths` | Not yet in 3.0 | todo |
-| `SessionEvents` | Not yet in 3.0 | todo |
-| `SurrealEvents` | Not yet in 3.0 | todo |
+| `BlockReader` | Re-exported from `@surrealdb/sqon` | done |
+| `decodeRow` | Re-exported from `@surrealdb/sqon` | done |
+| `ShapedBlock` | Re-exported from `@surrealdb/sqon` | done |
+| `BLOCK_THRESHOLD` | Re-exported from `@surrealdb/sqon` | done |
+| `ShapedCodec` | Re-exported from `@surrealdb/sqon` | done |
+| `Columns` | Re-exported from `@surrealdb/sqon` | done |
+| `MAX_COLUMNS` | Re-exported from `@surrealdb/sqon` | done |
+| `MAX_DEPTH` | Re-exported from `@surrealdb/sqon` | done |
+| `MAX_FIXED` | Re-exported from `@surrealdb/sqon` | done |
+| `MAX_SHAPES` | Re-exported from `@surrealdb/sqon` | done |
+| `MAY_BE_ABSENT` | Re-exported from `@surrealdb/sqon` | done |
+| `MAY_BE_NULL` | Re-exported from `@surrealdb/sqon` | done |
+| `NO_SLOT` | Re-exported from `@surrealdb/sqon` | done |
+| `SHAPED_TAG` | Re-exported from `@surrealdb/sqon` | done |
+| `SHAPED_VERSION` | Re-exported from `@surrealdb/sqon` | done |
+| `deriveShape` | Re-exported from `@surrealdb/sqon` | done |
+| `Kind` | Re-exported from `@surrealdb/sqon` | done |
+| `kindOf` | Re-exported from `@surrealdb/sqon` | done |
+| `ByteReader` | Re-exported from `@surrealdb/sqon` | done |
+| `Slices` | Re-exported from `@surrealdb/sqon` | done |
+| `Column` | Re-exported from `@surrealdb/sqon` | done |
+| `Shape` | Re-exported from `@surrealdb/sqon` | done |
+| `DynamicDecoder` | Re-exported from `@surrealdb/sqon` | done |
+| `DynamicEncoder` | Re-exported from `@surrealdb/sqon` | done |
+| `writeBlock` | Re-exported from `@surrealdb/sqon` | done |
+| `writeRow` | Re-exported from `@surrealdb/sqon` | done |
+| `TextCodec` | Re-exported from `@surrealdb/sqon` | done |
+| `ApiRequest` | `ApiRequest`, the request `invoke` takes | done |
+| `PathDef` | `PathDef`: a path's methods, each `[request body, response body]` | done |
+| `DefaultPaths` | `DefaultPaths` | done |
+| `SurrealQueryable` | `Queryable<R>`, shared by a session and a transaction's handle | done |
+| `SurrealRequestScope` | Removed: it carried an `AbortSignal` for the calls of a session, and an `AbortSignal` is an interruption of the effect (decision 9) | removed |
+| `SessionEvents` | `Session["tokens"]` and `Session["using"]`, each a `Transport.Subscribable`: `auth` is `tokens`, with `undefined` for 2.2.2's `null`, and `using` is `using` | done |
+| `SurrealEvents` | `db.status`, `db.status.restored`, `db.status.failure` and `db.status.renewal`, each to read and to watch; `auth` and `using` are a session's `tokens` and `using` | done |
+| `SurrealTransaction` | `TransactionHandle<Region>`, the handle a body of `withTransaction` is given | done |
 | `HttpEngine` | `HttpTransport.layer(url, options)`: the transport alone, with the session carried on each call (`transport/Http.ts`; `typecheck/transport/layers.ts`, `unit/transport/layers.test.ts`, `unit/transport/http.test.ts`) | done |
 | `RpcEngine` | Removed: the base both engines shared. Each transport implements `Transport.ts` on its own (decision 15): WebSocket on the machine, HTTP one `fetch` per call | removed |
 | `QueryStreamFrame` | Removed: a frame is not shown to the caller; `StreamChunk` in `transport/WebSocket.ts` is what a reader of a streamed query sees | removed |
@@ -491,114 +534,124 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `NotFoundErrorDetail` | `NotFoundDetail` | done |
 | `AlreadyExistsErrorDetail` | `AlreadyExistsDetail` | done |
 | `ConnectionErrorDetail` | `ServerConnectionDetail` | done |
-| `RootAuth` | Not yet in 3.0 | todo |
-| `NamespaceAuth` | Not yet in 3.0 | todo |
-| `DatabaseAuth` | Not yet in 3.0 | todo |
-| `AccessSystemAuth` | Not yet in 3.0 | todo |
-| `AccessBearerAuth` | Not yet in 3.0 | todo |
-| `AccessRecordAuth` | Not yet in 3.0 | todo |
-| `SystemAuth` | Not yet in 3.0 | todo |
-| `AccessAuth` | Not yet in 3.0 | todo |
-| `AnyAuth` | Not yet in 3.0 | todo |
-| `AuthOrToken` | Not yet in 3.0 | todo |
-| `ProvidedAuth` | Not yet in 3.0 | todo |
-| `AuthCallable` | Not yet in 3.0 | todo |
-| `AuthCache` | Not yet in 3.0 | todo |
-| `AuthResolverOnConnect` | Not yet in 3.0 | todo |
-| `AuthResolverOnRequest` | Not yet in 3.0 | todo |
-| `AuthProvider` | Not yet in 3.0 | todo |
-| `DiagnosticKey` | Not yet in 3.0 | todo |
-| `DiagnosticResult` | Not yet in 3.0 | todo |
-| `DiagnosticEvent` | Not yet in 3.0 | todo |
+| `RootAuth` | `Credentials` with `username` and a `Redacted` `password` | done |
+| `NamespaceAuth` | `Credentials` with `username`, a `Redacted` `password` and a `Namespace` | done |
+| `DatabaseAuth` | `Credentials` with `username`, a `Redacted` `password`, a `Namespace` and a `Database` | done |
+| `AccessSystemAuth` | `Credentials` with `username`, a `Redacted` `password` and an `AccessName` `access` | done |
+| `AccessBearerAuth` | `Credentials` with an `AccessName` `access` and a `Redacted` `key` | done |
+| `AccessRecordAuth` | `Credentials` with an `AccessName`, a `Namespace`, a `Database` and the method's `variables`. `namespace` and `database` are required: 2.2.2 takes the session's selection when they are absent | done |
+| `SystemAuth` | `Credentials` with a `username` | done |
+| `AccessAuth` | `Credentials` that name an `access`: a system user through an access method, a bearer key, or a record access | done |
+| `AnyAuth` | `Credentials`: the system users, through an access method or not, a bearer key and the record access | done |
+| `Token` | `AccessToken`, branded and `Redacted` (decision 29) | done |
+| `AuthOrToken` | `Auth`: `Auth.token(token)` or `Auth.provider(credentials)` | done |
+| `ProvidedAuth` | `ProvidedAuth`, what `Auth.provider`'s effect gives: `Credentials`, an `AccessToken`, or `undefined` for 2.2.2's `null` | done |
+| `AuthCallable` | `Auth.provider(effect)`, an `Effect` of a `ProvidedAuth`; it is given no session. In the facade, `auth: () => credentials` | done |
+| `AuthCache` | Removed: a call carries no credentials of its own (`Call`; decision 30, as ruled at the second milestone review). 2.2.2 offered `.as()` only over HTTP; 3.0's HTTP layer has no sessions (decision 30), so there another identity is a client of its own, `Surreal.layerHttp` with that identity's `auth`. Over WebSocket it is `newSession` or `fork`, then `signin` | removed |
+| `AuthResolverOnConnect` | `Auth.provider(effect)`: asked when the session is made, and after a reconnect only when its token is no longer valid | done |
+| `AuthResolverOnRequest` | Removed: a call carries no credentials of its own (`Call`; decision 30, as ruled at the second milestone review). 2.2.2 offered `.as()` only over HTTP; 3.0's HTTP layer has no sessions (decision 30), so there another identity is a client of its own, `Surreal.layerHttp` with that identity's `auth`. Over WebSocket it is `newSession` or `fork`, then `signin` | removed |
+| `AuthResolver` | `Auth`: `Auth.provider(effect)` or `Auth.token(token)` | done |
+| `AuthProvider` | `Auth` | done |
+| `DiagnosticKey` | Removed: dropped on purpose by decision 38: spans replace the events | removed |
+| `DiagnosticResult` | Removed: dropped on purpose by decision 38: spans replace the events | removed |
+| `DiagnosticEvent` | Removed: dropped on purpose by decision 38: spans replace the events | removed |
+| `Diagnostic` | Removed on purpose (decision 38): each operation and each RPC call runs in a span with its name, its duration and its exit | removed |
 | `ExprCtx` | `ExprCtx`, with `def` and an optional `fail` | done |
+| `Expr` | `Expr`, structural as in 2.x | done |
 | `ExprLike` | `ExprLike` | done |
-| `Values` | Not yet in 3.0 | todo |
-| `Output` | Not yet in 3.0 | todo |
-| `Mutation` | Not yet in 3.0 | todo |
-| `Nullable` | Not yet in 3.0 | todo |
-| `AnyRecordId` | Not yet in 3.0 | todo |
-| `LIVE_ACTIONS` | Not yet in 3.0 | todo |
-| `LiveResource` | Not yet in 3.0 | todo |
-| `LiveAction` | Not yet in 3.0 | todo |
+| `Version` | The same type, as 2.2.2 has it | done |
+| `Values` | Removed: what is written is `unknown` content in the options; its shape is the caller's or its decoder's (decision 10) | removed |
+| `Output` | `Output`, from a fixed table | done |
+| `Mutation` | `Mutation`, with `Writing<M>` allowing one way of writing at a time | done |
+| `Nullable` | The same type, as 2.2.2 has it | done |
+| `AnyRecordId` | A `RecordId` or a `StringRecordId`, written out in `RecordTarget` and `CreateTarget`; there is no alias, and `relate` and `live` take a `RecordId` only | done |
+| `LIVE_ACTIONS` | `LIVE_ACTIONS`, a run-time list exported by the core and the Promise facade; `LiveAction` is derived from it (ruling 7). `LiveNotification` is `Transport.LiveNotification` only | done |
+| `LiveResource` | `LiveResource`, `Table \| RecordId`: what `live` watches. 2.2.2 took a table only; a record is watched through its table, for its id | done |
+| `LiveAction` | `LiveAction`, `"CREATE" \| "UPDATE" \| "DELETE" \| "GAP"`, read from `LiveEvent` | done |
 | `LiveMessage` | `LiveEvent<A>`, with `GAP` for a restart | done |
-| `AddPatch` | Not yet in 3.0 | todo |
-| `RemovePatch` | Not yet in 3.0 | todo |
-| `ReplacePatch` | Not yet in 3.0 | todo |
-| `ChangePatch` | Not yet in 3.0 | todo |
-| `CopyPatch` | Not yet in 3.0 | todo |
-| `MovePatch` | Not yet in 3.0 | todo |
-| `TestPatch` | Not yet in 3.0 | todo |
-| `Patch` | Not yet in 3.0 | todo |
+| `AddPatch` | `AddPatch` | done |
+| `RemovePatch` | `RemovePatch` | done |
+| `ReplacePatch` | `ReplacePatch` | done |
+| `ChangePatch` | `ChangePatch` | done |
+| `CopyPatch` | `CopyPatch` | done |
+| `MovePatch` | `MovePatch` | done |
+| `TestPatch` | `TestPatch` | done |
+| `Patch` | `Patch`, read-only | done |
 | `EventPayload` | Removed: replaced by Effect's `Stream` and `PubSub` (`v3/SHAPE.md`, what 2.x code goes away) | removed |
 | `EventPublisher` | Removed: replaced by Effect's `Stream` and `PubSub` (`v3/SHAPE.md`, what 2.x code goes away) | removed |
-| `RpcQueryResult` | Not yet in 3.0 | todo |
-| `RpcQueryResultOk` | Not yet in 3.0 | todo |
-| `RpcQueryResultErr` | Not yet in 3.0 | todo |
-| `RpcRequest` | Not yet in 3.0 | todo |
-| `RpcResponse` | Not yet in 3.0 | todo |
-| `RpcSuccessResponse` | Not yet in 3.0 | todo |
-| `RpcErrorResponse` | Not yet in 3.0 | todo |
-| `SqlDialect` | Not yet in 3.0 | todo |
-| `SqlBatchEntry` | Not yet in 3.0 | todo |
-| `SqlStatements` | Not yet in 3.0 | todo |
-| `SqlType` | Not yet in 3.0 | todo |
-| `SqlColumn` | Not yet in 3.0 | todo |
-| `SqlCommand` | Not yet in 3.0 | todo |
-| `SqlError` | Not yet in 3.0 | todo |
-| `SqlStatementOk` | Not yet in 3.0 | todo |
-| `SqlStatementErr` | Not yet in 3.0 | todo |
-| `SqlStatementResult` | Not yet in 3.0 | todo |
-| `SqlResult` | Not yet in 3.0 | todo |
-| `StandardSchemaV1` | `StandardSchema.StandardSchemaV1` from `effect`, taken by every `decoder` | todo |
-| `QueryResponseKind` | Not yet in 3.0 | todo |
-| `ConnectionStatus` | Not yet in 3.0 | todo |
-| `EngineFactory` | Not yet in 3.0 | todo |
-| `Codecs` | Not yet in 3.0 | todo |
-| `DataStream` | Not yet in 3.0 | todo |
-| `QueryType` | Not yet in 3.0 | todo |
-| `RetryValue` | Not yet in 3.0 | todo |
-| `CodecRegistry` | Not yet in 3.0 | todo |
-| `TransferProgress` | Not yet in 3.0 | todo |
-| `ProgressCallback` | Not yet in 3.0 | todo |
-| `SurrealEngine` | Not yet in 3.0 | todo |
-| `EngineEvents` | Not yet in 3.0 | todo |
-| `CompilableQuery` | Not yet in 3.0 | todo |
-| `InnerQuery` | Not yet in 3.0 | todo |
-| `QueryLike` | Not yet in 3.0 | todo |
-| `ConnectionSession` | Not yet in 3.0 | todo |
-| `ConnectionState` | Not yet in 3.0 | todo |
-| `CredentialSource` | Not yet in 3.0 | todo |
-| `DriverContext` | Not yet in 3.0 | todo |
-| `RecordResult` | Not yet in 3.0 | todo |
-| `VersionInfo` | Not yet in 3.0 | todo |
-| `QueryStats` | Not yet in 3.0 | todo |
-| `QueryChunk` | Not yet in 3.0 | todo |
-| `QueryResponseSuccess` | Not yet in 3.0 | todo |
-| `QueryResponseFailure` | Not yet in 3.0 | todo |
-| `QueryResponse` | Not yet in 3.0 | todo |
-| `TRACE_KINDS` | Not yet in 3.0 | todo |
-| `TraceKind` | Not yet in 3.0 | todo |
-| `TraceRelation` | Not yet in 3.0 | todo |
-| `TraceReference` | Not yet in 3.0 | todo |
-| `TraceLink` | Not yet in 3.0 | todo |
-| `QueryTrace` | Not yet in 3.0 | todo |
+| `RpcQueryResult` | `StatementAnswer`, read from the wire by `readAnswers` | done |
+| `RpcQueryResultOk` | `StatementAnswer` with `ok: true` | done |
+| `RpcQueryResultErr` | `StatementAnswer` with `ok: false` and one of the server's ten tags | done |
+| `RpcRequest` | `Call` of `Transport`: the method, its parameters, the session and the transaction | done |
+| `RpcResponse` | Removed: an answer is the value a transport's `request` succeeds with, or a tagged failure (decision 15) | removed |
+| `RpcSuccessResponse` | Removed: an answer is the value a transport's `request` succeeds with (decision 15) | removed |
+| `RpcErrorResponse` | Removed: a failed answer is a tagged failure of the transport's `request` (decision 25) | removed |
+| `SqlDialect` | `SqlDialect` | done |
+| `SqlBatchEntry` | `SqlBatchEntry`, read-only | done |
+| `SqlStatements` | `SqlStatements`, read-only | done |
+| `SqlType` | `SqlType`. Its `name` is `string \| null`: a 4.0.0 server names an untyped column's type `null`, which 2.x typed as text and passed on as it came | done |
+| `SqlColumn` | `SqlColumn` | done |
+| `SqlCommand` | `SqlCommand` | done |
+| `SqlError` | `SqlError` | done |
+| `SqlStatementOk` | `SqlStatementOk`, its rows `unknown` | done |
+| `SqlStatementErr` | `SqlStatementErr` | done |
+| `SqlStatementResult` | `SqlStatementResult` | done |
+| `SqlResult` | `SqlResult`, read by `readSqlResult`: an answer without its statements is `SurrealProtocolError` | done |
+| `StandardSchemaV1` | `StandardSchema.StandardSchemaV1` from `effect`, taken by every `decoder` | done |
+| `Session` | `SessionId`, sealed: made only by a transport (decision 29) | done |
+| `QueryResponseKind` | `QueryChunk`'s `kind`: `rows`, `single`, `finished` or `failed` | done |
+| `ConnectionStatus` | `ConnectionStatus`: `connecting`, `connected`, `reconnecting` or `closed` | done |
+| `EngineFactory` | Removed: an engine is a transport layer chosen in code (decisions 15 and 34) | removed |
+| `Codecs` | Removed: 2.2.2's map of codec factories. `transport.codecs` takes the codecs themselves: `cbor`, `cbor2` and `shaped` (decision 15) | removed |
+| `Engines` | Removed: an engine is a transport layer chosen in code (decisions 15 and 34) | removed |
+| `DataStream` | The same type, as 2.2.2 has it | done |
+| `QueryType` | Removed: a `LIVE` and a `KILL` are built by `live` itself, and nothing else tells queries apart (decision 13) | removed |
+| `RetryValue` | Removed: a caller repeats a call with `Effect.retry`; the SDK repeats only what it made atomic (decision 37) | removed |
+| `CodecRegistry` | Removed: 2.2.2's map of codec factories. `transport.codecs` takes the codecs themselves: `cbor`, `cbor2` and `shaped` (decision 15) | removed |
+| `SurrealProtocol` | Removed: a transport is a layer (decision 15), and its address type says which protocol it speaks (decision 34) | removed |
+| `TransferProgress` | `TransferProgress`: `loaded`, and `total` when it is known | done |
+| `ProgressCallback` | `ProgressCallback`, `(progress: TransferProgress) => void`, the `progress` option of `import`, `export` and `exportModel`. One that throws does not fail the transfer and is not called again, as in 2.2.2; what it threw is logged with `Effect.logWarning`, where 2.2.2 threw it again on its own | done |
+| `SurrealEngine` | Removed: a transport implements `TransportShape` (decision 15) | removed |
+| `EngineEvents` | A transport's `status`, its `restores`, and `failures`, a `Stream` of each failure to connect, the `error` event, on the WebSocket transport; the client shows the last as `db.status.failure` | done |
+| `CompilableQuery` | Removed: nothing is built ahead of the call (decision 9); a query is a string or a `BoundQuery` | removed |
+| `InnerQuery` | Removed: nothing is built ahead of the call (decision 9); a query is a string or a `BoundQuery` | removed |
+| `QueryLike` | A string or a `BoundQuery`, what `query` takes, and a `Statement` for `execute` | done |
+| `ConnectionSession` | Removed: a session's state is the client's, read through `namespace`, `database`, `variables` and `accessToken`, never shown as a value that could be written (decision 35) | removed |
+| `ConnectionState` | Removed: the connection's state is `status`, a `Subscribable`, and a session's state is read through the session (decision 35) | removed |
+| `CredentialSource` | Removed: a session's credentials are its `Auth`, and the transport is handed its provider for a restore (decision 24) | removed |
+| `DriverContext` | Removed: an engine is a transport layer, built with what its layer takes (decision 15) | removed |
+| `RecordResult` | Removed: an answer is `unknown` until a decoder says what it is (decision 10) | removed |
+| `VersionInfo` | The same type, as 2.2.2 has it | done |
+| `NamespaceDatabase` | `{ namespace?, database? }`, what `use` takes, and the session's `namespace` and `database` | done |
+| `QueryStats` | `stats` of each `StatementAnswer` of `queryAnswers`, for a kept or a failed statement; the counts are `-1`, as in 2.2.2. A streamed chunk carries none | done |
+| `QueryChunk` | `QueryChunk`: `rows`, `single`, `finished` or `failed`, each naming its statement | done |
+| `QueryResponseSuccess` | `StatementAnswer` with `ok: true` and its `value` | done |
+| `QueryResponseFailure` | `StatementAnswer` with `ok: false` and the server's `error`, one of its ten kinds | done |
+| `QueryResponse` | `StatementAnswer` | done |
+| `TRACE_KINDS` | `TRACE_KINDS` | done |
+| `TraceKind` | `TraceKind` | done |
+| `TraceRelation` | `TraceRelation`, an end absent where the session cannot read it | done |
+| `TraceReference` | `TraceReference` | done |
+| `TraceLink` | `TraceLink` | done |
+| `QueryTrace` | `QueryTrace`, read-only, read by `readTrace`, which keeps only entries whose ids are record ids (D37) | done |
 | `ChannelIterator` | Removed: replaced by Effect's `Stream` and `PubSub` (`v3/SHAPE.md`, what 2.x code goes away) | removed |
-| `Features` | `ServerFeature` and `serverFeatures` | todo |
-| `StreamedRow` | Not yet in 3.0 | todo |
-| `Frame` | Not yet in 3.0 | todo |
-| `ValueFrame` | Not yet in 3.0 | todo |
-| `ErrorFrame` | Not yet in 3.0 | todo |
-| `DoneFrame` | Not yet in 3.0 | todo |
-| `MINIMUM_VERSION` | Kept as 2.2.2 has it (decision 8) | todo |
-| `MAXIMUM_VERSION` | Kept as 2.2.2 has it (decision 8) | todo |
+| `Features` | `ServerFeature` and `serverFeatures` | done |
+| `StreamedRow` | `queryRows`'s element: one row, decoded when the call has a decoder | done |
+| `Frame` | `QueryChunk` | done |
+| `ValueFrame` | `QueryChunk` of `kind: "rows"` or `"single"` | done |
+| `ErrorFrame` | `QueryChunk` of `kind: "failed"`, with the server's error for its statement | done |
+| `DoneFrame` | `QueryChunk` of `kind: "finished"`, after a statement's `rows`. A `single` chunk ends its statement itself, where 2.2.2 gives a `DoneFrame` after both | done |
+| `MINIMUM_VERSION` | Kept as 2.2.2 has it (decision 8) | done |
+| `MAXIMUM_VERSION` | Kept as 2.2.2 has it (decision 8) | done |
+| `ManagedLiveSubscription` | `LiveHandle`, from `live`, restarted with `restart: true` | done |
 | `UnmanagedLiveSubscription` | `LiveHandle`, from `liveOf`, never restarted | done |
 | `LiveDispatcher` | Removed: replaced by Effect's `Stream` and `PubSub` (`v3/SHAPE.md`, what 2.x code goes away) | removed |
 | `Publisher` | Removed: replaced by Effect's `Stream` and `PubSub` (`v3/SHAPE.md`, what 2.x code goes away) | removed |
-| `StatementResult` | Not yet in 3.0 | todo |
-| `StatementOf` | Not yet in 3.0 | todo |
-| `ChunkSource` | Not yet in 3.0 | todo |
-| `RowStream` | Not yet in 3.0 | todo |
-| `StatementStream` | Not yet in 3.0 | todo |
+| `StatementResult` | `StatementResult`: `index`, `value`, `stats`, `type`, `single`, and `trace` when `queryStatements` was given `trace` | done |
+| `StatementOf` | Removed: an answer is `unknown` until a decoder says what it is (decision 10) | removed |
+| `ChunkSource` | Removed: a stream is an Effect `Stream` of `QueryChunk` (decision 9) | removed |
+| `RowStream` | `queryRows`, an Effect `Stream` of rows | done |
+| `StatementStream` | `queryStatements(query)`, a `Stream` under `Capability.Streaming`; the facade's is an async iterable | done |
 
 ## Members of errors, frames and events
 
@@ -613,21 +666,22 @@ A 2.x getter of a server error is a case of the 3.0 error's `details`, a union t
 | `NotAllowedError#isTokenExpired`, `#isInvalidAuth` | `SurrealNotAllowedError`: `details?.kind === "Auth"` with `details.details.kind` `"TokenExpired"` or `"InvalidAuth"` | done |
 | `NotAllowedError#isScriptingBlocked`, `#methodName`, `#functionName` | `details?.kind` `"Scripting"`; `details.details.name` of `"Method"` or `"Function"` | done |
 | `NotFoundError#tableName`, `#recordId`, `#methodName`, `#namespaceName`, `#databaseName` | `SurrealNotFoundError`: `details.details.name` of `kind` `"Table"`, `"Method"`, `"Namespace"` or `"Database"`; `details.details.id` of `"Record"` | done |
-| `HttpConnectionError#status`, `#buffer`, `#statusText` | `SurrealHttpError`: `status`, and `body`, the answer as text. `statusText`: not yet in 3.0 | todo |
+| `HttpConnectionError#status`, `#buffer`, `#statusText` | `SurrealHttpError`: `status`, `statusText` when the answer gave one, and `body`, the answer as text | done |
 | `UnsupportedVersionError#minimum`, `#maximum` | `SurrealUnsupportedVersionError`: the same fields | done |
-| `SchemaValidationError#issues`, `#subject` | `SurrealDecodeError`: `cause` holds the issues; `statement` says which answer failed. `subject`: not yet in 3.0 | todo |
+| `SchemaValidationError#issues`, `#subject` | `SurrealDecodeError`: `cause` holds the issues; `statement` says which answer failed. `subject`: removed, the call whose error it is names it | removed |
 | `Frame#isValue`, `#isError`, `#isDone` | `QueryChunk`'s `kind`: `"rows"` or `"single"`, `"failed"`, `"finished"` | done |
 | `Publisher#subscribe`, `#subscribeFirst`, `#publish` | Removed: watch a `Subscribable`'s `changes`, a `Stream`; take its first element with `Stream.take(1)` | removed |
-| `QueryStats` fields | Not yet in 3.0 | todo |
+| `QueryStats` fields | The same five, read-only: four counts of `-1` and `duration`, a `Duration` | done |
 | `QueryTrace#relations`, `#references`, `#links`, `#subscriptions`, `#partial` | `QueryTrace`, the same fields, read-only | done |
 | `SurrealEvents.disconnected` | `db.status` becomes `"closed"` | done |
 | The `require` condition | Removed: ESM only (decision 7). A CommonJS program loads the package with `require` of an ES module | removed |
-| The `node` condition | Not yet in 3.0: there is one build, with no rendering for `util.inspect` | todo |
+| The `node` condition | Not needed: there is one build, and each value class of `@surrealdb/sqon` has a method under `Symbol.for("nodejs.util.inspect.custom")` that gives 2.2.2's form, coloured when `util.inspect` is asked for colours. Nothing is imported from `node:`, so a browser loads the same module | done |
 
 ## Writing a transport of your own
 
 2.x had no transport contract to implement. A transport written for 3.0 before this change must now:
 
+- implement `session(id)` on its `TransportShape`: a `Subscribable` of what it holds of the session, the `SessionView`, kept from the calls it carries. `Transport.sessionLedger(copy)` keeps one for a transport that restores nothing: pass each call through its `observe`, and give its `session` and `credentials`. The client keeps no copy of a session, so it is required (N03);
 - implement `copy(value)` on its `TransportShape`: the value as the server would receive it, a round trip through the codec the connection writes with. The client keeps a session's variables as `copy` gives them, so it is required, and a shape without it does not compile;
 - run the check a `CheckedCall`, a `begin` given `CheckedBeginOptions` and a stream given a `CheckedCall` carry, in the turn it is about to write the call, and fail with the check's `SurrealUsageError`, unsent, when it gives one. `TransportRequest`, `TransactionBegin` and `StreamRequest` are the overloads to implement; only a checked form can fail with `SurrealUsageError`;
 - when it can, send the call a `Call`'s `compensate` gives for an answer that comes after the call's deadline, once. A transport that cannot leaves the late answer's work in place.

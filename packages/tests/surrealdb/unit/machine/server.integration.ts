@@ -407,7 +407,10 @@ describe("WebSocket protocol", () => {
             await driver.handshake();
             const first = driver.generation;
             const written = driver.send({ method: "query", params: ["SLEEP 10s"] });
-            const lost = driver.call({ method: "query", params: ["RETURN 1"] });
+            // A call the server cannot answer before it stops: it is still waiting then, so it
+            // must end terminated, never with a result that won the race to the stop.
+            const lost = driver.call({ method: "query", params: ["SLEEP 10s; RETURN 1"] });
+            expect(driver.written.filter((method) => method === "query")).toHaveLength(2);
             await server.stop();
             for (
                 let tries = 0;

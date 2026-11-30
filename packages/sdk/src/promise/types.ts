@@ -18,6 +18,9 @@ import type * as Effect from "effect/Effect";
 import type {
     AccessToken,
     AnyDecoder,
+    ApiEndpointFailure,
+    ApiEndpointOptions,
+    ApiOptions,
     Auth,
     BatchOptions,
     Bindings,
@@ -34,9 +37,15 @@ import type {
     Database,
     Decoded,
     DecoderServices,
+    DefaultPaths,
     DeleteFields,
     DeleteOptions,
     ExecuteFailure,
+    ExportFailure,
+    ExportOptions,
+    ImportFailure,
+    ImportInput,
+    ImportOptions,
     InsertFields,
     InsertOptions,
     LiveEvent,
@@ -45,19 +54,28 @@ import type {
     LiveOfOptions,
     LiveOptions,
     LiveQueryId,
+    MlExportOptions,
+    ModelExportFailure,
+    ModelExportOptions,
     Namespace,
     NeedsOf,
     NoIndexSignature,
     OnlyKeysOf,
+    ProvidedAuth,
     QueryChunk,
     QueryFields,
+    QueryInput,
     QueryOptions,
     RecordId,
     RecordTarget,
+    RefreshableTokens,
     RelateFields,
     RelateOptions,
+    RenewalFailure,
     RowStreamFields,
     RowStreamOptions,
+    RunFields,
+    RunOptions,
     SelectFields,
     SelectOptions,
     ServerFeature,
@@ -65,12 +83,15 @@ import type {
     SessionId,
     SessionOptions,
     SignInFailure,
+    SqlExportOptions,
     SqlOptions,
     SqlResult,
     SqlStatements,
     StartupFailure,
     Statement,
     StatementAnswer,
+    StatementResult,
+    StreamOptions,
     Surreal,
     SurrealDecodeError,
     SurrealLiveClosedError,
@@ -84,11 +105,13 @@ import type {
     Transport,
     UpdateFields,
     UpdateOptions,
+    Using,
     ValueOf,
     WithDecoder,
     WithoutDecoder,
     Work,
 } from "surrealdb";
+import type { PromiseApi } from "./api.ts";
 import type { SurrealIterable } from "./iterate.ts";
 import type { CallOptions, SurrealPromise } from "./run.ts";
 
@@ -136,6 +159,18 @@ export type Plain = CallOptions & WithoutDecoder;
 type Target = Table | RecordId;
 type Query = string | BoundQuery;
 
+/** The two forms of `query` and `gql`, over what each runs, as the core's `QueryCall`. */
+export interface PromiseQueryCall<In, S> {
+    <D extends AnyDecoder>(
+        query: In,
+        options: QueryFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+    ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
+    <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
+        query: In,
+        options?: WithoutDecoder & Exact<O, QueryOptions>,
+    ): SurrealPromise<ReadonlyArray<unknown>, CallFailure>;
+}
+
 /**
  * `fields` or `value`, not both (N09), as the core's `select` says: the options that name both
  * make `value` `never`.
@@ -173,11 +208,12 @@ export interface Write<S, What, Fields, Options> {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The application's credentials, as a function. It is asked again after every reconnect and
+ * The application's credentials, as a function: credentials, an access token, or `undefined` for
+ * no authentication (2.2.2's `ProvidedAuth`). It is asked again after every reconnect and
  * before a token expires, so it must be safe to call more than once. A throw or a rejection fails
  * the sign-in with `SurrealAuthResolverError`, which holds what was thrown as its `cause`.
  */
-export type CredentialsProvider = () => Credentials | PromiseLike<Credentials>;
+export type CredentialsProvider = () => ProvidedAuth | PromiseLike<ProvidedAuth>;
 
 /** How a session authenticates: the core's `Auth`, or a credentials provider as a function. */
 export type PromiseAuth = Auth | CredentialsProvider;
@@ -211,23 +247,17 @@ export interface PromiseQueryable<S> {
         options?: CallOptions,
     ) => SurrealPromise<ValueOf<O>, ExecuteFailure<B, O, F>>;
 
-    /** Runs SurrealQL that is not a typed statement. The answer holds one entry per statement. */
-    readonly query: {
-        <D extends AnyDecoder>(
-            query: Query,
-            options: QueryFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
-        ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
-            query: Query,
-            options?: WithoutDecoder & Exact<O, QueryOptions>,
-        ): SurrealPromise<ReadonlyArray<unknown>, CallFailure>;
-    };
+    /**
+     * Runs SurrealQL that is not a typed statement. The answer holds one entry per statement. A
+     * list of texts and queries is run as one request, a batch and not a transaction.
+     */
+    readonly query: PromiseQueryCall<QueryInput, S>;
 
     /**
      * Runs an ISO GQL (ISO/IEC 39075) query with the server's GQL engine. Its forms and its answer
-     * are `query`'s.
+     * are `query`'s, but for the list.
      */
-    readonly gql: PromiseQueryable<S>["query"];
+    readonly gql: PromiseQueryCall<Query, S>;
 
     /**
      * Runs SurrealQL and gives what each statement gave, in order: its result, or the server's
@@ -236,6 +266,12 @@ export interface PromiseQueryable<S> {
     readonly queryAnswers: <
         const O extends QueryOptions & CallOptions = QueryOptions & CallOptions,
     >(
+        query: Query,
+        options?: WithoutDecoder & Exact<O, QueryOptions>,
+    ) => SurrealPromise<ReadonlyArray<StatementAnswer>, CallFailure>;
+
+    /** As `queryAnswers`, for an ISO GQL query: 2.2.2's `gql(text).responses()`. */
+    readonly gqlAnswers: <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
         query: Query,
         options?: WithoutDecoder & Exact<O, QueryOptions>,
     ) => SurrealPromise<ReadonlyArray<StatementAnswer>, CallFailure>;
@@ -257,10 +293,25 @@ export interface PromiseQueryable<S> {
         S,
         Capability.Streaming,
         "streaming",
-        <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
+        <const O extends StreamOptions & CallOptions = StreamOptions & CallOptions>(
             query: Query,
-            options?: WithoutDecoder & Exact<O, QueryOptions>,
+            options?: WithoutDecoder & Exact<O, StreamOptions>,
         ) => SurrealIterable<QueryChunk, CallFailure | SurrealUnsupportedFeatureError>
+    >;
+
+    /**
+     * Runs SurrealQL of any number of statements and yields each statement once it is final,
+     * with all of its rows, as 2.2.2's `statements()`. A statement that fails ends the loop with
+     * its error. Leaving the loop early asks the server to stop, where it supports it.
+     */
+    readonly queryStatements: Gate<
+        S,
+        Capability.Streaming,
+        "streaming",
+        <const O extends StreamOptions & CallOptions = StreamOptions & CallOptions>(
+            query: Query,
+            options?: WithoutDecoder & Exact<O, StreamOptions>,
+        ) => SurrealIterable<StatementResult, CallFailure | SurrealUnsupportedFeatureError>
     >;
 
     /**
@@ -328,10 +379,23 @@ export interface PromiseQueryable<S> {
             to: RecordId,
             options: RelateFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
         ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
+        /** The list form: an edge from each of `from` to each of `to`, in a table. */
+        <D extends AnyDecoder>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
+            options: RelateFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+        ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
         <const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
             from: RecordId,
             edge: Target,
             to: RecordId,
+            options?: WithoutDecoder & Exact<O, RelateOptions>,
+        ): SurrealPromise<unknown, CallFailure>;
+        <const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
             options?: WithoutDecoder & Exact<O, RelateOptions>,
         ): SurrealPromise<unknown, CallFailure>;
     };
@@ -349,14 +413,16 @@ export interface PromiseQueryable<S> {
         <D extends AnyDecoder>(
             name: string,
             args: ReadonlyArray<unknown>,
-            options: WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+            options: RunFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
         ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends Plain = Plain>(
+        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
             name: string,
             args?: ReadonlyArray<unknown>,
-            options?: WithoutDecoder & Form<O, Plain>,
+            options?: WithoutDecoder & Exact<O, RunOptions>,
         ): SurrealPromise<unknown, CallFailure>;
     };
+    /** The custom API endpoints the database defines, as the core's `api`. Sends nothing. */
+    readonly api: <TPaths = DefaultPaths>(options?: ApiOptions) => PromiseApi<TPaths, S>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -408,6 +474,26 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
     ) => SurrealPromise<Readonly<Record<string, unknown>>, never>;
     /** The access token the session is authenticated with, if any. It does not print. */
     readonly accessToken: (options?: CallOptions) => SurrealPromise<AccessToken | undefined, never>;
+    /**
+     * As the core's `api` of a session: with `endpoint: true`, each call goes to the server's
+     * `/api` endpoint, which the layer must provide (`Capability.Endpoints`).
+     */
+    readonly api: {
+        <TPaths = DefaultPaths>(
+            options: ApiEndpointOptions,
+        ): Gate<S, Capability.Endpoints, "endpoints", PromiseApi<TPaths, S, ApiEndpointFailure>>;
+        <TPaths = DefaultPaths>(
+            options?: ApiOptions & { readonly endpoint?: false },
+        ): PromiseApi<TPaths, S>;
+    };
+    /** The tokens the session is authenticated with now (2.2.2's `auth` event, ruling 4). */
+    readonly tokens: (options?: CallOptions) => SurrealPromise<Tokens | undefined, never>;
+    /** The same now, and each time the transport holds others. */
+    readonly tokensChanges: (options?: CallOptions) => SurrealIterable<Tokens | undefined, never>;
+    /** The namespace and database the session has selected now (2.2.2's `using` event). */
+    readonly using: (options?: CallOptions) => SurrealPromise<Using, never>;
+    /** The same now, and each time they change. */
+    readonly usingChanges: (options?: CallOptions) => SurrealIterable<Using, never>;
     /** True once the session was detached: its calls are refused from then on. */
     readonly closed: (options?: CallOptions) => SurrealPromise<boolean, never>;
     readonly use: (
@@ -432,6 +518,11 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
         token: AccessToken,
         options?: CallOptions,
     ) => SurrealPromise<void, SignInFailure>;
+    /** Exchanges a refresh token for new tokens: 2.2.2's `authenticate(tokens)`. SurrealDB 3.0 or later. */
+    readonly refresh: (
+        tokens: RefreshableTokens,
+        options?: CallOptions,
+    ) => SurrealPromise<Tokens, SignInFailure | SurrealUnsupportedFeatureError>;
     readonly invalidate: (options?: CallOptions) => SurrealPromise<void, CallFailure>;
     /** Clears the session on the server: its namespace and database, variables and authentication. */
     readonly reset: (options?: CallOptions) => SurrealPromise<void, CallFailure>;
@@ -527,8 +618,65 @@ export interface PromiseClient<S> extends PromiseSession<S>, AsyncDisposable {
     readonly restoredChanges: (
         options?: CallOptions,
     ) => SurrealIterable<ReadonlyArray<Transport.Restored>, never>;
+    /** The last failure of an attempt to connect, 2.2.2's `error` event (ruling 4). */
+    readonly failure: (
+        options?: CallOptions,
+    ) => SurrealPromise<Transport.ReadyFailure | undefined, never>;
+    /** The same now, and each time an attempt fails. */
+    readonly failureChanges: (
+        options?: CallOptions,
+    ) => SurrealIterable<Transport.ReadyFailure | undefined, never>;
+    /** The last renewal before expiry that failed, 2.2.2's `error` event for it (ruling 4). */
+    readonly renewal: (options?: CallOptions) => SurrealPromise<RenewalFailure | undefined, never>;
+    /** The same, then each renewal that failed after. */
+    readonly renewalChanges: (
+        options?: CallOptions,
+    ) => SurrealIterable<RenewalFailure | undefined, never>;
     readonly version: (options?: CallOptions) => SurrealPromise<string, CallFailure>;
     readonly health: (options?: CallOptions) => SurrealPromise<void, CallFailure>;
+    /**
+     * Runs SurrealQL as an import on the connection's own session. It rejects with
+     * `SurrealImportError` naming the statements that failed, from SurrealDB 3.1.
+     */
+    readonly import: Gate<
+        S,
+        Capability.Transfer,
+        "transfer",
+        (
+            input: ImportInput,
+            options?: ImportOptions & CallOptions,
+        ) => SurrealPromise<void, ImportFailure>
+    >;
+    /** The database as SurrealQL text, with what the options ask for. */
+    readonly export: Gate<
+        S,
+        Capability.Transfer,
+        "transfer",
+        (options?: ExportOptions & CallOptions) => SurrealPromise<string, ExportFailure>
+    >;
+    /** The database as SurrealQL, its bytes as the server sends them, for `for await`. */
+    readonly exportStream: Gate<
+        S,
+        Capability.Transfer,
+        "transfer",
+        (options?: SqlExportOptions & CallOptions) => SurrealIterable<Uint8Array, ExportFailure>
+    >;
+    /** A SurrealML model's bytes, as the server sends them. */
+    readonly exportModelStream: Gate<
+        S,
+        Capability.Endpoints,
+        "endpoints",
+        (options: MlExportOptions & CallOptions) => SurrealIterable<Uint8Array, ModelExportFailure>
+    >;
+    /** A SurrealML model's bytes. */
+    readonly exportModel: Gate<
+        S,
+        Capability.Endpoints,
+        "endpoints",
+        (
+            options: ModelExportOptions & CallOptions,
+        ) => SurrealPromise<Uint8Array, ModelExportFailure>
+    >;
     /** Whether this server's version can do `feature`, by the gates of 2.2.2. */
     readonly supports: (feature: ServerFeature) => boolean;
     /**

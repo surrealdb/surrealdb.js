@@ -27,6 +27,7 @@ import {
     type CallFailure,
     type Capability,
     Database,
+    Duration,
     Namespace,
     type StartupFailure,
     Surreal,
@@ -177,6 +178,45 @@ describe("streamed queries (2.x streaming.test.ts, streaming-views.test.ts), ove
                 _tag: "SurrealThrownError",
                 message: "An error occurred: stream error",
             });
+        },
+    );
+
+    testOn(streaming)(
+        "queryStatements gives each statement once final, its rows whole, with the server's time, until one fails",
+        async () => {
+            const got = value(
+                await run((db) =>
+                    Effect.gen(function* () {
+                        yield* seed;
+                        const seen: Array<unknown> = [];
+                        const exit = yield* Effect.exit(
+                            Stream.runForEach(db.queryStatements(text), (statement) =>
+                                Effect.sync(() => seen.push(statement)),
+                            ),
+                        );
+                        return { seen, exit };
+                    }),
+                ),
+            );
+            expect(got.seen).toEqual([
+                {
+                    index: 0,
+                    value: [1, 2, 3],
+                    single: false,
+                    type: "other",
+                    stats: expect.objectContaining({ duration: expect.any(Duration) }),
+                },
+                {
+                    index: 1,
+                    value: undefined,
+                    single: true,
+                    type: "other",
+                    stats: expect.objectContaining({ recordsReceived: -1 }),
+                },
+            ]);
+            const found = Exit.findErrorOption(got.exit);
+            expect(found._tag === "Some" && found.value._tag).toBe("SurrealThrownError");
+            expect(found._tag === "Some" && Reflect.get(found.value, "statement")).toBe(2);
         },
     );
 

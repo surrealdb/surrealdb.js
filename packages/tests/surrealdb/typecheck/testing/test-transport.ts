@@ -47,7 +47,7 @@ export const exactLayers: {
     readonly everythingNeeds: Types.Equals<Channels<typeof everything>[2], never>;
     readonly callsOnlyProvides: Types.Equals<
         Channels<typeof callsOnly>[0],
-        SurrealTransport | TestTransport
+        SurrealTransport | Capability.Endpoints | Capability.Transfer | TestTransport
     >;
     readonly callsOnlyFails: Types.Equals<Channels<typeof callsOnly>[1], never>;
     readonly callsOnlyNeeds: Types.Equals<Channels<typeof callsOnly>[2], never>;

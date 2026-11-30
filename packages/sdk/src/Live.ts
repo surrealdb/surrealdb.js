@@ -32,7 +32,7 @@
  *   with a time limit, and a failure is logged (`cleanup.ts`). A query the server already ended,
  *   or that ended with its connection, is not killed.
  */
-import { RecordId, type Table, Uuid } from "@surrealdb/sqon";
+import { escapeIdent, RecordId, type Table, Uuid } from "@surrealdb/sqon";
 import type * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -63,6 +63,7 @@ import type {
     WithDecoder,
     WithoutDecoder,
 } from "./Query.ts";
+import { limitOf } from "./RequestTimeout.ts";
 import type { Session } from "./Session.ts";
 import { admittedWithin, type SessionRoute, untilConnected } from "./Transaction.ts";
 import { annotate, operation } from "./telemetry.ts";
@@ -96,7 +97,8 @@ export type LiveSelection =
 
 /**
  * What `live` builds into its `LIVE SELECT`, beside what it watches. Each value is a binding,
- * never text. `liveOf` takes none of these: the query it attaches to was built by someone else.
+ * never text, but for the paths of `fetch`, each written as escaped identifiers. `liveOf` takes
+ * none of these: the query it attaches to was built by someone else.
  */
 export interface LiveQueryFields {
     /** What each event's value holds. Default: the whole record. */
@@ -106,7 +108,10 @@ export interface LiveQueryFields {
      * that `live` watches by its id is watched only while this holds too.
      */
     readonly where?: BoundQuery;
-    /** The record links to fetch into each event's value. */
+    /**
+     * The record links to fetch into each event's value: each a field path, its parts separated
+     * by `.`, such as `friend` or `friend.owner`.
+     */
     readonly fetch?: LiveFieldNames;
 }
 
@@ -189,10 +194,14 @@ const projection = (select: LiveSelection | undefined): BoundQuery => {
 
 /**
  * The `LIVE SELECT` the SDK builds, as 2.2.2's `ManagedLivePromise` built it
- * (`sdk/src/query/live.ts`). Each value is a binding, never text. A server refuses
+ * (`sdk/src/query/live.ts`). Each value is a binding, never text, but for the paths of `fetch`
+ * (`fetchPaths`). A server refuses
  * `LIVE SELECT * FROM` a record id, so a record is watched through its table, for the one id.
  */
-export const liveSelect = (what: LiveResource, fields: LiveQueryFields = {}): BoundQuery => {
+export const liveSelect = (
+    what: LiveResource,
+    fields: LiveQueryFields = {},
+): Effect.Effect<BoundQuery, SurrealEncodeError> => {
     const head = surql`LIVE SELECT ${projection(fields.select)} FROM`;
     const from =
         what instanceof RecordId
@@ -202,7 +211,75 @@ export const liveSelect = (what: LiveResource, fields: LiveQueryFields = {}): Bo
             : fields.where === undefined
               ? surql`${head} ${what}`
               : surql`${head} ${what} WHERE (${fields.where})`;
-    return fields.fetch === undefined ? from : surql`${from} FETCH type::fields(${fields.fetch})`;
+    if (fields.fetch === undefined) return Effect.succeed(from);
+    const paths: Array<string> = [];
+    for (const [index, name] of fields.fetch.entries()) {
+        const path = fieldPath(name);
+        if (path === undefined) {
+            const cause: NotAFieldPath = { reason: "not-a-field-path", name };
+            return Effect.fail(new SurrealEncodeError({ path: `fetch[${index}]`, cause }));
+        }
+        paths.push(path);
+    }
+    return Effect.succeed(surql`${from} FETCH ${new BoundQuery(paths.join(", "))}`);
+};
+
+/** Why a name of `fetch` was refused before anything was sent: it reads as no field path. */
+interface NotAFieldPath {
+    readonly reason: "not-a-field-path";
+    readonly name: string;
+}
+
+/**
+ * A name of `fetch` as the text of a field path, or nothing when it reads as none. 2.2.2 wrote
+ * `FETCH type::fields($names)`, which a server from 4.0 refuses: it resolves a `FETCH` path when
+ * the query is compiled, before any binding is read. So each name is written out, read as a
+ * path: parts separated by `.`, each a name, a name already delimited with backticks or `⟨⟩`,
+ * or `*`, and after a part any number of indexes, `[n]`, `[*]` or `[$]`. A plain name is written
+ * as an identifier escaped by the codec's own rule; the rest are written as they are, once read
+ * whole. Anything else is no path, and is refused: no name can end the path or begin another
+ * clause, however it is spelt.
+ */
+const fieldPath = (name: string): string | undefined => {
+    const out: Array<string> = [];
+    let at = 0;
+    for (;;) {
+        const char = name[at];
+        if (char === "`") {
+            // Through the closing backtick; a backslash escapes the character after it.
+            let end = at + 1;
+            while (end < name.length && name[end] !== "`") end += name[end] === "\\" ? 2 : 1;
+            if (end >= name.length || end === at + 1) return undefined;
+            out.push(name.slice(at, end + 1));
+            at = end + 1;
+        } else if (char === "⟨") {
+            const end = name.indexOf("⟩", at + 1);
+            if (end < 0 || end === at + 1 || name.slice(at + 1, end).includes("\\")) {
+                return undefined;
+            }
+            out.push(name.slice(at, end + 1));
+            at = end + 1;
+        } else if (char === "*") {
+            out.push("*");
+            at += 1;
+        } else {
+            let end = at;
+            while (end < name.length && !".[`⟨⟩]".includes(name[end] ?? "")) end += 1;
+            if (end === at) return undefined;
+            out.push(escapeIdent(name.slice(at, end)));
+            at = end;
+        }
+        while (name[at] === "[") {
+            const end = name.indexOf("]", at);
+            if (end < 0 || !/^(?:\d+|\*|\$)$/.test(name.slice(at + 1, end))) return undefined;
+            out.push(name.slice(at, end + 1));
+            at = end + 1;
+        }
+        if (at === name.length) return out.join("");
+        if (name[at] !== ".") return undefined;
+        out.push(".");
+        at += 1;
+    }
 };
 
 /**
@@ -283,26 +360,32 @@ const register = (
 ): Registration => {
     // What the caller's wait left of the request timeout, set by `before`.
     let left: Duration.Duration | undefined;
-    const limit = route.requestTimeout;
     return {
-        before:
-            caller && limit !== undefined
-                ? Effect.gen(function* () {
-                      const began = yield* Clock.currentTimeMillis;
-                      yield* admittedWithin(route);
-                      const waited = (yield* Clock.currentTimeMillis) - began;
-                      left = Duration.millis(Math.max(0, Duration.toMillis(limit) - waited));
-                  })
-                : caller
-                  ? admittedWithin(route)
-                  : Effect.andThen(route.admit, untilConnected(route.transport)),
+        before: caller
+            ? Effect.gen(function* () {
+                  // The limit of `withRequestTimeout` around the caller, else the configured one.
+                  const limit = yield* limitOf(route.requestTimeout);
+                  const began = yield* Clock.currentTimeMillis;
+                  yield* admittedWithin(route);
+                  if (limit === undefined) return;
+                  const waited = (yield* Clock.currentTimeMillis) - began;
+                  left = Duration.millis(Math.max(0, Duration.toMillis(limit) - waited));
+              })
+            : Effect.andThen(route.admit, untilConnected(route.transport)),
         send: Effect.suspend(() =>
-            Effect.flatMap(sendOne(route, liveSelect(what, fields), true, left), (answer) =>
-                answer instanceof Uuid
-                    ? Effect.succeed({ id: LiveQueryId(answer.toString()), uuid: answer })
-                    : Effect.fail(
-                          new SurrealProtocolError({ reason: "unexpected-answer", cause: answer }),
-                      ),
+            Effect.flatMap(
+                Effect.flatMap(liveSelect(what, fields), (query) =>
+                    sendOne(route, query, true, left),
+                ),
+                (answer) =>
+                    answer instanceof Uuid
+                        ? Effect.succeed({ id: LiveQueryId(answer.toString()), uuid: answer })
+                        : Effect.fail(
+                              new SurrealProtocolError({
+                                  reason: "unexpected-answer",
+                                  cause: answer,
+                              }),
+                          ),
             ),
         ),
     };

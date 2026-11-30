@@ -78,6 +78,10 @@ export const openLocal = (
                     framesOf,
                 ),
             notification: notifications.next,
+            import: (text) =>
+                Effect.tryPromise({ try: () => engine.import(text), catch: rejected }),
+            export: (options) =>
+                Effect.tryPromise({ try: () => engine.export(options), catch: rejected }),
         };
         return native;
     });

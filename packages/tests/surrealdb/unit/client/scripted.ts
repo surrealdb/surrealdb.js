@@ -10,6 +10,7 @@ import {
     type Call,
     type ConnectionId,
     connection,
+    sessionLedger,
     type TransportShape,
 } from "../../../../sdk/src/transport/Transport.ts";
 
@@ -30,14 +31,22 @@ export const scripted = (
     id: ConnectionId = connection(),
 ): Scripted => {
     const calls: Array<Call> = [];
+    const copy = (value: unknown) => wire.decode<unknown>(wire.encode(value));
+    // What the session is, kept from the calls it carried, as every transport keeps it (N03).
+    const sessions = Effect.runSync(sessionLedger(copy));
     const transport: TransportShape = {
-        copy: (value) => wire.decode<unknown>(wire.encode(value)),
+        copy,
         connection: id,
         request: (call) =>
-            Effect.suspend(() => {
-                calls.push(call);
-                return answer(call);
-            }),
+            sessions.observe(
+                call,
+                Effect.suspend(() => {
+                    calls.push(call);
+                    return answer(call);
+                }),
+            ),
+        session: sessions.session,
+        credentials: sessions.credentials,
         supports: () => true,
         status: { current: Effect.succeed("connected"), changes: Stream.make("connected") },
     };

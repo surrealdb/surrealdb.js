@@ -219,6 +219,32 @@ describe("decision 37: a conflict is repeated only for the batch, and only when 
         expect(transport.calls[1]?.params).toStrictEqual(transport.calls[0]?.params);
     });
 
+    // 2.x `unit/transaction.test.ts`, "retries a conflict even though the error which arrives
+    // first is not one": the statement the conflict cancelled fails first, the COMMIT last.
+    test("a conflict on the COMMIT, after a statement it cancelled, is repeated", async () => {
+        let attempts = 0;
+        const transport = scriptedTransport(() => {
+            attempts += 1;
+            return Effect.succeed(
+                attempts === 1
+                    ? [
+                          ok(null),
+                          failed("Query", "NotExecuted"),
+                          failed("Query", "TransactionConflict"),
+                      ]
+                    : [ok(null), ok("done"), ok(null)],
+            );
+        });
+        const batch = transactionOn({
+            transport: transport.shape,
+            session: undefined,
+            admit: Effect.void,
+        });
+        const exit = await run(batch(["UPDATE a"], { retryConflicts: Schedule.recurs(3) }));
+        expect(exit).toStrictEqual(Exit.succeed(["done"]));
+        expect(transport.calls).toHaveLength(2);
+    });
+
     test("a failure that is not a conflict is not repeated, whatever the schedule", async () => {
         const transport = scriptedTransport(() =>
             Effect.succeed([ok(null), failed("AlreadyExists", undefined), ok(null)]),
@@ -267,8 +293,16 @@ describe("decision 11, as ruled: a batch that holds its own BEGIN, COMMIT or CAN
         ["BEGIN TRANSACTION", "BEGIN"],
         ["Cancel Transaction;", "CANCEL"],
         ["  -- a comment\n/* another */ # and one more\n\tCOMMIT", "COMMIT"],
+        // A line comment ends at a carriage return and at the Unicode line and paragraph
+        // separators too: 3.3.4 and 2.3.7 run the statement after each
+        ["-- a comment\rCOMMIT", "COMMIT"],
+        ["# a comment COMMIT", "COMMIT"],
+        ["// a comment CANCEL", "CANCEL"],
         ["CREATE a:1; COMMIT; CREATE a:2", "COMMIT"],
         ["LET $r = /[(]/; COMMIT", "COMMIT"],
+        // An operator word where a value goes is a name, and the / after it divides
+        ["RETURN AND / 2; COMMIT; RETURN 1 / 1", "COMMIT"],
+        ["RETURN NOT / 2; CANCEL; RETURN 1 / 1", "CANCEL"],
         ["UPSERT a:1 SET n = /x{/ ; CANCEL", "CANCEL"],
     ] as const) {
         test(`${JSON.stringify(query)} is refused as not sent, and nothing is sent`, async () => {
@@ -388,6 +422,102 @@ describe("ruling 13: a RETURN in a batch, as 2.2.2 treated it", () => {
         const exit = await run(batch(["CREATE person:b", "RETURN 7"]));
         expect(failureOf(exit)).toStrictEqual(refusal(1, "return-replaces-results"));
         expect(transport.calls).toHaveLength(0);
+    });
+
+    test("before 3.0 a batch with no RETURN is sent, and each statement's result is given", async () => {
+        // 2.x's "is not a problem before SurrealDB 3.0 when there is none": a server before 3.0
+        // reports no result for the BEGIN and the COMMIT, so every result is a query's.
+        const transport = scriptedTransport(() => Effect.succeed([ok("a"), ok("b")]), []);
+        const batch = transactionOn({
+            transport: transport.shape,
+            session: undefined,
+            admit: Effect.void,
+        });
+        expect(await run(batch(["'a'", "'b'"]))).toStrictEqual(Exit.succeed(["a", "b"]));
+        expect(transport.calls).toHaveLength(1);
+    });
+
+    describe("the RETURN cases of 2.2.2's compose-queries.test.ts", () => {
+        const sent = async (
+            queries: ReadonlyArray<string>,
+            capabilities?: Array<"transactions">,
+        ) => {
+            const { transport, batch } = batchOn(capabilities);
+            const exit = await run(batch(queries));
+            return { exit, calls: transport.calls.length };
+        };
+
+        test("a RETURN as the last statement is sent", async () => {
+            for (const queries of [
+                ["CREATE a", "RETURN 1"],
+                ["CREATE a; RETURN 1"],
+                ["RETURN 1"],
+            ]) {
+                expect((await sent(queries)).calls).toBe(1);
+            }
+        });
+
+        test("a RETURN followed by a statement of the next query is refused at its own", async () => {
+            const { exit, calls } = await sent(["RETURN 1", "CREATE a"]);
+            expect(failureOf(exit)).toStrictEqual(refusal(0, "return-before-end"));
+            expect(calls).toBe(0);
+        });
+
+        test("two RETURN statements in a row are refused at the first", async () => {
+            const { exit, calls } = await sent(["RETURN 1", "RETURN 2"]);
+            expect(failureOf(exit)).toStrictEqual(refusal(0, "return-before-end"));
+            expect(calls).toBe(0);
+        });
+
+        test("a RETURN clause, a value and a RETURN inside a block are no RETURN statement", async () => {
+            for (const queries of [
+                [
+                    "CREATE a RETURN AFTER",
+                    "UPDATE a SET b = 1 RETURN NONE",
+                    "DELETE a RETURN BEFORE",
+                    "INSERT INTO a { b: 1 } RETURN VALUE b",
+                ],
+                ["LET $a = 1", "$a + 1", "SELECT * FROM a", "(1 + 2)", "{ a: 1 }"],
+                ["LET $a = { RETURN 1 }", "SELECT * FROM a"],
+            ]) {
+                expect((await sent(queries)).calls).toBe(1);
+            }
+        });
+
+        test("a transaction statement after a RETURN is refused as the statement it is", async () => {
+            const { exit, calls } = await sent(["RETURN 1", "COMMIT"]);
+            expect(failureOf(exit)).toStrictEqual(
+                new SurrealEncodeError({
+                    path: "queries[1]",
+                    cause: { reason: "transaction-control", index: 1, statement: "COMMIT" },
+                }),
+            );
+            expect(calls).toBe(0);
+        });
+
+        test("before 3.0 every RETURN statement is refused, last or alone, and nothing else", async () => {
+            for (const [queries, index] of [
+                [["CREATE a", "RETURN 1"], 1],
+                [["RETURN 1"], 0],
+                [["CREATE a; RETURN 1"], 0],
+            ] as const) {
+                const { exit, calls } = await sent(queries, []);
+                expect(failureOf(exit)).toStrictEqual(refusal(index, "return-replaces-results"));
+                expect(calls).toBe(0);
+            }
+            const allowed = await sent(
+                ["CREATE a RETURN AFTER", "LET $a = { RETURN 1 }", "$a + 1", "SELECT * FROM a"],
+                [],
+            );
+            expect(allowed.calls).toBe(1);
+            const commit = await sent(["COMMIT"], []);
+            expect(failureOf(commit.exit)).toStrictEqual(
+                new SurrealEncodeError({
+                    path: "queries[0]",
+                    cause: { reason: "transaction-control", index: 0, statement: "COMMIT" },
+                }),
+            );
+        });
     });
 
     test("the keywords in strings are sent", async () => {

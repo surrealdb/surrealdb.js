@@ -61,6 +61,9 @@ const valueKeywords: ReadonlySet<string> = new Set([
     "WHERE",
 ]);
 
+/** The words a value follows wherever they stand: a statement's or a clause's first word. */
+const prefixKeywords: ReadonlySet<string> = new Set(["IF", "RETURN", "THROW"]);
+
 /** Line feed, carriage return, line separator and paragraph separator. */
 const lineBreaks: ReadonlySet<number> = new Set([0x0a, 0x0d, 0x2028, 0x2029]);
 
@@ -95,6 +98,8 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
     let i = 0;
     // Whether the last token ends a value, so that a `/` after it divides.
     let afterValue = false;
+    // Whether the last token is one of `valueKeywords` read as an operator or a clause.
+    let afterOperator = false;
     const begin = (keyword: string) => {
         current ??= keyword;
     };
@@ -103,15 +108,18 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
         const next = source[i + 1];
         if (whitespace.test(char)) {
             i += 1;
+            continue;
         } else if (
             char === "#" ||
             (char === "-" && next === "-") ||
             (char === "/" && next === "/")
         ) {
             i = skipLine(source, i);
+            continue;
         } else if (char === "/" && next === "*") {
             const end = source.indexOf("*/", i + 2);
             i = end === -1 ? source.length : end + 2;
+            continue;
         } else if (char === "/" && !afterValue) {
             begin("");
             i = skipQuoted(source, i, "/");
@@ -143,12 +151,23 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
             while (i < source.length && wordPart.test(source[i] ?? "")) i += 1;
             const word = source.slice(start, i).toUpperCase();
             begin(wordStart.test(char) ? word : "");
-            afterValue = !valueKeywords.has(word);
+            // A value follows `IF`, `RETURN` and `THROW` wherever they stand. Any other of the
+            // words does so only as an operator or a clause: after a value, or after another of
+            // them, as in `NOT IN`. Where a value goes it is a name, as the server reads
+            // `RETURN AND / 2`, and a `/` after it divides.
+            const operator: boolean =
+                prefixKeywords.has(word) ||
+                (valueKeywords.has(word) && (afterValue || afterOperator));
+            afterOperator = operator && !prefixKeywords.has(word);
+            afterValue = !operator;
+            continue;
         } else {
             begin("");
             i += 1;
             afterValue = false;
         }
+        // Whitespace, a comment and a word went on above; any other token ends an operator.
+        afterOperator = false;
     }
     if (current !== undefined) statements.push(current);
     return statements;

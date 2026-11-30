@@ -49,7 +49,10 @@ export const webSocketLayer: {
 } = { provides: true, fails: true, needs: true, published: true };
 
 export const httpLayer: {
-    readonly provides: Types.Equals<Channels<typeof http>[0], SurrealTransport>;
+    readonly provides: Types.Equals<
+        Channels<typeof http>[0],
+        SurrealTransport | Capability.Endpoints | Capability.Transfer
+    >;
     readonly fails: Types.Equals<Channels<typeof http>[1], never>;
     readonly needs: Types.Equals<Channels<typeof http>[2], never>;
     readonly published: Types.Equals<typeof http, HttpTransportLayer>;

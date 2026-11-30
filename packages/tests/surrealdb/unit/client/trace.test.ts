@@ -5,7 +5,7 @@
  * kinds asked for, in the server's order, and on a server before 4.0 sends nothing.
  */
 import { describe, expect, test } from "bun:test";
-import { RecordId, Uuid } from "@surrealdb/sqon";
+import { Duration, RecordId, Uuid } from "@surrealdb/sqon";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -106,6 +106,12 @@ describe("queryTraced", () => {
         admit: Effect.void,
     });
 
+    const unreported = {
+        recordsReceived: -1,
+        bytesReceived: -1,
+        recordsScanned: -1,
+        bytesScanned: -1,
+    };
     test("asks for the kinds and gives each statement's answer its trace", async () => {
         const { transport, calls } = scripted(() =>
             Effect.succeed([
@@ -130,6 +136,7 @@ describe("queryTraced", () => {
         expect(answers[0]).toEqual({
             ok: true,
             value: [b],
+            stats: { ...unreported, duration: Duration.parseFloat("1ms") },
             trace: { relations: [{ in: a, edge: e, out: b }] },
         });
         expect(answers[1]).toMatchObject({ ok: false, error: { _tag: "SurrealThrownError" } });

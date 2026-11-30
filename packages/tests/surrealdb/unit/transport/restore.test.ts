@@ -470,7 +470,10 @@ describe("N02: a restore call the server refuses", () => {
         ]);
     });
 
-    test("B-R08: a refusal reported on a socket lost later in its handshake is reported on the next", async () => {
+    // Under ruling 16 a `let` refused before the session is authenticated is not dropped at once:
+    // it is sent once more after. A socket lost in between drops nothing, and the next socket
+    // restores the variable again; its final refusal is reported there.
+    test("B-R08: a let refused on a socket lost in its handshake is sent again on the next, and its final refusal reported", async () => {
         const server = fakeServer();
         const found = await run(
             Effect.gen(function* () {
@@ -512,8 +515,23 @@ describe("N02: a restore call the server refuses", () => {
                         .filter((each) => each.socket === server.sockets[1]),
                 ).toHaveLength(1);
                 yield* drop(server, 1);
-                // Socket 3 authenticates, and its handshake finishes.
+                // Socket 3 refuses the `let` before and after it authenticates, and its
+                // handshake finishes.
+                const refuseOn = (index: number) => {
+                    for (const each of server.pending("let")) {
+                        if (each.socket === server.sockets[index]) {
+                            server.error(each, {
+                                code: -32000,
+                                message: "Cannot set protected variable",
+                            });
+                        }
+                    }
+                };
+                refuseOn(2);
+                yield* settle;
                 answer(server, "authenticate", null);
+                yield* settle;
+                refuseOn(2);
                 yield* settle;
                 return yield* Fiber.join(reports);
             }),
@@ -526,7 +544,7 @@ describe("N02: a restore call the server refuses", () => {
         expect(methodsOn(server)).toEqual([
             ["version", "signin", "let"],
             ["version", "let", "authenticate"],
-            ["version", "authenticate"],
+            ["version", "let", "authenticate", "let"],
         ]);
     });
 

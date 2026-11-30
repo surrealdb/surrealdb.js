@@ -100,18 +100,34 @@ type Added =
     /** The restores' reports are a value and a stream of the core's status view. */
     | "restored"
     | "restoredChanges"
+    /** The last failure to connect is a value and a stream of the core's status view. */
+    | "failure"
+    | "failureChanges"
+    /** The last failed renewal before expiry is a value and a stream of the core's status view. */
+    | "renewal"
+    | "renewalChanges"
+    /** A session's tokens and selection are values and streams on the core (ruling 4). */
+    | SessionAdded
     /** A Promise program uses this to run an Effect program with the client's services. */
     | "runEffect"
     /** A client and a second session are closed by their owner; in the core, by their scope. */
     | "close";
 
+/** What the facade adds to a session's operations: the loops of its two watched values. */
+type SessionAdded = "tokensChanges" | "usingChanges";
+
 export type Coverage = [
     Assert<Types.Equals<Exclude<Named<Connection>, Named<Full>>, never>>,
     Assert<Types.Equals<Exclude<Named<Full>, Named<Connection> | Added>, never>>,
     Assert<Types.Equals<Named<PromiseQueryable<Capability.All>>, Named<Queryable>>>,
-    Assert<Types.Equals<Named<PromiseSession<Capability.All>>, Named<Session>>>,
     Assert<
-        Types.Equals<Exclude<Named<PromiseSessionHandle<Capability.All>>, Named<Session>>, "close">
+        Types.Equals<Exclude<Named<PromiseSession<Capability.All>>, SessionAdded>, Named<Session>>
+    >,
+    Assert<
+        Types.Equals<
+            Exclude<Named<PromiseSessionHandle<Capability.All>>, Named<Session> | SessionAdded>,
+            "close"
+        >
     >,
 ];
 
@@ -459,7 +475,10 @@ export const kept = [db.liveOf(LiveQueryId("q"), { buffer: { capacity: 8, strate
 // ---------------------------------------------------------------------------------------------
 
 declare const webSocket: Layer.Layer<Surreal | Capability.All, StartupFailure>;
-declare const http: Layer.Layer<Surreal, StartupFailure>;
+declare const http: Layer.Layer<
+    Surreal | Capability.Endpoints | Capability.Transfer,
+    StartupFailure
+>;
 
 /**
  * Exported, so that its type must be named in declarations: a client's type has the name the
@@ -469,7 +488,12 @@ export const connected = [SurrealClient.connect(webSocket), SurrealClient.connec
 
 export type Layers = [
     Assert<Types.Equals<Awaited<(typeof connected)[0]>, SurrealClient<Capability.All>>>,
-    Assert<Types.Equals<Awaited<(typeof connected)[1]>, SurrealClient<never>>>,
+    Assert<
+        Types.Equals<
+            Awaited<(typeof connected)[1]>,
+            SurrealClient<Capability.Endpoints | Capability.Transfer>
+        >
+    >,
     Assert<Types.Equals<Failures<(typeof connected)[0]>, StartupFailure>>,
     Assert<Types.Equals<SurrealClient<never>["live"], MissingCapability<"live">>>,
     Assert<Types.Equals<SurrealClient<never>["queryRows"], MissingCapability<"streaming">>>,
@@ -503,8 +527,18 @@ export const byUrl = [
 export type Urls = [
     Assert<Types.Equals<Awaited<(typeof byUrl)[0]>, SurrealClient<Capability.All>>>,
     Assert<Types.Equals<Awaited<(typeof byUrl)[1]>, SurrealClient<Capability.All>>>,
-    Assert<Types.Equals<Awaited<(typeof byUrl)[2]>, SurrealClient<never>>>,
-    Assert<Types.Equals<Awaited<(typeof byUrl)[3]>, SurrealClient<never>>>,
+    Assert<
+        Types.Equals<
+            Awaited<(typeof byUrl)[2]>,
+            SurrealClient<Capability.Endpoints | Capability.Transfer>
+        >
+    >,
+    Assert<
+        Types.Equals<
+            Awaited<(typeof byUrl)[3]>,
+            SurrealClient<Capability.Endpoints | Capability.Transfer>
+        >
+    >,
     Assert<Types.Equals<Failures<(typeof byUrl)[0]>, StartupFailure>>,
     Assert<Types.Equals<Failures<(typeof byUrl)[2]>, StartupFailure>>,
     // The URL form and the layer form give the same client.

@@ -150,11 +150,16 @@ describe("newSession", () => {
 });
 
 /** A sessions capability of the scripted transport's own connection, attaching one session. */
-const sessionsOf = (transport: { readonly connection: ReturnType<typeof connection> }) =>
+// The session is attached through the transport, as a real transport attaches one, so that the
+// transport knows it and keeps its view (N03).
+const sessionsOf = (transport: TransportShape) =>
     Layer.succeed(Capability.Sessions, {
         capability: "sessions",
         connection: transport.connection,
-        attach: Effect.succeed(sessionId),
+        attach: Effect.as(
+            Effect.orDie(transport.request({ method: "attach", params: [], session: sessionId })),
+            sessionId,
+        ),
         detach: () => Effect.void,
     });
 
@@ -521,7 +526,10 @@ describe("who signs in first (decision 24)", () => {
 });
 
 describe("what a restore did (decision 24)", () => {
-    test("a session restored unauthenticated shows no access token", async () => {
+    // The transport is the one owner of what a session is (N03): a report says what a restore
+    // did, and the client copies nothing from it. The WebSocket transport's own view after a
+    // restore left unauthenticated is proved in `fault/restore.test.ts`.
+    test("a report changes nothing the client shows: accessToken is the transport's view", async () => {
         const script = scripted();
         const transport: TransportShape = {
             ...script.transport,
@@ -540,7 +548,11 @@ describe("what a restore did (decision 24)", () => {
             }),
         );
         if (!Exit.isSuccess(exit)) throw new Error(Cause.pretty(exit.cause));
-        expect(exit.value).toBeUndefined();
+        const held = Effect.runSync(script.transport.session(undefined).current)?.access;
+        expect(held === undefined ? undefined : Redacted.value(held)).toBe(Redacted.value(token));
+        expect(exit.value === undefined ? undefined : Redacted.value(exit.value)).toBe(
+            Redacted.value(token),
+        );
     });
 
     test("the first socket's report does not take the token the start is about to use", async () => {
@@ -567,7 +579,9 @@ describe("what a restore did (decision 24)", () => {
         const using = clientOver({ ...script, transport }, { auth: Auth.token(token) });
         const exit = await using((db) => Effect.andThen(Effect.yieldNow, db.accessToken));
         if (!Exit.isSuccess(exit)) throw new Error(Cause.pretty(exit.cause));
-        expect(exit.value).toBe(token);
+        expect(exit.value === undefined ? undefined : Redacted.value(exit.value)).toBe(
+            Redacted.value(token),
+        );
         expect(script.calls.map((call) => call.method)).toEqual(["authenticate"]);
     });
 
@@ -580,7 +594,9 @@ describe("what a restore did (decision 24)", () => {
         const using = clientOver({ ...script, transport }, { auth: Auth.token(token) });
         const exit = await using((db) => Effect.andThen(Effect.yieldNow, db.accessToken));
         if (!Exit.isSuccess(exit)) throw new Error(Cause.pretty(exit.cause));
-        expect(exit.value).toBe(token);
+        expect(exit.value === undefined ? undefined : Redacted.value(exit.value)).toBe(
+            Redacted.value(token),
+        );
     });
 });
 

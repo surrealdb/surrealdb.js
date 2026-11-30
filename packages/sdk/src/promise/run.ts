@@ -26,6 +26,8 @@ import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 import {
+    type RequestTimeoutLimit,
+    Surreal,
     SurrealAlreadyExistsError,
     SurrealAuthenticationError,
     SurrealAuthResolverError,
@@ -35,9 +37,11 @@ import {
     SurrealConnectionUnavailableError,
     SurrealDecodeError,
     SurrealEncodeError,
+    SurrealEndpointTerminatedError,
     type SurrealError,
     SurrealExpressionError,
     SurrealHttpError,
+    SurrealImportError,
     SurrealLiveClosedError,
     SurrealNotAllowedError,
     SurrealNotFoundError,
@@ -49,6 +53,7 @@ import {
     SurrealThrownError,
     SurrealTimeoutError,
     SurrealTransactionOutcomeUnknownError,
+    SurrealUnsuccessfulApiError,
     SurrealUnsupportedFeatureError,
     SurrealUnsupportedVersionError,
     SurrealUsageError,
@@ -69,6 +74,13 @@ export interface CallOptions {
      * is set on its layer.
      */
     readonly timeout?: Duration.Input | undefined;
+    /**
+     * Replaces the client's `requestTimeout` for this call, as 2.2.2's `requestTimeout()` of a
+     * builder did: a longer limit, or `"none"` to wait without one. It is the core's
+     * `Surreal.withRequestTimeout`, so a call that runs out of it fails with
+     * `SurrealTimeoutError` and says whether it was sent. `timeout` still shortens.
+     */
+    readonly requestTimeout?: RequestTimeoutLimit | undefined;
 }
 
 declare const FailuresTypeId: unique symbol;
@@ -103,12 +115,15 @@ const errorClasses = {
     SurrealAuthResolverError,
     SurrealTimeoutError,
     SurrealCallTerminatedError,
+    SurrealEndpointTerminatedError,
+    SurrealImportError,
     SurrealTransactionOutcomeUnknownError,
     SurrealProtocolError,
     SurrealHttpError,
     SurrealAuthenticationError,
     SurrealDecodeError,
     SurrealLiveClosedError,
+    SurrealUnsuccessfulApiError,
     SurrealValidationError,
     SurrealConfigurationError,
     SurrealThrownError,
@@ -184,6 +199,13 @@ export const bounded = <A, E, R>(
               duration: timeout,
               orElse: () => Effect.fail(new TimedOut()),
           });
+
+/** Carries the call's own `requestTimeout`, read by its name, to the core. */
+const limited = <A, E>(
+    effect: Effect.Effect<A, E>,
+    limit: RequestTimeoutLimit | undefined,
+): Effect.Effect<A, E> =>
+    limit === undefined ? effect : Surreal.withRequestTimeout(limit)(effect);
 
 /** What every runner of one client shares: the runtime, the calls in flight and whether it closes. */
 export class Shared {
@@ -278,7 +300,7 @@ export const settle = <A, E>(
     const inflight = shared.inflight;
     let root: Fiber.Fiber<unknown, unknown> | undefined;
     return shared.runtime
-        .runPromiseExit(bounded(effect, options?.timeout), {
+        .runPromiseExit(bounded(limited(effect, options?.requestTimeout), options?.timeout), {
             signal,
             onFiberStart: (fiber) => {
                 if (root !== undefined) return;

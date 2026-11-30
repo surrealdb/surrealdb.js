@@ -52,7 +52,10 @@ export const exactLayers: {
     >;
     readonly webSocketFails: Types.Equals<Channels<typeof webSocketLayer>[1], never>;
     readonly webSocketNeeds: Types.Equals<Channels<typeof webSocketLayer>[2], never>;
-    readonly httpProvides: Types.Equals<Channels<typeof httpLayer>[0], SurrealTransport>;
+    readonly httpProvides: Types.Equals<
+        Channels<typeof httpLayer>[0],
+        SurrealTransport | Capability.Endpoints | Capability.Transfer
+    >;
     readonly httpFails: Types.Equals<Channels<typeof httpLayer>[1], never>;
     readonly httpNeeds: Types.Equals<Channels<typeof httpLayer>[2], never>;
     readonly engineProvides: Types.Equals<
@@ -62,6 +65,7 @@ export const exactLayers: {
         | Capability.Sessions
         | Capability.Transactions
         | Capability.Streaming
+        | Capability.Transfer
     >;
     readonly engineFails: Types.Equals<Channels<typeof engineLayer>[1], SurrealConnectError>;
     readonly engineNeeds: Types.Equals<Channels<typeof engineLayer>[2], never>;

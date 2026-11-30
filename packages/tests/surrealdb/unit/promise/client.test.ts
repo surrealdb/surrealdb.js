@@ -19,7 +19,7 @@ import {
 } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
-import { fakeConnection, fakeLayer, fakeLayerWithAll, type Reached } from "./fake.ts";
+import { fakeConnection, fakeLayer, fakeLayerWithAll, fakeRenewal, type Reached } from "./fake.ts";
 import { queryError, reason } from "./support.ts";
 
 const person = new Table("person");
@@ -63,6 +63,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
         const signal = new AbortController().signal;
         await db.gql("MATCH (n) RETURN n", { signal });
         await db.queryAnswers("RETURN 1", { bindings: { a: 1 }, timeout: 1000 });
+        await db.gqlAnswers("MATCH (n) RETURN n", { bindings: { a: 1 }, signal });
         await db.queryTraced("RETURN 1", { kinds: ["relations"] });
         const chunks: Array<unknown> = [];
         for await (const chunk of db.queryStream("RETURN 1")) chunks.push(chunk);
@@ -77,6 +78,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
         expect(reached).toEqual([
             { name: "gql", args: ["MATCH (n) RETURN n"] },
             { name: "queryAnswers", args: ["RETURN 1", { bindings: { a: 1 } }] },
+            { name: "gqlAnswers", args: ["MATCH (n) RETURN n", { bindings: { a: 1 } }] },
             { name: "queryTraced", args: ["RETURN 1", { kinds: ["relations"] }] },
             { name: "queryStream", args: ["RETURN 1"] },
             { name: "auth", args: [] },
@@ -89,6 +91,15 @@ describe("decision 14: a method runs the core's operation of the same name", () 
             { name: "select", args: [person] },
         ]);
         expect(chunks).toEqual([{ name: "queryStream", args: ["RETURN 1"] }]);
+    });
+
+    test("a failed renewal is read from the core's status view, the same value", async () => {
+        await using db = await Facade.SurrealClient.connect(fakeLayer([]));
+        expect(await db.renewal()).toBe(fakeRenewal);
+        const seen: Array<unknown> = [];
+        for await (const each of db.renewalChanges()) seen.push(each);
+        expect(seen).toEqual([fakeRenewal]);
+        expect(seen[0]).toBe(fakeRenewal);
     });
 
     test("a session's state is read from the core", async () => {

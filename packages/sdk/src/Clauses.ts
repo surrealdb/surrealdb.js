@@ -306,12 +306,16 @@ export const deleteOf = (
 
 /** `RELATE` with its content and clauses. */
 export const relateOf = (
-    from: RecordId,
+    from: RecordId | ReadonlyArray<RecordId>,
     edge: Table | RecordId,
-    to: RecordId,
+    to: RecordId | ReadonlyArray<RecordId>,
     clauses: AnyClauses | undefined,
 ): Effect.Effect<BoundQuery, SurrealEncodeError> => {
-    let query = surql`RELATE ONLY ${from}->${edge}->${to}`;
+    // A list on either side makes many edges, so the answer is a list: no `ONLY`, as in 2.2.2.
+    let query =
+        Array.isArray(from) || Array.isArray(to)
+            ? surql`RELATE ${from}->${edge}->${to}`
+            : surql`RELATE ONLY ${from}->${edge}->${to}`;
     query = also(query, clauses?.content !== undefined, () => surql`CONTENT ${clauses?.content}`);
     return Effect.flatMap(outputOf(query, clauses?.output), (returned) =>
         timeoutOf(returned, clauses?.serverTimeout),

@@ -24,10 +24,21 @@
  * with two rows, on a lane that is not one of `v3/GOAL.md`, on a status other than `todo`,
  * `done` or `removed: <reason>`, on a `done` row that names no 3.0 form, and on a `done` row of
  * an export or an engine whose 3.0 form names an export that the built entries do not export
- * (`unexported`). `--write` adds a row for each missing part, marked `todo`, and
+ * (`unexported`). It also fails on a `done` row whose 3.0 form cites no test, type test, fault or
+ * conformance scenario (`unproven`), and on a cited path that is not there or a quoted title that
+ * no cited file holds (`missingProofs`); `--no-require-proof` turns those two checks off, and
+ * `--require-proof`, their flag before they were the default, is still accepted. `--write` adds a row for each missing part, marked `todo`, and
  * leaves every existing row as it is.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 
@@ -472,6 +483,229 @@ export const unexported = (
     return problems;
 };
 
+/**
+ * A path a `done` row cites as its proof: a test file, a type-test file, a fault scenario or a
+ * conformance scenario. Read from the 3.0 form only, so a row for a 2.x test file does not count
+ * its own name.
+ */
+export const proofPattern =
+    /\.test\.ts|\.server\.ts|\.integration\.ts|typecheck\/|fault\/|conformance\//;
+
+/** The `done` rows whose 3.0 form cites no proof (`--require-proof`). */
+export const unproven = (rows: ReadonlyArray<Row>): Array<Problem> =>
+    rows
+        .filter((row) => row.status === "done" && !proofPattern.test(row.form))
+        .map((row) => ({
+            line: row.line,
+            message: `\`${row.name}\` is done and cites no proof: name the test that exercises it`,
+        }));
+
+/**
+ * The titles a 3.0 form quotes. A title is in double quotes in the prose, and may hold backticks;
+ * a quote inside a code span, `kind === "rows"`, is not one. A title opens after a space, a colon
+ * or a bracket, and closes before one, a comma, a colon, a semicolon or a stop. `\"` is a quote inside it.
+ */
+export const titlesIn = (form: string): Array<string> => {
+    const titles: Array<string> = [];
+    let state: "prose" | "code" | "title" = "prose";
+    let start = 0;
+    for (let at = 0; at < form.length; at += 1) {
+        const char = form[at];
+        if (state === "code") {
+            if (char === "`") state = "prose";
+        } else if (state === "prose") {
+            if (char === "`") state = "code";
+            else if (char === '"' && (at === 0 || /[\s(:]/.test(form[at - 1] ?? ""))) {
+                state = "title";
+                start = at + 1;
+            }
+        } else if (char === "\\" && form[at + 1] === '"') {
+            // A quote inside a title is written `\"`.
+            at += 1;
+        } else if (
+            char === '"' &&
+            (at + 1 === form.length || /[\s,;:.)]/.test(form[at + 1] ?? ""))
+        ) {
+            titles.push(form.slice(start, at).replaceAll('\\"', '"'));
+            state = "prose";
+        }
+    }
+    return titles;
+};
+
+/**
+ * Whether `title` is what a templated title of `text` gives: a test named by a template literal,
+ * `${name} sends ...`, or by `test.each`'s `%s`, matches with any text in place of each slot.
+ */
+export const templatedTitleOf = (text: string, title: string): boolean => {
+    const literal = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const templates = [
+        ...[...text.matchAll(/\b(?:test|it|describe)(?:\.\w+)*\(\s*`([^`]*)`/g)].map(
+            (m) => m[1] ?? "",
+        ),
+        ...[...text.matchAll(/\b(?:test|it|describe)\.each\([\s\S]*?\)\(\s*"([^"]*)"/g)].map(
+            (m) => m[1] ?? "",
+        ),
+    ];
+    return templates.some((template) => {
+        const parts = template.split(/\$\{[^}]*\}|%[sdifjop#%]/);
+        if (parts.length < 2) return false;
+        return new RegExp(`^${parts.map(literal).join(".+")}$`, "s").test(title);
+    });
+};
+
+/**
+ * The titles `text` declares: the title of each `test`, `it` or `describe` call (and of their
+ * members, `test.skipIf(...)`), written as a string or a template with no slot, and the reason
+ * after each `@ts-expect-error` mark of a type test. A title met anywhere else, in a comment or
+ * in a value, is not one.
+ */
+export const declaredTitlesOf = (text: string): ReadonlySet<string> => {
+    const titles = new Set<string>();
+    // A runner is `test`, `it` or `describe`, or a name the file binds to an expression of one:
+    // `const on40 = test.skipIf(...)`, `const testOn = (c) => test.skipIf(...)`.
+    const code = withoutComments(text);
+    const runners = new Set(
+        [...code.matchAll(/\b(?:test|it|describe)\w*\b/g)].map((match) => match[0]),
+    );
+    for (let pass = 0; pass < 2; pass += 1)
+        for (const match of code.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*([^;]*)/g))
+            if ([...(match[2] ?? "").matchAll(/\b\w+\b/g)].some((word) => runners.has(word[0])))
+                runners.add(match[1] ?? "");
+    for (const match of code.matchAll(/\b\w+\b/g)) {
+        const before = code[(match.index ?? 0) - 1] ?? "";
+        if (!runners.has(match[0]) || /[.\w]/.test(before)) continue;
+        // Past the runner's members and calls, to the call that takes the title.
+        let at = (match.index ?? 0) + match[0].length;
+        let title: string | undefined;
+        for (;;) {
+            const member = /^\s*\.\s*\w+/.exec(code.slice(at));
+            if (member) {
+                at += member[0].length;
+                continue;
+            }
+            if (!/^\s*\(/.test(code.slice(at))) break;
+            at = code.indexOf("(", at) + 1;
+            const literal = /^\s*(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1\s*,/.exec(code.slice(at));
+            const end = closing(code, at);
+            // A title held by a name: `const early = "..."; test(early, ...)`.
+            const named = /^\s*(\w+)\s*,/.exec(code.slice(at))?.[1];
+            const bound = named
+                ? new RegExp(
+                      `\\bconst\\s+${named}\\s*=\\s*(["'])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`,
+                  ).exec(code)
+                : null;
+            if (literal && end > at) title = literal[2] ?? "";
+            else if (bound && end > at) title = bound[2] ?? "";
+            if (end < 0) break;
+            at = end + 1;
+        }
+        if (title !== undefined && !/\$\{|%[sdifjop#]/.test(title))
+            titles.add(title.replace(/\\(.)/g, "$1"));
+    }
+    // A case of a table the file runs, `{ name: "...", run }`, is titled by its `name`.
+    for (const match of code.matchAll(/\bname:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g))
+        if (!(match[2] ?? "").includes("${")) titles.add((match[2] ?? "").replace(/\\(.)/g, "$1"));
+    for (const match of text.matchAll(/@ts-expect-error[ \t]+([^\n]*?)[ \t]*(?:\*\/)?[ \t]*$/gm))
+        titles.add(match[1] ?? "");
+    return titles;
+};
+
+/** `text` with each comment blanked, strings kept: a title in a comment declares nothing. */
+const withoutComments = (text: string): string =>
+    text.replace(/(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (token) =>
+        token.startsWith("/") ? token.replace(/[^\n]/g, " ") : token,
+    );
+
+/** The index of the bracket that closes the one opened just before `from`, or -1. */
+const closing = (code: string, from: number): number => {
+    let depth = 1;
+    const tokens = /(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1|[()]/g;
+    tokens.lastIndex = from;
+    for (let match = tokens.exec(code); match; match = tokens.exec(code)) {
+        if (match[0] === "(") depth += 1;
+        else if (match[0] === ")") depth -= 1;
+        if (depth === 0) return match.index;
+    }
+    return -1;
+};
+
+/** Whether `text` declares `title`, as a title it holds (`declaredTitlesOf`) or one a template gives. */
+export const declaresTitle = (text: string, title: string): boolean =>
+    declaredTitlesOf(text).has(title) || templatedTitleOf(withoutComments(text), title);
+
+/** Where a cited path is looked for: as written, then under the SDK's tests. */
+const citedRoots = [".", "packages/tests/surrealdb"] as const;
+
+/**
+ * The proofs a `done` row cites that are not there (`--require-proof`): a cited path that names
+ * no file or directory, and a quoted title that no file the row cites holds. `read` gives a
+ * file's text, or `undefined` when there is none at that path; a directory reads as `""`.
+ */
+export const missingProofs = (
+    rows: ReadonlyArray<Row>,
+    read: (path: string) => string | undefined,
+): Array<Problem> => {
+    const problems: Array<Problem> = [];
+    for (const row of rows) {
+        if (row.status !== "done") continue;
+        const cited = [...row.form.matchAll(/`([^`\s]+)`/g)]
+            .map((match) => match[1] ?? "")
+            .filter((path) => proofPattern.test(path));
+        const texts: Array<string> = [];
+        for (const path of cited) {
+            const text = citedRoots
+                .map((base) => read(base === "." ? path : `${base}/${path}`))
+                .find((each) => each !== undefined);
+            if (text === undefined) {
+                problems.push({
+                    line: row.line,
+                    message: `\`${row.name}\` cites \`${path}\`, which names no one file`,
+                });
+            } else texts.push(text);
+        }
+        for (const title of titlesIn(row.form)) {
+            if (texts.some((text) => declaresTitle(text, title))) continue;
+            problems.push({
+                line: row.line,
+                message: `\`${row.name}\` quotes "${title}", which no file it cites holds`,
+            });
+        }
+    }
+    return problems;
+};
+
+/**
+ * Where `v3/NOT-IN-3.0-ALPHA.md` and the rows disagree: a `todo` row it does not list, and a name
+ * it lists, `` - `name` ``, that is no `todo` row. Each problem is on a line of that file's own.
+ */
+export const unlisted = (notIn: string, rows: ReadonlyArray<Row>): Array<Problem> => {
+    const listed = new Map<string, number>();
+    notIn.split("\n").forEach((line, index) => {
+        const name = /^- `([^`]+)`/.exec(line)?.[1];
+        if (name !== undefined) listed.set(name, index + 1);
+    });
+    const todo = rows.filter((row) => row.status === "todo");
+    return [
+        ...todo
+            .filter((row) => !listed.has(row.name))
+            .map((row) => ({
+                line: row.line,
+                message: `\`${row.name}\` is todo and v3/NOT-IN-3.0-ALPHA.md does not list it`,
+            })),
+        ...[...listed]
+            .filter(([name]) => !todo.some((row) => row.name === name))
+            .map(([name, line]) => ({
+                line,
+                message: `v3/NOT-IN-3.0-ALPHA.md:${line} lists \`${name}\`, which is no todo row`,
+            })),
+    ];
+};
+
+/** Whether the run checks that each `done` row cites a proof: always, unless `--no-require-proof`. */
+export const requiresProof = (argv: ReadonlyArray<string>): boolean =>
+    !argv.includes("--no-require-proof");
+
 /** The lane a new row starts in, by where 2.x declares the part. */
 export const laneFor = (part: Part): Lane => {
     if (part.kind === "engine") return "engines";
@@ -518,6 +752,22 @@ export const withMissingRows = (text: string, parts: ReadonlyArray<Part>): strin
     return lines.join("\n");
 };
 
+/** Reads a cited path under the checkout: a file's text, `""` for a directory, else `undefined`. */
+export const readCited =
+    (root: string) =>
+    (path: string): string | undefined => {
+        // A bare file name is the one file of that name among the packages' tests.
+        const found = path.includes("/")
+            ? [path]
+            : [...new Bun.Glob(`packages/**/${path}`).scanSync({ cwd: root })].filter(
+                  (each) => !each.includes("node_modules/"),
+              );
+        if (found.length !== 1) return undefined;
+        const full = join(root, found[0] ?? "");
+        if (!existsSync(full)) return undefined;
+        return statSync(full).isDirectory() ? "" : readFileSync(full, "utf8");
+    };
+
 if (import.meta.main) {
     const root = resolve(import.meta.dir, "..");
     const path = join(root, "v3/PARITY.md");
@@ -535,9 +785,20 @@ if (import.meta.main) {
         writeFileSync(path, text);
     }
     const rows = rowsIn(text);
-    const problems = [...check(parts, rows), ...unexported(rows, exportedNames(root))];
+    const problems = [
+        ...check(parts, rows),
+        ...unexported(rows, exportedNames(root)),
+        ...unlisted(readFileSync(join(root, "v3/NOT-IN-3.0-ALPHA.md"), "utf8"), rows),
+        ...(requiresProof(process.argv)
+            ? [...unproven(rows), ...missingProofs(rows, readCited(root))]
+            : []),
+    ];
     for (const problem of problems)
-        console.error(`v3/PARITY.md:${problem.line}  ${problem.message}`);
+        console.error(
+            problem.message.startsWith("v3/")
+                ? problem.message
+                : `v3/PARITY.md:${problem.line}  ${problem.message}`,
+        );
     const count = (status: string) => rows.filter((row) => row.status.startsWith(status)).length;
     console.log(
         `v3:parity  ${parts.length} parts of the 2.x SDK, ${rows.length} rows: ${count("todo")} todo, ${count("done")} done, ${count("removed")} removed`,

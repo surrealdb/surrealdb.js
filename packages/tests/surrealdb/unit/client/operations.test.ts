@@ -101,6 +101,21 @@ describe("the SurrealQL of each operation", () => {
         ]);
     });
 
+    test("relate with a list on either side makes many edges: no ONLY, each list bound whole (ruling 11)", async () => {
+        const { transport, calls } = scripted();
+        const db = queryable<never>(routeOn(transport));
+        const bob = new RecordId("person", "bob");
+        await Effect.runPromise(db.relate([ada, bob], new Table("knows"), [bob]));
+        await Effect.runPromise(
+            db.relate(ada, new Table("knows"), [bob], { content: { since: 1 } }),
+        );
+        expect(sent(calls[0])).toEqual({
+            text: "RELATE $bind__0->$bind__1->$bind__2",
+            bindings: { bind__0: [ada, bob], bind__1: new Table("knows"), bind__2: [bob] },
+        });
+        expect(sent(calls[1]).text).toBe("RELATE $bind__0->$bind__1->$bind__2 CONTENT $bind__3");
+    });
+
     test("delete answers what it deleted unless another output is asked for", async () => {
         const { transport, calls } = scripted();
         const db = queryable<never>(routeOn(transport));
@@ -110,6 +125,25 @@ describe("the SurrealQL of each operation", () => {
             "DELETE $bind__0 RETURN BEFORE",
             "DELETE $bind__0 RETURN NONE",
         ]);
+    });
+
+    test("run with a functionVersion calls that version, as 2.2.2's run(name, version, args), after checking it", async () => {
+        const { transport, calls } = scripted();
+        const db = queryable<never>(routeOn(transport));
+        await Effect.runPromise(db.run("ml::model", [1], { functionVersion: "1.0.2" }));
+        expect(sent(calls[0])).toEqual({
+            text: "ml::model<1.0.2>($bind__0)",
+            bindings: { bind__0: 1 },
+        });
+        const refused = errorOf(
+            await run(db.run("ml::model", [1], { functionVersion: "1>(); REMOVE NS app; x<1" })),
+        );
+        expect(refused).toMatchObject({
+            _tag: "SurrealEncodeError",
+            path: "version",
+            cause: { reason: "invalid-function-version" },
+        });
+        expect(calls).toHaveLength(1);
     });
 
     test("run names the function as text, after checking it, and binds every argument", async () => {
@@ -307,6 +341,15 @@ describe("decoding", () => {
     });
 });
 
+/** What the server reported of a statement that took `time`: 2.2.2's `QueryStats` (ruling 5). */
+const reported = (time: string) => ({
+    recordsReceived: -1,
+    bytesReceived: -1,
+    recordsScanned: -1,
+    bytesScanned: -1,
+    duration: Duration.parseFloat(time),
+});
+
 describe("the answers of every statement (2.2.2 Query#responses)", () => {
     test("queryAnswers keeps each statement's result or failure, and fails no statement for another", async () => {
         const { transport, calls } = scripted(() =>
@@ -321,12 +364,13 @@ describe("the answers of every statement (2.2.2 Query#responses)", () => {
             db.queryAnswers("RETURN 1; THROW 'no'; RETURN [2]"),
         );
         expect(answers).toHaveLength(3);
-        expect(answers[0]).toEqual({ ok: true, value: 1 });
+        expect(answers[0]).toEqual({ ok: true, value: 1, stats: reported("1ms") });
         expect(answers[1]).toMatchObject({
             ok: false,
             error: { _tag: "SurrealThrownError", statement: 1 },
+            stats: reported("1ms"),
         });
-        expect(answers[2]).toEqual({ ok: true, value: [2] });
+        expect(answers[2]).toEqual({ ok: true, value: [2], stats: reported("1ms") });
         expect(sent(calls[0]).text).toBe("RETURN 1; THROW 'no'; RETURN [2]");
     });
 
@@ -458,6 +502,24 @@ describe("gql", () => {
             "MATCH (p:person) WHERE p.name = $n RETURN p.name AS name",
             { n: "Ada" },
         ]);
+    });
+
+    test("gqlAnswers sends the text by the gql method, and gives each statement's answer", async () => {
+        const { transport, calls } = scripted(() =>
+            Effect.succeed([
+                ok([{ name: "Ada" }]),
+                { status: "ERR", time: "1ms", result: "no", kind: "Thrown" },
+            ]),
+        );
+        const db = queryable<never>(routeOn(transport));
+        const answers = await Effect.runPromise(
+            db.gqlAnswers("MATCH (p:person) RETURN p.name AS name", { bindings: { n: 1 } }),
+        );
+        expect(calls[0]?.method).toBe("gql");
+        expect(calls[0]?.params).toEqual(["MATCH (p:person) RETURN p.name AS name", { n: 1 }]);
+        expect(answers.map((answer) => answer.ok)).toEqual([true, false]);
+        expect(answers[0]).toMatchObject({ ok: true, value: [{ name: "Ada" }] });
+        expect(answers[1]).toMatchObject({ ok: false, error: { _tag: "SurrealThrownError" } });
     });
 });
 

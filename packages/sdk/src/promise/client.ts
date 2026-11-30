@@ -21,11 +21,17 @@ import {
     Auth,
     type Capability,
     type Connection,
+    type ExportOptions,
     type HttpConfig,
     type HttpUrl,
+    type ImportInput,
+    type ImportOptions,
     type LiveHandle,
+    type MlExportOptions,
+    type ModelExportOptions,
     type ServerFeature,
     type Session,
+    type SqlExportOptions,
     type StartupFailure,
     Surreal,
     SurrealAuthResolverError,
@@ -156,14 +162,25 @@ const overlay = <O extends object, F extends object>(options: O, fields: F): Ove
 /** The facade's own options, which the core is not given. */
 const callFields = { signal: undefined, timeout: undefined } as const;
 
+/** The same, with the call's own `requestTimeout`: those of an operation. */
+const operationFields = {
+    signal: undefined,
+    timeout: undefined,
+    requestTimeout: undefined,
+} as const;
+
 const part = (options: (CallOptions & object) | undefined): Parted => {
     if (options === undefined) return { call: {}, rest: undefined };
-    const call = { signal: options.signal, timeout: options.timeout };
-    // A plain object that holds only `signal` and `timeout`, enumerable or not, is no options.
+    const call = {
+        signal: options.signal,
+        timeout: options.timeout,
+        requestTimeout: options.requestTimeout,
+    };
+    // A plain object that holds only the call's own fields, enumerable or not, is no options.
     const onlyCall =
         isPlain(options) &&
-        Reflect.ownKeys(options).every((key) => key === "signal" || key === "timeout");
-    return { call, rest: onlyCall ? undefined : overlay(options, callFields) };
+        Reflect.ownKeys(options).every((key) => Object.hasOwn(operationFields, key));
+    return { call, rest: onlyCall ? undefined : overlay(options, operationFields) };
 };
 
 /**
@@ -265,10 +282,15 @@ class QueryableFacade {
         this.one("gql", [query], options);
     readonly queryAnswers = (query: unknown, options?: CallOptions & object) =>
         this.one("queryAnswers", [query], options);
+    readonly gqlAnswers = (query: unknown, options?: CallOptions & object) =>
+        this.one("gqlAnswers", [query], options);
     readonly queryTraced = (query: unknown, options?: CallOptions & object) =>
         this.one("queryTraced", [query], options);
     readonly queryStream = (query: unknown, options?: CallOptions & object) =>
         this.many("queryStream", [query], options);
+
+    readonly queryStatements = (query: unknown, options?: CallOptions & object) =>
+        this.many("queryStatements", [query], options);
     readonly auth = (options?: CallOptions & object) => this.one("auth", [], options);
     readonly select = (what: unknown, options?: CallOptions & object) =>
         this.one("select", [what], options);
@@ -290,6 +312,55 @@ class QueryableFacade {
             options === undefined && args === undefined ? [name] : [name, args ?? []],
             options,
         );
+    readonly api = (options?: object) =>
+        new ApiFacade(
+            operation<object>(this.target, "api").call(this.target, options),
+            this.runner,
+        );
+}
+
+/**
+ * The facade of one API value: each call runs the core's call of the same name, and `header`
+ * gives the facade of the new value the core's `header` gives.
+ */
+class ApiFacade {
+    constructor(
+        private readonly target: object,
+        private readonly runner: Runner,
+    ) {}
+
+    private one(
+        name: string,
+        positional: ReadonlyArray<unknown>,
+        options?: CallOptions & object,
+    ): SurrealPromise<unknown, SurrealError> {
+        const { call: own, rest } = part(options);
+        const target = this.target;
+        return this.runner.run(
+            provided(Effect.suspend(() => call<AnyEffect>(target, name, positional, rest))),
+            own,
+        );
+    }
+
+    readonly header = (name: string, value: string | null) =>
+        new ApiFacade(
+            operation<object>(this.target, "header").call(this.target, name, value),
+            this.runner,
+        );
+    readonly invoke = (path: string, request?: CallOptions & object) =>
+        this.one("invoke", [path], request);
+    readonly get = (path: string, options?: CallOptions & object) =>
+        this.one("get", [path], options);
+    readonly post = (path: string, options?: CallOptions & object) =>
+        this.one("post", [path], options);
+    readonly put = (path: string, options?: CallOptions & object) =>
+        this.one("put", [path], options);
+    readonly delete = (path: string, options?: CallOptions & object) =>
+        this.one("delete", [path], options);
+    readonly patch = (path: string, options?: CallOptions & object) =>
+        this.one("patch", [path], options);
+    readonly trace = (path: string, options?: CallOptions & object) =>
+        this.one("trace", [path], options);
 }
 
 /** The facade of a queryable, under its public type. */
@@ -373,6 +444,8 @@ class SessionFacade extends QueryableFacade {
         this.one("signup", [credentials], options);
     readonly authenticate = (token: unknown, options?: CallOptions) =>
         this.one("authenticate", [token], options);
+    readonly refresh = (tokens: unknown, options?: CallOptions) =>
+        this.one("refresh", [tokens], options);
     readonly invalidate = (options?: CallOptions) =>
         this.runner.run(this.session.invalidate, options);
     readonly reset = (options?: CallOptions) => this.runner.run(this.session.reset, options);
@@ -394,6 +467,14 @@ class SessionFacade extends QueryableFacade {
         this.runner.run(this.session.variables, options);
     readonly accessToken = (options?: CallOptions) =>
         this.runner.run(this.session.accessToken, options);
+    readonly tokens = (options?: CallOptions) =>
+        this.runner.run(this.session.tokens.current, options);
+    readonly tokensChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.session.tokens.changes, options);
+    readonly using = (options?: CallOptions) =>
+        this.runner.run(this.session.using.current, options);
+    readonly usingChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.session.using.changes, options);
     readonly closed = (options?: CallOptions) => this.runner.run(this.session.closed, options);
 
     /** A copy of this session in a scope of its own, which `close` on the handle closes. */
@@ -415,8 +496,13 @@ class SessionFacade extends QueryableFacade {
         options?: TransactionOptions & CallOptions,
     ) => {
         // Read by name, as `part` does: `retryConflicts` may be a getter of a class.
-        const own: CallOptions = { signal: options?.signal, timeout: options?.timeout };
-        const rest: TransactionOptions = options === undefined ? {} : overlay(options, callFields);
+        const own: CallOptions = {
+            signal: options?.signal,
+            timeout: options?.timeout,
+            requestTimeout: options?.requestTimeout,
+        };
+        const rest: TransactionOptions =
+            options === undefined ? {} : overlay(options, operationFields);
         const runner = this.runner;
         const session = this.session;
         const inBody = <Region>(tx: TransactionHandle<Region>) =>
@@ -560,8 +646,57 @@ class ClientFacade extends SessionFacade {
         this.runner.run(this.connection.status.restored.current, options);
     readonly restoredChanges = (options?: CallOptions) =>
         iterate(this.runner, this.connection.status.restored.changes, options);
+    readonly failure = (options?: CallOptions) =>
+        this.runner.run(this.connection.status.failure.current, options);
+    readonly failureChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.connection.status.failure.changes, options);
+    readonly renewal = (options?: CallOptions) =>
+        this.runner.run(this.connection.status.renewal.current, options);
+    readonly renewalChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.connection.status.renewal.changes, options);
     readonly version = (options?: CallOptions) => this.runner.run(this.connection.version, options);
     readonly health = (options?: CallOptions) => this.runner.run(this.connection.health, options);
+    readonly import = (input: ImportInput, options?: ImportOptions & CallOptions) => {
+        const progress = options?.progress;
+        return this.runner.run(
+            provided(this.connection.import(input, progress === undefined ? {} : { progress })),
+            part(options).call,
+        );
+    };
+    // The core reads each of the export's options by its name, and the call's own by theirs:
+    // neither is copied, so one object holds both.
+    readonly export = (options?: ExportOptions & CallOptions) =>
+        this.runner.run(provided(this.connection.export(options)), part(options).call);
+    readonly exportStream = (options?: SqlExportOptions & CallOptions) =>
+        iterate(
+            this.runner,
+            providedStream(Stream.suspend(() => this.connection.exportStream(options))),
+            part(options).call,
+        );
+    readonly exportModelStream = (options: MlExportOptions & CallOptions) => {
+        const name = options.name;
+        const version = options.version;
+        return iterate(
+            this.runner,
+            providedStream(
+                Stream.suspend(() => this.connection.exportModelStream({ name, version })),
+            ),
+            part(options).call,
+        );
+    };
+    readonly exportModel = (options: ModelExportOptions & CallOptions) => {
+        const name = options.name;
+        const version = options.version;
+        const progress = options.progress;
+        return this.runner.run(
+            provided(
+                this.connection.exportModel(
+                    progress === undefined ? { name, version } : { name, version, progress },
+                ),
+            ),
+            part(options).call,
+        );
+    };
     readonly supports = (feature: ServerFeature): boolean => this.connection.supports(feature);
     readonly startup = (options?: CallOptions) => this.runner.run(this.connection.startup, options);
 
@@ -598,12 +733,16 @@ export type ClientLayer<ROut, E> = Layer.Layer<ROut, E> &
  * What the URL form of `connect` takes over WebSocket: the client's configuration, with `auth` as
  * the facade takes it, and the call's.
  */
-export interface WebSocketConnectOptions extends Omit<WebSocketConfig, "auth">, CallOptions {
+export interface WebSocketConnectOptions
+    extends Omit<WebSocketConfig, "auth">,
+        Omit<CallOptions, "requestTimeout"> {
     readonly auth?: PromiseAuth;
 }
 
 /** What the URL form of `connect` takes over HTTP, which has no reconnect schedule (decision 34). */
-export interface HttpConnectOptions extends Omit<HttpConfig, "auth">, CallOptions {
+export interface HttpConnectOptions
+    extends Omit<HttpConfig, "auth">,
+        Omit<CallOptions, "requestTimeout"> {
     readonly auth?: PromiseAuth;
 }
 
@@ -671,15 +810,20 @@ export function connect(
 export function connect(
     url: HttpUrl,
     options?: HttpConnectOptions,
-): SurrealPromise<SurrealClient<never>, StartupFailure>;
+): SurrealPromise<SurrealClient<Capability.Endpoints | Capability.Transfer>, StartupFailure>;
 export function connect<ROut, E>(
     layer: ClientLayer<ROut, E>,
-    options?: CallOptions,
+    options?: Omit<CallOptions, "requestTimeout">,
 ): SurrealPromise<SurrealClient<Exclude<ROut, Surreal>>, E>;
 export function connect(
     target: WebSocketUrl | HttpUrl | Layer.Layer<Surreal, StartupFailure>,
     options?: WebSocketConnectOptions | HttpConnectOptions,
-): SurrealPromise<SurrealClient<Capability.All> | SurrealClient<never>, unknown> {
+): SurrealPromise<
+    | SurrealClient<Capability.All>
+    | SurrealClient<Capability.Endpoints | Capability.Transfer>
+    | SurrealClient<never>,
+    unknown
+> {
     if (typeof target !== "string") return connectLayer(target, options);
     const { call, config } = configOf(options);
     return connectLayer(

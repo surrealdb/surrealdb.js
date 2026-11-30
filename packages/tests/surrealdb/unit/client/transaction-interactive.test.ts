@@ -155,6 +155,40 @@ describe("decision 12: withTransaction commits on success and cancels otherwise"
         expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel"]);
     });
 
+    // 2.x `unit/abort/query.test.ts`, "beginning a transaction is not done for a signal which has
+    // aborted": a caller interrupted while it waits to be admitted begins nothing.
+    test("interrupted while it waits to be admitted, nothing is begun and the body does not run", async () => {
+        let bodyRan = false;
+        const { transport, transactions, capabilities } = setup();
+        const waiting = Effect.runSync(Deferred.make<void>());
+        const withTransaction = withTransactionOn(
+            {
+                transport: transport.shape,
+                session: sealedSession("s-1"),
+                admit: Effect.andThen(Deferred.succeed(waiting, undefined), Effect.never),
+            },
+            handleOf,
+        );
+        const exit = await Effect.runPromise(
+            Effect.gen(function* () {
+                const fiber = yield* Effect.forkChild(
+                    withTransaction(() =>
+                        Effect.sync(() => {
+                            bodyRan = true;
+                        }),
+                    ),
+                );
+                yield* Deferred.await(waiting);
+                yield* Fiber.interrupt(fiber);
+                return yield* Fiber.await(fiber);
+            }).pipe(Effect.provide(capabilities)),
+        );
+        expect(Exit.hasInterrupts(exit)).toBe(true);
+        expect(bodyRan).toBe(false);
+        expect(transactions.steps).toStrictEqual([]);
+        expect(transport.calls).toHaveLength(0);
+    }, 2_000);
+
     test("begin is not interrupted half-way: a caller interrupted meanwhile has the transaction cancelled when it begins", async () => {
         const gate = Effect.runSync(Deferred.make<void>());
         let bodyRan = false;
@@ -468,6 +502,33 @@ describe("decision 37: withTransaction repeats a conflict only with retryConflic
         );
         expect(failureOf(exit)).toBe(conflict);
         expect({ bodies, decoded }).toStrictEqual({ bodies: 1, decoded: 1 });
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel"]);
+    });
+
+    test("a decoder's conflict, after the body caught one the server reported, is not repeated", async () => {
+        // The server reported a conflict in this attempt, but not for the call that failed: the
+        // conflict the body fails with is the decoder's, made after the server answered success.
+        const { transactions, withTransaction, provide } = conflicted(1);
+        let bodies = 0;
+        const madeUp = statement({
+            text: "RETURN 1",
+            bind: () => worked({}),
+            decode: () => err(conflict),
+            classify: false,
+        });
+        const exit = await provide(
+            withTransaction(
+                (tx) =>
+                    Effect.gen(function* () {
+                        bodies += 1;
+                        yield* Effect.ignore(tx.query("UPDATE a"));
+                        return yield* tx.execute(madeUp);
+                    }),
+                { retryConflicts: Schedule.recurs(2) },
+            ),
+        );
+        expect(failureOf(exit)).toBe(conflict);
+        expect(bodies).toBe(1);
         expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel"]);
     });
 

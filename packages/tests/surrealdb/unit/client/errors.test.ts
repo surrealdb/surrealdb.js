@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import * as Client from "surrealdb";
 import {
+    Duration,
     delivery,
     deliveryOf,
     isTransactionConflict,
@@ -16,6 +17,7 @@ import {
     SurrealTimeoutError,
     SurrealTransactionOutcomeUnknownError,
     SurrealUsageError,
+    timeoutOf,
 } from "surrealdb";
 import { frozen } from "../../../../../scripts/v3-parity.ts";
 
@@ -119,6 +121,40 @@ describe("the delivery table cannot be changed", () => {
         expect(
             deliveryOf(new SurrealCallTerminatedError({ method: "query", reason: "closed" })),
         ).toBe("outcome-unknown");
+    });
+});
+
+describe("timeoutOf", () => {
+    const timedOut = (duration: Duration | { readonly secs: number; readonly nanos: number }) =>
+        new SurrealQueryError({
+            code: -32004,
+            message: "Query timed out",
+            details: { kind: "TimedOut", details: { duration } },
+            statement: 0,
+        });
+
+    test("is a Duration, as 2.2.2's QueryError#timeout, whichever form the server sent", () => {
+        const sent = new Duration("200ms");
+        expect(timeoutOf(timedOut(sent))).toBe(sent);
+        const plain = timeoutOf(timedOut({ secs: 1, nanos: 500_000_000 }));
+        expect(plain).toBeInstanceOf(Duration);
+        expect(plain?.toString()).toBe("1s500ms");
+    });
+
+    test("is undefined for another query error, another error and another value", () => {
+        const conflictError = new SurrealQueryError({
+            code: -32000,
+            message: "conflict",
+            details: { kind: "TransactionConflict" },
+            statement: undefined,
+        });
+        for (const value of [
+            conflictError,
+            new SurrealUsageError({ reason: "other-connection" }),
+            1,
+        ]) {
+            expect(timeoutOf(value)).toBeUndefined();
+        }
     });
 });
 

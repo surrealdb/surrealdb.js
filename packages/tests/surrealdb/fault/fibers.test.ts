@@ -20,10 +20,11 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Surreal, Table } from "surrealdb";
+import { Auth, Surreal, SurrealAuthResolverError, Table } from "surrealdb";
 import { answer, fakeServer } from "../unit/transport/fake-server.ts";
 
 /** Counts the fibers that started and have not ended. */
@@ -158,5 +159,105 @@ describe("check 5, counted: no fiber of the client runs after it closes", () => 
         // What closing sent, and nothing after it, with a day on the clock.
         expect(outcome.sentOnClose.toSorted()).toEqual(["detach", "query"]);
         expect(outcome.sentAfterADay).toBe(0);
+    });
+
+    test("with a renewal before expiry waiting, and one waiting to try again: none is left", async () => {
+        const counter = fiberCounter();
+        const server = fakeServer({ version: "surrealdb-3.3.4" });
+        /** A JWT whose expiry is `exp` seconds after the test clock's start. */
+        const jwt = (exp: number): string => {
+            const part = (value: unknown) =>
+                btoa(JSON.stringify(value))
+                    .replaceAll("+", "-")
+                    .replaceAll("/", "_")
+                    .replaceAll("=", "");
+            return `${part({ alg: "none" })}.${part({ exp })}.signature`;
+        };
+        let asked = 0;
+        // The connection's own session: its renewal fails, and waits to try again. The second
+        // session's renewal is still waiting for its time.
+        const failing = Effect.suspend(() => {
+            asked += 1;
+            return asked === 1
+                ? Effect.succeed({ username: "root", password: Redacted.make("root") })
+                : Effect.fail(new SurrealAuthResolverError({ cause: "the provider is down" }));
+        });
+        const outcome = await counted(
+            counter,
+            Effect.gen(function* () {
+                const clientScope = yield* Scope.make();
+                const building = yield* Effect.forkChild(
+                    Layer.buildWithScope(
+                        Surreal.layerWebSocket("ws://127.0.0.1:8000/rpc", {
+                            auth: Auth.provider(failing),
+                            // No heartbeat: the scripted server answers no ping.
+                            transport: {
+                                dial: server.dial,
+                                heartbeat: { interval: 0, timeout: "10 seconds" },
+                            },
+                        }),
+                        clientScope,
+                    ),
+                );
+                yield* settle;
+                answer(server, "signin", { access: jwt(120), refresh: null });
+                yield* settle;
+                const context = yield* Fiber.join(building);
+                const db = Context.get(context, Surreal);
+                const session = yield* Effect.forkChild(
+                    Effect.provide(
+                        Scope.provide(
+                            db.newSession({
+                                auth: Auth.provider(
+                                    Effect.succeed({
+                                        username: "root",
+                                        password: Redacted.make("root"),
+                                    }),
+                                ),
+                            }),
+                            clientScope,
+                        ),
+                        context,
+                    ),
+                );
+                yield* settle;
+                answer(server, "attach", null);
+                yield* settle;
+                answer(server, "signin", { access: jwt(3600), refresh: null });
+                yield* settle;
+                yield* Fiber.join(session);
+                // The root's renewal is due at 60 seconds; it fails, and waits a second.
+                yield* TestClock.adjust("60 seconds");
+                yield* settle;
+                const askedAtRenewal = asked;
+                const sentBeforeClose = server.received.length;
+                const closing = yield* Effect.forkChild(Scope.close(clientScope, Exit.void));
+                for (let round = 0; round < 4; round++) {
+                    yield* settle;
+                    answer(server, "detach", null);
+                }
+                yield* Fiber.join(closing);
+                yield* settle;
+                const sentOnClose = server.received.slice(sentBeforeClose).map((r) => r.method);
+                const afterClose = counter.running();
+                yield* TestClock.adjust("1 day");
+                yield* settle;
+                return {
+                    askedAtRenewal,
+                    afterClose,
+                    afterADay: counter.running(),
+                    sentOnClose,
+                    sentAfterADay: server.received.length - sentBeforeClose - sentOnClose.length,
+                    askedAfter: asked,
+                };
+            }),
+        );
+        expect(outcome.askedAtRenewal).toBe(2);
+        expect(outcome.afterClose).toBe(0);
+        expect(outcome.afterADay).toBe(0);
+        expect(outcome.sentOnClose).toEqual(["detach"]);
+        expect(outcome.sentAfterADay).toBe(0);
+        // Nothing of either renewal ran after the close.
+        expect(outcome.askedAfter).toBe(2);
     });
 });

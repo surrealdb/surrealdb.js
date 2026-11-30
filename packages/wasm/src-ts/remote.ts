@@ -212,6 +212,8 @@ export const openWorker = (
                     );
                 }),
             notification: ask("notification", {}),
+            import: (text) => Effect.asVoid(ask("import", { input: text })),
+            export: (options) => ask("export", { config: options }),
         };
         return native;
     });

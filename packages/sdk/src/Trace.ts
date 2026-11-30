@@ -174,3 +174,44 @@ export const dedupeTrace = (trace: QueryTrace): QueryTrace => {
         ...(subscriptions === undefined ? {} : { subscriptions }),
     });
 };
+
+/**
+ * The traces a statement's chunks reported, read and joined in order into one, as 2.2.2's
+ * `mergeTraces` joined a stream's frames: lists are put end to end and later variables win.
+ * Nothing that is not a trace is kept, and no trace at all is `undefined`.
+ */
+export const mergeTraces = (raw: ReadonlyArray<unknown>): QueryTrace | undefined => {
+    const read = raw.flatMap((one) => {
+        const trace = readTrace(one);
+        return trace === undefined ? [] : [trace];
+    });
+    return joinTraces(read);
+};
+
+/**
+ * Traces already read, joined in order into one: lists are put end to end and later variables
+ * win. None is `undefined`, and one is itself.
+ */
+export const joinTraces = (read: ReadonlyArray<QueryTrace>): QueryTrace | undefined => {
+    if (read.length <= 1) return read[0];
+    const joined = <T>(pick: (trace: QueryTrace) => ReadonlyArray<T> | undefined) => {
+        const all = read.flatMap((trace) => pick(trace) ?? []);
+        return all.length === 0 ? undefined : Object.freeze(all);
+    };
+    const relations = joined((trace) => trace.relations);
+    const references = joined((trace) => trace.references);
+    const links = joined((trace) => trace.links);
+    const subscriptions = joined((trace) => trace.subscriptions);
+    const truncated = joined((trace) => trace.truncated);
+    const variables: Record<string, unknown> = {};
+    for (const trace of read) Object.assign(variables, trace.variables);
+    return Object.freeze({
+        ...(relations === undefined ? {} : { relations }),
+        ...(references === undefined ? {} : { references }),
+        ...(links === undefined ? {} : { links }),
+        ...(Object.keys(variables).length === 0 ? {} : { variables: Object.freeze(variables) }),
+        ...(subscriptions === undefined ? {} : { subscriptions }),
+        ...(read.some((trace) => trace.partial === true) ? { partial: true as const } : {}),
+        ...(truncated === undefined ? {} : { truncated }),
+    });
+};

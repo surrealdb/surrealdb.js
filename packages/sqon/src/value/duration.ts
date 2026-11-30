@@ -7,6 +7,7 @@ import {
     type UnsignedSeconds,
 } from "../internal/epoch.ts";
 import { escapeRegex } from "../internal/escape-regex.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { DURATION_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
 
@@ -156,6 +157,11 @@ export class Duration extends Value {
         }
 
         return result || "0ns";
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.cyan, options);
     }
 
     /**

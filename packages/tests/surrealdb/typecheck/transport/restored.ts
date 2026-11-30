@@ -53,10 +53,13 @@ export const restoredView: Types.Equals<
     Subscribable<ReadonlyArray<Restored>>
 > = true;
 
-/** The view is the connection's status beside it, and holds no other member. */
+/**
+ * The view is the connection's status beside it, the restores, the last failure to connect and
+ * the last failed renewal before expiry (ruling 4), and holds no other member.
+ */
 export const viewKeys: Types.Equals<
     Exclude<keyof StatusView, keyof Subscribable<ConnectionStatus>>,
-    "restored"
+    "restored" | "failure" | "renewal"
 > = true;
 
 declare const view: StatusView;

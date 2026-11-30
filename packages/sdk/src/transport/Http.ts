@@ -18,7 +18,8 @@
  * The layer (`HttpTransport.layer`) keeps a ledger of what each session asked for, learned from
  * the calls it carries (`internal/sessions.ts`), and sends it with every call: the namespace and
  * the database as headers, the token as the `Authorization` header, the variables under a query's
- * own. It provides the transport alone: HTTP has none of the four capabilities (decision 30).
+ * own. It provides the transport and `Capability.Endpoints`: HTTP has none of the four
+ * capabilities of a connection (decision 30).
  */
 
 import type { Codecs } from "@surrealdb/connection";
@@ -36,6 +37,7 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { AccessToken } from "../Brand.ts";
+import * as Capability from "../Capability.ts";
 import {
     deliveryOf,
     type ServerFailure,
@@ -51,6 +53,8 @@ import {
 } from "../errors.ts";
 import { exactBuffer } from "../internal/bytes.ts";
 import type { RpcRequest } from "../internal/calls.ts";
+import { leftOf, renewingStream } from "../internal/endpoint-renewal.ts";
+import { askEndpoint, type EndpointSite, streamEndpoint } from "../internal/endpoints.ts";
 import {
     askHealth,
     type HealthError as HealthFailure,
@@ -72,14 +76,15 @@ import {
 } from "../internal/http.ts";
 import { traced } from "../internal/rpc-span.ts";
 import { readServerError } from "../internal/server-error.ts";
+import { watchedLedger } from "../internal/session-view.ts";
 import {
     copyThrough,
     type Delivered,
-    makeLedger,
     type Provider,
+    providedCall,
     type SessionKey,
     type SessionView,
-    signinParams,
+    type Tokens,
     tokensOf,
 } from "../internal/sessions.ts";
 import { resolveBlocks } from "../internal/shaped.ts";
@@ -89,12 +94,17 @@ import {
     MINIMUM_VERSION,
     supports,
 } from "../internal/version.ts";
+import { limitOf } from "../RequestTimeout.ts";
 import type { HttpUrl } from "../Url.ts";
 import {
     type Call,
     type CheckedCall,
     type ConnectionStatus,
     connection,
+    type EndpointAnswer,
+    type EndpointFailure,
+    type EndpointRequest,
+    type EndpointsShape,
     type HttpTransportLayer,
     type HttpTransportShape,
     type ReadyFailure,
@@ -146,6 +156,8 @@ export interface HttpConnection {
     ) => Effect.Effect<unknown, HttpCallError>;
     /** A value as the next request's body would carry it: through the codec it would be written with. */
     readonly copy: (value: unknown) => unknown;
+    /** The `fetch` it calls, for the server's endpoints beside `/rpc`. */
+    readonly fetch: Fetch;
     /** Asks the server's `/health` endpoint, with no credential (`rpc.ts:209-225`). */
     readonly health: Effect.Effect<void, HealthError>;
     /** The same, within `timeout`, or with no limit. */
@@ -192,6 +204,7 @@ const failedWith = (
             return Effect.fail(
                 new SurrealHttpError({
                     status: response.status,
+                    ...(response.statusText === "" ? {} : { statusText: response.statusText }),
                     body,
                     ...(retryAfter === undefined ? {} : { retryAfter }),
                 }),
@@ -333,7 +346,7 @@ export const make = (url: HttpUrl, options: HttpOptions = {}): HttpConnection =>
 
     const copy = (value: unknown): unknown =>
         copyThrough(codecOf(bodyFormatOf(offered, negotiation)))(value);
-    return { request, copy, health: healthWithin(options.requestTimeout), healthWithin };
+    return { request, copy, health: healthWithin(options.requestTimeout), healthWithin, fetch };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -390,7 +403,8 @@ export const layer = (url: HttpUrl, options: HttpOptions = {}): HttpTransportLay
     Layer.effectContext(
         Effect.gen(function* () {
             const http = make(url, options);
-            const ledger = makeLedger(http.copy);
+            const watched = yield* watchedLedger(http.copy);
+            const ledger = watched.ledger;
             const status = yield* SubscriptionRef.make<ConnectionStatus>("connecting");
             // A 401 renewal of a session's token is reported as a restore is over a socket, so
             // that the transport is the one writer of the client's token (N03).
@@ -444,16 +458,26 @@ export const layer = (url: HttpUrl, options: HttpOptions = {}): HttpTransportLay
                     // the session in, out or over to another provider while the provider was
                     // asked, the renewal is dropped and the refused call is not sent again.
                     if (!stillFor(session, provider, refused)) return undefined;
-                    const signin: RpcRequest = {
-                        method: "signin",
-                        params: [signinParams(credentials.value)],
-                        ...(session === undefined ? {} : { session }),
-                    };
-                    const view = ledger.view(session);
-                    const exit = yield* Effect.exit(http.request(signin, withoutToken(view)));
-                    // The provider's own sign-in: its tokens are kept, and it does not make the
-                    // session the caller's, as `observe` would (decision 24).
-                    const tokens = Exit.isSuccess(exit) ? tokensOf(exit.value) : undefined;
+                    // What the provider gave (`ProvidedAuth`): no authentication renews
+                    // nothing; a token is installed as it is, since HTTP sends it with each call;
+                    // credentials are signed in with.
+                    const provided = providedCall(credentials.value);
+                    if (provided === undefined) return undefined;
+                    let tokens: Tokens | undefined;
+                    if (provided.method === "authenticate") {
+                        tokens = { access: provided.token, refresh: undefined };
+                    } else {
+                        const signin: RpcRequest = {
+                            method: "signin",
+                            params: provided.params,
+                            ...(session === undefined ? {} : { session }),
+                        };
+                        const view = ledger.view(session);
+                        const exit = yield* Effect.exit(http.request(signin, withoutToken(view)));
+                        // The provider's own sign-in: its tokens are kept, and it does not make
+                        // the session the caller's, as `observe` would (decision 24).
+                        tokens = Exit.isSuccess(exit) ? tokensOf(exit.value) : undefined;
+                    }
                     // Checked again in the same turn as the tokens are installed: a sign-in the
                     // caller completed while this one was in flight is never overwritten.
                     if (tokens === undefined || !stillFor(session, provider, refused)) {
@@ -750,22 +774,108 @@ export const layer = (url: HttpUrl, options: HttpOptions = {}): HttpTransportLay
                 ),
             );
 
+            const id = connection();
+            const site: EndpointSite = {
+                fetch: http.fetch,
+                url,
+                requestTimeout: options.requestTimeout,
+                session: (made) => sessionOf(ledger.view(made.session)),
+                closed: () => closed,
+                closing: Deferred.await(closing),
+                ownFetch: options.fetch === undefined,
+            };
+            /**
+             * A request to an endpoint whose token the server refused with 401 is sent once more
+             * with a token renewed through the session's credentials provider, as 2.2.2's
+             * `fetchSurreal` sends it (`internal/http.ts:271-288`): a 401 of an import or an export
+             * comes before the server runs anything. An API's own 401 (`ownAnswer`) is its answer:
+             * its handler ran, so it is never sent again. A body that is a stream is never sent
+             * again, since what was read of it cannot be. The request, the renewal and the resend
+             * share one deadline, set when the request starts (decision 19).
+             */
+            const askRenewing = (
+                endpoint: EndpointRequest,
+            ): Effect.Effect<EndpointAnswer, EndpointFailure> =>
+                Effect.suspend(() => {
+                    const refused = ledger.view(endpoint.session)?.access;
+                    const limit = endpoint.timeout ?? options.requestTimeout;
+                    return Effect.flatMap(Clock.currentTimeMillis, (began) =>
+                        Effect.flatMap(askEndpoint(site, endpoint), (answer) => {
+                            if (
+                                answer.status !== 401 ||
+                                endpoint.ownAnswer === true ||
+                                refused === undefined ||
+                                endpoint.body instanceof ReadableStream
+                            ) {
+                                return Effect.succeed(answer);
+                            }
+                            const renewal = renew(endpoint.session, refused);
+                            return Effect.flatMap(leftOf(limit, began), (left) =>
+                                Effect.flatMap(
+                                    left === undefined
+                                        ? renewal
+                                        : Effect.timeoutOrElse(renewal, {
+                                              duration: left,
+                                              orElse: () => Effect.succeed(undefined),
+                                          }),
+                                    (renewed) =>
+                                        renewedStill(endpoint.session, renewed)
+                                            ? Effect.flatMap(leftOf(limit, began), (rest) =>
+                                                  askEndpoint(
+                                                      site,
+                                                      rest === undefined
+                                                          ? endpoint
+                                                          : { ...endpoint, timeout: rest },
+                                                  ),
+                                              )
+                                            : Effect.succeed(answer),
+                                ),
+                            );
+                        }),
+                    );
+                });
+            const endpoints: EndpointsShape = {
+                capability: "endpoints",
+                connection: id,
+                request: (endpoint) => askRenewing(endpoint),
+                stream: renewingStream({
+                    stream: (endpoint) => streamEndpoint(site, endpoint),
+                    renew: (session, refused) =>
+                        Effect.map(renew(session, refused), (renewed) =>
+                            renewedStill(session, renewed),
+                        ),
+                    view: (session) => ledger.view(session),
+                    requestTimeout: options.requestTimeout,
+                }),
+            };
             const transport: TransportShape = {
-                connection: connection(),
+                connection: id,
                 request,
                 copy: http.copy,
+                session: watched.session,
                 supports: (feature) => version !== undefined && supports(version, feature),
                 status: {
                     current: SubscriptionRef.get(status),
                     changes: SubscriptionRef.changes(status),
                 },
                 ready: Deferred.await(started),
-                health: owned("ping", http.health),
+                // The limit of `withRequestTimeout` around the caller, else the configured one.
+                health: owned(
+                    "ping",
+                    Effect.flatMap(limitOf(options.requestTimeout), http.healthWithin),
+                ),
                 credentials: (session, provider) =>
                     Effect.sync(() => ledger.provide(session, provider)),
                 restores: Stream.fromPubSub(renewals),
             };
-            return Context.make(SurrealTransport, transport);
+            return Context.make(SurrealTransport, transport).pipe(
+                Context.add(Capability.Endpoints, endpoints),
+                Context.add(Capability.Transfer, {
+                    capability: "transfer",
+                    connection: id,
+                    via: { kind: "endpoints", endpoints },
+                }),
+            );
         }),
     );
 

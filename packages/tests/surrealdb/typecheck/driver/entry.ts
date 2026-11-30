@@ -29,7 +29,7 @@ export const webSocketGivesAll: Equals<
 > = true;
 export const httpGivesNone: Equals<
     Layer.Success<ReturnType<typeof HttpTransport.layer>>,
-    SurrealTransport
+    SurrealTransport | Capability.Endpoints | Capability.Transfer
 > = true;
 
 declare const schedule: Schedule.Schedule<unknown>;

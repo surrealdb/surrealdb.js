@@ -44,7 +44,14 @@ export const askHealth = (
         });
         if (response.status !== 200) {
             const body = yield* Effect.tryPromise({ try: () => response.text(), catch: lost });
-            return yield* Effect.fail(new SurrealHttpError({ status: response.status, body }));
+            const statusText = response.statusText;
+            return yield* Effect.fail(
+                new SurrealHttpError({
+                    status: response.status,
+                    ...(statusText === "" ? {} : { statusText }),
+                    body,
+                }),
+            );
         }
         // Nobody reads the body of a healthy answer; it is let go of.
         yield* Effect.ignore(Effect.tryPromise(() => response.arrayBuffer()));

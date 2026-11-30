@@ -43,6 +43,7 @@ import {
     type QueryChunk,
     type ServerFailure,
     type Session,
+    type SqlExportOptions,
     Surreal,
     type SurrealError,
     type SurrealLayers,
@@ -100,6 +101,8 @@ export interface ErrorInfo {
     readonly message?: string;
     readonly details?: Json;
     readonly code?: number;
+    /** The statements of an import that failed, each as the runner reads an error. */
+    readonly failures?: ReadonlyArray<Json>;
 }
 
 /** A failure of the driver itself, or an op with no 3.0 form. */
@@ -169,6 +172,29 @@ const infoOf = (error: Failure): Effect.Effect<ErrorInfo> => {
             { kind: "NotAllowed", message: error.message },
             error.details === undefined ? undefined : { kind: "Auth", details: error.details },
         );
+    // An import that ran with statements that failed: each failure is the server's own error.
+    if (error._tag === "SurrealImportError")
+        return Effect.map(
+            Effect.forEach(error.failures, infoOf),
+            (failures): ErrorInfo => ({
+                kind: "Query",
+                message: `${error.failed} statements of the import failed`,
+                failures: failures.map((failure): Json => ({ ...failure })),
+            }),
+        );
+    // An endpoint beside the RPC answers with an HTTP status, not an error kind: the status says
+    // what the server refused, and the driver names its kind, passing the server's text on.
+    if (error._tag === "SurrealHttpError") {
+        const kind =
+            error.status === 400
+                ? "Validation"
+                : error.status === 401 || error.status === 403
+                  ? "NotAllowed"
+                  : error.status === 404
+                    ? "NotFound"
+                    : "Internal";
+        return Effect.succeed({ kind, message: error.body, code: error.status });
+    }
     if (isServerFailure(error))
         return withDetails(
             {
@@ -263,7 +289,7 @@ type Connected =
     | {
           readonly transport: "http";
           readonly scope: Scope.Closeable;
-          readonly context: Context.Context<Surreal>;
+          readonly context: Context.Context<Surreal | Capability.Endpoints | Capability.Transfer>;
       };
 
 /** A call that runs on a session or, sent into its body, in a transaction. */
@@ -516,6 +542,42 @@ const streamedAnswers = (
         return results;
     });
 
+/** The flags `export` takes, each read by its name from the runner's options. */
+const exportFlags = [
+    "users",
+    "accesses",
+    "params",
+    "functions",
+    "analyzers",
+    "apis",
+    "buckets",
+    "modules",
+    "configs",
+    "versions",
+    "records",
+    "sequences",
+    "v3",
+] as const;
+
+const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The runner's options of an export, as `export` takes them: what is not one is left out. */
+const exportOptionsOf = (args: Args): SqlExportOptions => {
+    const given = args.options;
+    if (!isRecord(given)) return {};
+    const options: { -readonly [Flag in keyof SqlExportOptions]: SqlExportOptions[Flag] } = {};
+    for (const flag of exportFlags) {
+        const value = given[flag];
+        if (typeof value === "boolean") options[flag] = value;
+    }
+    const tables = given.tables;
+    if (typeof tables === "boolean") options.tables = tables;
+    else if (Array.isArray(tables))
+        options.tables = tables.filter((table): table is string => typeof table === "string");
+    return options;
+};
+
 const ops: { readonly [Op in OpName]: (args: Args) => Effect.Effect<Json, Failure> } = {
     connect: (args) =>
         committedLayers === undefined
@@ -752,8 +814,21 @@ const ops: { readonly [Op in OpName]: (args: Args) => Effect.Effect<Json, Failur
         }),
     commit: (args) => endTransaction(args, { _tag: "Commit" }),
     cancel: (args) => endTransaction(args, { _tag: "Cancel" }),
-    import: () => Effect.fail(unsupported("import of a SurrealQL script")),
-    export: () => Effect.fail(unsupported("export of the database")),
+    // The connection's own session imports and exports, as 2.2.2 does with its root session.
+    import: (args) =>
+        Effect.gen(function* () {
+            const connection = yield* connected;
+            const surql = yield* textArg(args, "surql");
+            const db = Context.get(connection.context, Surreal);
+            yield* Effect.provide(db.import(surql), connection.context);
+            return null;
+        }),
+    export: (args) =>
+        Effect.gen(function* () {
+            const connection = yield* connected;
+            const db = Context.get(connection.context, Surreal);
+            return yield* Effect.provide(db.export(exportOptionsOf(args)), connection.context);
+        }),
     raw_rpc: () =>
         Effect.fail(unsupported("raw RPC call: an SDK driver goes through the public surface")),
     raw_http: () =>
@@ -872,13 +947,7 @@ const isOpName = (op: string): op is OpName => opNames.some((name) => name === o
  * The ops that answer `Unsupported` whatever they are given: 3.0 has no form for them. `hello`
  * names every other op (N21: `info` and `fork_session` work, and were left out).
  */
-export const unsupportedOps: ReadonlyArray<OpName> = [
-    "list_sessions",
-    "import",
-    "export",
-    "raw_rpc",
-    "raw_http",
-];
+export const unsupportedOps: ReadonlyArray<OpName> = ["list_sessions", "raw_rpc", "raw_http"];
 
 /** The ops that have a 3.0 form, for the runner's report. */
 export const implemented: ReadonlyArray<OpName> = opNames.filter(
@@ -895,7 +964,7 @@ export const answer = (
     if (op === "hello")
         return Effect.succeed({
             ok: true,
-            result: { name: "surrealdb.js", version: "3.0.0-alpha.0", ops: [...implemented] },
+            result: { name: "surrealdb.js", version: "3.0.0-alpha.1", ops: [...implemented] },
         });
     if (!isOpName(op)) return Effect.succeed({ ok: false, error: unsupported(`op ${op}`).info });
     return Effect.matchEffect(ops[op](args), {

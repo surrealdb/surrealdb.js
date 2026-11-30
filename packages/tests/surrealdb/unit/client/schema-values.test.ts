@@ -18,6 +18,13 @@ import {
     F32,
     FileRef,
     Geometry,
+    GeometryCollection,
+    GeometryLine,
+    GeometryMultiLine,
+    GeometryMultiPoint,
+    GeometryMultiPolygon,
+    GeometryPoint,
+    GeometryPolygon,
     I8,
     I16,
     I32,
@@ -96,6 +103,29 @@ const entries: ReadonlyArray<Entry> = [
     ["FileRef", (v) => v instanceof FileRef, SurrealSchema.FileRefSchema],
     ["Range", (v) => v instanceof Range, SurrealSchema.RangeSchema],
     ["Geometry", (v) => v instanceof Geometry, SurrealSchema.GeometrySchema],
+    [
+        "GeometryCollection",
+        (v) => v instanceof GeometryCollection,
+        SurrealSchema.GeometryCollectionSchema,
+    ],
+    ["GeometryLine", (v) => v instanceof GeometryLine, SurrealSchema.GeometryLineSchema],
+    [
+        "GeometryMultiLine",
+        (v) => v instanceof GeometryMultiLine,
+        SurrealSchema.GeometryMultiLineSchema,
+    ],
+    [
+        "GeometryMultiPoint",
+        (v) => v instanceof GeometryMultiPoint,
+        SurrealSchema.GeometryMultiPointSchema,
+    ],
+    [
+        "GeometryMultiPolygon",
+        (v) => v instanceof GeometryMultiPolygon,
+        SurrealSchema.GeometryMultiPolygonSchema,
+    ],
+    ["GeometryPoint", (v) => v instanceof GeometryPoint, SurrealSchema.GeometryPointSchema],
+    ["GeometryPolygon", (v) => v instanceof GeometryPolygon, SurrealSchema.GeometryPolygonSchema],
     ["I8", (v) => v instanceof I8, SurrealSchema.I8Schema],
     ["U8", (v) => v instanceof U8, SurrealSchema.U8Schema],
     ["I16", (v) => v instanceof I16, SurrealSchema.I16Schema],
@@ -109,9 +139,11 @@ const entries: ReadonlyArray<Entry> = [
 
 /** Every value of a class with a schema, found anywhere inside a decoded vector. */
 const valuesIn = (value: unknown, found: Array<readonly [Entry, unknown]>): void => {
-    const entry = entries.find(([, is]) => is(value));
-    if (entry !== undefined) {
-        found.push([entry, value]);
+    // Every schema the value meets: a polygon is checked by `GeometrySchema` and by
+    // `GeometryPolygonSchema`, each geometry by the schema of its own class.
+    const matched = entries.filter(([, is]) => is(value));
+    if (matched.length > 0) {
+        for (const entry of matched) found.push([entry, value]);
         return;
     }
     if (Array.isArray(value)) for (const item of value) valuesIn(item, found);

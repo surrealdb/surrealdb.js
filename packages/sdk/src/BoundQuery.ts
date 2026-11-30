@@ -43,6 +43,23 @@ const generatedPrefix = "bind__";
 const fromPieces: unique symbol = Symbol("surrealdb/BoundQuery/fromPieces");
 const fromTemplate: unique symbol = Symbol("surrealdb/BoundQuery/fromTemplate");
 
+/**
+ * The key under which Node, Bun and Deno look for a value's `util.inspect` form, and call it with
+ * `(depth, options, inspect)`. It is the global registry's, so nothing is imported from `node:`.
+ */
+const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom");
+
+/** The part of the options `util.inspect` passes that the rendering reads. */
+interface InspectOptions {
+    readonly colors?: boolean;
+}
+
+/** The `inspect` the runtime passes as the third argument. */
+type Inspect = (value: unknown, options: InspectOptions) => string;
+
+const DIM = "\x1b[2m";
+const RESET = "\x1b[0m";
+
 const renderPieces = (pieces: ReadonlyArray<Piece>, named: ReadonlyArray<Named>): Rendered => {
     const bindings = new Map<string, unknown>();
     const conflicts: Array<string> = [];
@@ -143,6 +160,23 @@ class BoundQueryValue {
             [...this.#pieces, ...other.#pieces],
             [...this.#named, ...other.#named],
         );
+    }
+
+    /**
+     * The form `util.inspect` gives the query, as 2.2.2 rendered it: the text, then each binding
+     * under `--- Variables ---`, dimmed when the options say `colors`.
+     */
+    [INSPECT](_depth: number, options: InspectOptions, inspect: Inspect): string {
+        const dim = options.colors === true ? DIM : "";
+        const reset = options.colors === true ? RESET : "";
+        const lines = [this.query];
+        const bindings = Object.entries(this.bindings);
+        if (bindings.length > 0) lines.push(`${dim}--- Variables ---${reset}`);
+        for (const [name, value] of bindings) {
+            const shown = inspect(value, { ...options }).replace(/\n/g, `\n${dim}-- `);
+            lines.push(`${dim}-- $${name} = ${shown}${reset}`);
+        }
+        return lines.join("\n");
     }
 }
 
@@ -292,6 +326,11 @@ export interface QueryText {
     readonly bindings: Bindings;
 }
 
+/** Why what was given as a query was refused: it is neither text nor a `BoundQuery`. */
+export interface NotAQuery {
+    readonly reason: "not-a-query";
+}
+
 /** Why a query was refused before it was sent. */
 export interface BindingConflict {
     readonly reason: "binding-conflict";
@@ -308,6 +347,12 @@ export const render = (
     query: string | BoundQuery,
     bindings?: Bindings,
 ): Effect.Effect<QueryText, SurrealEncodeError> => {
+    // A caller without the types may pass what the types refuse, such as 2.2.2's list to an
+    // operation that takes one query: it is refused, unsent, and nothing throws.
+    if (typeof query !== "string" && !(query instanceof BoundQueryValue)) {
+        const cause: NotAQuery = { reason: "not-a-query" };
+        return Effect.fail(new SurrealEncodeError({ path: "query", cause }));
+    }
     const whole =
         bindings === undefined
             ? query

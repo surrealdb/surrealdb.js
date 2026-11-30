@@ -335,9 +335,12 @@ export interface Connection<Owner = unknown> {
     ): Registration<Owner, "internal">;
     /**
      * Withdraws a call, and says at once whether it had been written. A streamed query that was
-     * written is cancelled on its socket with `query_cancel`, once.
+     * written is cancelled on its socket with `query_cancel`, once. `unread` says the call was
+     * settled with a result its caller will not read, as when its answer and the end of its wait
+     * came in one turn: what that result made is owned by nobody, so a call that carries a
+     * `compensate` is undone on its socket, once, as a late answer is.
      */
-    cancel(id: CallId<Owner>): Cancellation<Owner>;
+    cancel(id: CallId<Owner>, unread?: "unread"): Cancellation<Owner>;
     /**
      * The write of the next call to send on the open socket, or nothing when none is due. The
      * same write until a `send-attempted` input uses it, or the call is withdrawn. A call whose
@@ -383,6 +386,12 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
     const own = new Map<CallId<Owner>, Own>();
     /** The clean-up of each user call that has one, until it settles or is withdrawn. */
     const compensations = new Map<CallId<Owner>, Compensate>();
+    // The calls settled with a result that carry a clean-up, until they are withdrawn: one
+    // withdrawn unread is undone on the socket that answered it.
+    const answered = new Map<
+        CallId<Owner>,
+        { readonly generation: Generation<Owner>; readonly undo: Request | undefined }
+    >();
     /** The write offered last, until it is used or its call is withdrawn. */
     let pending: Write<Owner> | undefined;
 
@@ -422,6 +431,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
         const ended = socket;
         socket = undefined;
         pending = undefined;
+        answered.clear();
         ended.streams.end("disconnected");
         const told = ended.live.end();
         if (told.accepted)
@@ -462,7 +472,13 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
                 continue;
             }
             streamable.delete(command.id);
+            const owed = compensations.get(command.id);
             compensations.delete(command.id);
+            if (owed !== undefined && command.outcome.kind === "result" && socket !== undefined)
+                answered.set(command.id, {
+                    generation: socket.generation,
+                    undo: owed(command.outcome.value),
+                });
             const purpose = own.get(command.id);
             if (purpose !== undefined) {
                 ownSettled(command, purpose, at, out);
@@ -708,6 +724,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
             case "shutdown":
                 streamable.clear();
                 compensations.clear();
+                answered.clear();
                 return stepCore(input, undefined);
             case "tick": {
                 if (socket === undefined) return ignored("phase");
@@ -817,13 +834,25 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
         return made;
     }
 
-    const cancel = (id: CallId<Owner>): Cancellation<Owner> => {
+    const cancel = (id: CallId<Owner>, unread?: "unread"): Cancellation<Owner> => {
         const answer = core.cancel(id);
         streamable.delete(id);
         const compensate = compensations.get(id);
         compensations.delete(id);
+        const made = answered.get(id);
+        answered.delete(id);
         if (pending?.id === id) pending = undefined;
-        if (answer.was === "settled") return answer;
+        if (answer.was === "settled") {
+            // A result nobody will read is undone only on the socket that made it: what a socket
+            // made ends with it.
+            if (
+                unread === "unread" &&
+                made?.undo !== undefined &&
+                openSocket(made.generation) !== undefined
+            )
+                registerOwn("compensate", made.undo, made.generation);
+            return answer;
+        }
         const open = socket;
         if (open === undefined) return answer;
         if (answer.was === "written" && answer.generation === open.generation) {

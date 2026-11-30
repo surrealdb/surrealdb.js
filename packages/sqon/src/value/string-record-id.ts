@@ -1,5 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidRecordIdError } from "../errors.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { hasSymbol, markSymbol, STRING_RECORD_ID_SYMBOL } from "../utils/symbols.ts";
 import { RecordId } from "./record-id.ts";
 import { Value } from "./value.ts";
@@ -46,5 +47,10 @@ export class StringRecordId extends Value {
      */
     toString(): string {
         return this._rid;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toString(), Colour.blue, options);
     }
 }

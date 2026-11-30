@@ -46,7 +46,11 @@ export interface SqlOptions {
 
 /** The type of a column or a parameter, as the dialect names it. */
 export interface SqlType {
-    readonly name: string;
+    /**
+     * Its name, or `null` for a column the server gives no type: a 4.0.0 server names an untyped
+     * column's type `null`, which 2.2.2 passed on as it came.
+     */
+    readonly name: string | null;
     readonly oid?: number;
     readonly mysql_type?: number;
 }
@@ -158,7 +162,7 @@ const listOf = <T>(value: unknown, read: (item: unknown) => Read<T>): Read<Reado
 };
 
 const readType = (value: unknown): Read<SqlType> => {
-    if (!isFields(value) || !isString(value.name)) return undefined;
+    if (!isFields(value) || !(isString(value.name) || value.name === null)) return undefined;
     if (value.oid !== undefined && !isNumber(value.oid)) return undefined;
     if (value.mysql_type !== undefined && !isNumber(value.mysql_type)) return undefined;
     return Object.freeze({

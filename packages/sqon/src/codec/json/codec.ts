@@ -1,4 +1,3 @@
-import { Tagged } from "@surrealdb/cbor";
 import { type WireRejection, WireValueError } from "../../errors.ts";
 import { fromBase64Url, toBase64Url } from "../../internal/base64.ts";
 import type { CodecOptions, ValueCodec } from "../../types/codec.ts";
@@ -36,7 +35,7 @@ import {
 } from "../../value/index.ts";
 import type { SizedNumberKind } from "../../value/sized.ts";
 import { datetimeInRange } from "../cbor/checks.ts";
-import { isWellFormed, locate } from "../wire.ts";
+import { isWellFormed } from "../wire.ts";
 import {
     createBigDecimal,
     createBoundExcluded,
@@ -95,7 +94,7 @@ const sizedClass = (kind: SizedNumberKind): (new (value: never) => SizedNumber) 
     ];
 
 /**
- * A refusal of the strict wire check on its way up from the offender. Each container it passes
+ * A refusal of the strict wire check on its way up from the offender. Each container it is in
  * adds its step, so a value that is sent pays for no path, and the error is made once, at the
  * root. It never leaves the codec.
  */
@@ -141,17 +140,88 @@ function datetime(value: DateTime): string {
     throw new Refusal("out-of-range", value.toISOString());
 }
 
+/** What `#write` gives for a container, whose result comes once its members are written */
+const OPENED: unique symbol = Symbol("opened");
+
+/** What `#advance` gives for a container whose members are all written */
+const DONE: unique symbol = Symbol("done");
+
 /**
- * The containers of a value as the encoder steps through them, for `locate`, and every other
- * value as a leaf: a set is its members at their indices, a record id its key, with no step of
- * its own, as the encoder reports them. `locate` then finds only a cycle.
+ * A container being written, one member at a time. The members are written by a loop with a
+ * stack of these, not by a call for each level, so a value nested a hundred thousand deep costs
+ * no call stack, and a cycle is placed however deep it starts.
  */
-function containers(value: unknown): unknown {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-    if (value instanceof Set) return new Tagged(0, [...value]);
-    if (value instanceof RecordId) return new Tagged(0, value.id);
-    const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null ? value : 0;
+type Frame =
+    /** An array, or a set, whose members are at their indices */
+    | {
+          readonly kind: "items";
+          readonly container: object;
+          readonly items: readonly unknown[];
+          readonly out: unknown[];
+          readonly isSet: boolean;
+          /** How deep the members are */
+          readonly depth: number;
+          /** The index of the member being written */
+          step: number;
+      }
+    /** A plain object, whose members are at its keys */
+    | {
+          readonly kind: "object";
+          readonly container: Record<string, unknown>;
+          readonly keys: readonly string[];
+          readonly out: Record<string, unknown>;
+          /** Whether a key that starts with `$` makes it an escaped object */
+          readonly escapes: boolean;
+          escaped: boolean;
+          readonly depth: number;
+          index: number;
+          /** The key of the member being written */
+          step: string;
+      }
+    /** A record id, whose key is its one member and no step of its own */
+    | {
+          readonly kind: "record";
+          readonly table: string;
+          readonly id: unknown;
+          readonly depth: number;
+          taken: boolean;
+          out: unknown;
+          readonly step: undefined;
+      }
+    /** A range, or a record id range, whose bounds are its members and no steps of their own */
+    | {
+          readonly kind: "range";
+          /** The table of a record id range */
+          readonly table: string | undefined;
+          readonly bounds: readonly [unknown, unknown];
+          readonly out: [unknown, unknown];
+          readonly depth: number;
+          index: number;
+          readonly step: undefined;
+      };
+
+/** The frame of an array or a set, whose members are one step deeper than it */
+function members(
+    container: object,
+    items: readonly unknown[],
+    isSet: boolean,
+    depth: number,
+): Frame {
+    const out: unknown[] = new Array(items.length);
+    return { kind: "items", container, items, out, isSet, depth: depth + 1, step: -1 };
+}
+
+/** The frame of a range, or of a record id range of `table`, whose bounds are as deep as it */
+function range(table: string | undefined, begin: unknown, end: unknown, depth: number): Frame {
+    return {
+        kind: "range",
+        table,
+        bounds: [begin, end],
+        out: [null, null],
+        depth,
+        index: -1,
+        step: undefined,
+    };
 }
 
 /** The name of the class `value` is an instance of, for the message */
@@ -186,14 +256,36 @@ export class JsonCodec implements ValueCodec<unknown> {
      * puts it in the text as the integer it is; `JSON.stringify` cannot.
      */
     encode<T>(data: T): unknown {
+        // The containers between the root and what is written, each with how deep it is, so
+        // that a value which contains itself is refused
+        const above = new Map<object, number>();
+        const frames: Frame[] = [];
         try {
-            return this.#serialize(data, new Map(), 0);
+            let result = this.#write(data, 0, above, frames);
+            for (;;) {
+                const frame = frames[frames.length - 1];
+                if (frame === undefined) return result;
+                // A container just opened has no member written yet
+                if (result !== OPENED) this.#accept(frame, result);
+                const member = this.#advance(frame);
+                if (member === DONE) {
+                    frames.pop();
+                    if (frame.kind === "items" || frame.kind === "object") {
+                        above.delete(frame.container);
+                    }
+                    result = this.#close(frame);
+                } else {
+                    result = this.#write(member, frame.depth, above, frames);
+                }
+            }
         } catch (error) {
-            if (error instanceof Refusal) throw error.toError();
-            // A cycle that starts deeper than the stack reaches is found by a walk with a stack
-            // of its own; anything else that overflows is thrown as it was
-            if (error instanceof RangeError) throw locate(data, containers) ?? error;
-            throw error;
+            if (!(error instanceof Refusal)) throw error;
+            // The steps from the offender up to the root
+            for (let i = frames.length - 1; i >= 0; i--) {
+                const step = frames[i]?.step;
+                if (step !== undefined) error.steps.push(step);
+            }
+            throw error.toError();
         }
     }
 
@@ -205,13 +297,20 @@ export class JsonCodec implements ValueCodec<unknown> {
     }
 
     /**
-     * `input` as SQON-J.
+     * `input` as SQON-J, when it is a leaf; or, when it is a container, `OPENED`, with a frame
+     * for it pushed on `frames`, whose members the loop of `encode` then writes.
      *
-     * @param above The containers between the root and `input`, each with how deep it is, so
-     *   that a value which contains itself is refused rather than overflow the stack
      * @param depth How many steps `input` is below the root
+     * @param above The containers between the root and `input`, each with how deep it is, so
+     *   that a value which contains itself is refused
+     * @param frames The containers being written, the innermost last
      */
-    #serialize(input: unknown, above: Map<object, number>, depth: number): unknown {
+    #write(
+        input: unknown,
+        depth: number,
+        above: Map<object, number>,
+        frames: Frame[],
+    ): unknown | typeof OPENED {
         const value = this.#encodeValue(input);
         const wasEncoded = value !== input;
 
@@ -250,28 +349,32 @@ export class JsonCodec implements ValueCodec<unknown> {
             return createUuid(value.toString());
         }
         if (value instanceof RecordId) {
-            return createRecordId(text(value.table.name), this.#serialize(value.id, above, depth));
+            const table = text(value.table.name);
+            frames.push({
+                kind: "record",
+                table,
+                id: value.id,
+                depth,
+                taken: false,
+                out: undefined,
+                step: undefined,
+            });
+            return OPENED;
         }
         if (value instanceof StringRecordId) {
             return createStringRecordId(text(value.toString()));
         }
         if (value instanceof RecordIdRange) {
-            return createRecordId(
-                text(value.table.name),
-                createRange(
-                    this.#encodeBound(value.begin, above, depth),
-                    this.#encodeBound(value.end, above, depth),
-                ),
-            );
+            const table = text(value.table.name);
+            frames.push(range(table, value.begin, value.end, depth));
+            return OPENED;
         }
         if (value instanceof Table) {
             return createTable(text(value.name));
         }
         if (value instanceof Range) {
-            return createRange(
-                this.#encodeBound(value.begin, above, depth),
-                this.#encodeBound(value.end, above, depth),
-            );
+            frames.push(range(undefined, value.begin, value.end, depth));
+            return OPENED;
         }
         if (value instanceof FileRef) {
             return createFile(text(value.bucket), text(value.key));
@@ -311,10 +414,15 @@ export class JsonCodec implements ValueCodec<unknown> {
             return createSized(value.kind, this.#encodeSized(value.value));
         }
         if (value instanceof Set) {
-            return createSet(this.#serializeItems([...value], value, above, depth));
+            const items = [...value];
+            enter(value, above, depth);
+            frames.push(members(value, items, true, depth));
+            return OPENED;
         }
         if (Array.isArray(value)) {
-            return this.#serializeItems(value, value, above, depth);
+            enter(value, above, depth);
+            frames.push(members(value, value, false, depth));
+            return OPENED;
         }
         if (value instanceof Map) {
             throw new Refusal("map");
@@ -330,56 +438,100 @@ export class JsonCodec implements ValueCodec<unknown> {
         const symbols = Object.getOwnPropertySymbols(obj);
         if (symbols.length > 0) throw new Refusal("symbol-key", String(symbols[0]));
 
-        const result: Record<string, unknown> = {};
-        let escaped = false;
         enter(obj, above, depth);
-        let key = "";
-        try {
-            for (key of Object.keys(obj)) {
-                if (!isWellFormed(key)) throw new Refusal("lone-surrogate", "in a key");
-                const encoded = this.#serialize(obj[key], above, depth + 1);
+        frames.push({
+            kind: "object",
+            container: obj,
+            keys: Object.keys(obj),
+            out: {},
+            escapes: !wasEncoded,
+            escaped: false,
+            depth: depth + 1,
+            index: -1,
+            step: "",
+        });
+        return OPENED;
+    }
+
+    /** Take `result`, the member of `frame` just written */
+    #accept(frame: Frame, result: unknown): void {
+        switch (frame.kind) {
+            case "items":
+                frame.out[frame.step] = result;
+                return;
+            case "object": {
+                const key = frame.step;
                 if (key === "__proto__") {
                     // A key named `__proto__` is a key: assigning it would set the prototype
-                    Object.defineProperty(result, key, {
-                        value: encoded,
+                    Object.defineProperty(frame.out, key, {
+                        value: result,
                         enumerable: true,
                         writable: true,
                         configurable: true,
                     });
                 } else {
-                    result[key] = encoded;
+                    frame.out[key] = result;
                 }
-                if (!wasEncoded && key[0] === "$") escaped = true;
+                if (frame.escapes && key[0] === "$") frame.escaped = true;
+                return;
             }
-        } catch (error) {
-            if (error instanceof Refusal) error.steps.push(key);
-            throw error;
-        } finally {
-            above.delete(obj);
+            case "record":
+                frame.out = result;
+                return;
+            case "range":
+                frame.out[frame.index] =
+                    frame.bounds[frame.index] instanceof BoundIncluded
+                        ? createBoundIncluded(result)
+                        : createBoundExcluded(result);
+                return;
         }
-
-        return escaped ? createObject(result) : result;
     }
 
-    /** The members of an array or a set, each at its index */
-    #serializeItems(
-        items: readonly unknown[],
-        container: object,
-        above: Map<object, number>,
-        depth: number,
-    ): unknown[] {
-        enter(container, above, depth);
-        const out: unknown[] = new Array(items.length);
-        let i = 0;
-        try {
-            for (; i < items.length; i++) out[i] = this.#serialize(items[i], above, depth + 1);
-        } catch (error) {
-            if (error instanceof Refusal) error.steps.push(i);
-            throw error;
-        } finally {
-            above.delete(container);
+    /** The next member of `frame` to write, or `DONE` when every one is written */
+    #advance(frame: Frame): unknown | typeof DONE {
+        switch (frame.kind) {
+            case "items":
+                frame.step++;
+                return frame.step < frame.items.length ? frame.items[frame.step] : DONE;
+            case "object": {
+                frame.index++;
+                const key = frame.keys[frame.index];
+                if (key === undefined) return DONE;
+                frame.step = key;
+                if (!isWellFormed(key)) throw new Refusal("lone-surrogate", "in a key");
+                return frame.container[key];
+            }
+            case "record":
+                if (frame.taken) return DONE;
+                frame.taken = true;
+                return frame.id;
+            case "range":
+                for (frame.index++; frame.index < 2; frame.index++) {
+                    const bound = frame.bounds[frame.index];
+                    if (bound instanceof BoundIncluded || bound instanceof BoundExcluded) {
+                        return bound.value;
+                    }
+                    // What is not a bound is no bound
+                    frame.out[frame.index] = null;
+                }
+                return DONE;
         }
-        return out;
+    }
+
+    /** `frame` as SQON-J, once every member of it is written */
+    #close(frame: Frame): unknown {
+        switch (frame.kind) {
+            case "items":
+                return frame.isSet ? createSet(frame.out) : frame.out;
+            case "object":
+                return frame.escaped ? createObject(frame.out) : frame.out;
+            case "record":
+                return createRecordId(frame.table, frame.out);
+            case "range": {
+                const value = createRange(frame.out[0], frame.out[1]);
+                return frame.table === undefined ? value : createRecordId(frame.table, value);
+            }
+        }
     }
 
     /** A number within ±2^53 as itself, and anything JSON cannot hold as a string */
@@ -391,17 +543,6 @@ export class JsonCodec implements ValueCodec<unknown> {
             return "-0";
         }
         return Number.isFinite(value) ? value : String(value);
-    }
-
-    #encodeBound(bound: unknown, above: Map<object, number>, depth: number): unknown {
-        if (bound instanceof BoundIncluded) {
-            return createBoundIncluded(this.#serialize(bound.value, above, depth));
-        }
-        if (bound instanceof BoundExcluded) {
-            return createBoundExcluded(this.#serialize(bound.value, above, depth));
-        }
-
-        return null;
     }
 
     #deserialize(input: unknown): unknown {

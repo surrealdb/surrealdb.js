@@ -6,9 +6,7 @@
  * nothing.
  *
  * 2.x typed the rows with `gql<[{ name: string }[]]>`; 3.0 decodes them with a schema
- * (decision 10). Not ported: "responses reports success", which reads `.responses()` of a `gql`
- * query. 3.0 has the per-statement answers for `query` (`queryAnswers`) and none for `gql`; it
- * waits on the row of `SurrealQueryable#gql` (`client`).
+ * (decision 10). `.responses()` of a `gql` query is `gqlAnswers`.
  */
 import { expect } from "bun:test";
 import * as Effect from "effect/Effect";
@@ -16,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Surreal } from "surrealdb";
 import { remoteTargets, run, suite } from "../../harness.ts";
+import { experimentalGql } from "../../server-version.ts";
 
 const Names = Schema.Tuple([Schema.Array(Schema.Struct({ name: Schema.String }))]);
 
@@ -43,6 +42,7 @@ run(
         tests: [
             {
                 name: "match returns records",
+                server: experimentalGql,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* people;
@@ -59,6 +59,7 @@ run(
             },
             {
                 name: "match with bound variable",
+                server: experimentalGql,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* people;
@@ -72,6 +73,21 @@ run(
                     }
                     const [names] = yield* call;
                     expect(names).toEqual([{ name: "Alice" }]);
+                }),
+            },
+            {
+                name: "responses reports success",
+                server: experimentalGql,
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    yield* db.query("CREATE person:alice SET name = 'Alice';");
+                    const call = db.gqlAnswers("MATCH (p:person) RETURN p.name AS name");
+                    if (!(yield* servesGql)) {
+                        expect(Exit.isFailure(yield* Effect.exit(call))).toBe(true);
+                        return;
+                    }
+                    const [answer] = yield* call;
+                    expect(answer?.ok).toBe(true);
                 }),
             },
         ],

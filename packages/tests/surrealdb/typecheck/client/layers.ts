@@ -27,7 +27,10 @@ export const channels: {
     >;
     readonly webSocketNeeds: Types.Equals<Layer.Services<typeof ws>, never>;
     readonly webSocketError: Types.Equals<Layer.Error<typeof ws>, StartupFailure>;
-    readonly http: Types.Equals<Layer.Success<typeof http>, Surreal>;
+    readonly http: Types.Equals<
+        Layer.Success<typeof http>,
+        Surreal | Capability.Endpoints | Capability.Transfer
+    >;
     readonly httpError: Types.Equals<Layer.Error<typeof http>, StartupFailure>;
     readonly httpNeeds: Types.Equals<Layer.Services<typeof http>, never>;
     readonly anySuccess: Types.Equals<Layer.Success<typeof any>, Surreal>;

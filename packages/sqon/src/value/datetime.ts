@@ -1,7 +1,8 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidDateError } from "../errors.ts";
-import { parseDateTime } from "../internal/calendar.ts";
+import { DATE_SECONDS_LIMIT, formatIsoSeconds, parseDateTime } from "../internal/calendar.ts";
 import { NANOS_PER_SECOND, type SubSecond, split } from "../internal/epoch.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { DATETIME_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Duration } from "./duration.ts";
 import { Value } from "./value.ts";
@@ -137,6 +138,11 @@ export class DateTime extends Value {
         return this.toISOString();
     }
 
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its ISO text. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(this.toISOString(), Colour.purple, options);
+    }
+
     /**
      * Converts the datetime to a tuple
      */
@@ -149,8 +155,14 @@ export class DateTime extends Value {
      */
     toISOString(): string {
         // The whole seconds are formatted by Date and the fraction is written after them, so a
-        // moment before 1970 is never rounded into the wrong second
-        const isoString = new Date(Number(this._seconds) * 1000).toISOString();
+        // moment before 1970 is never rounded into the wrong second. Past what `Date` holds,
+        // where it throws, the second is written by the same rule, so that a datetime can always
+        // be read out and the codecs refuse it as out of range rather than throw
+        const s = this._seconds;
+        const isoString =
+            s >= -DATE_SECONDS_LIMIT && s <= DATE_SECONDS_LIMIT
+                ? new Date(Number(s) * 1000).toISOString()
+                : formatIsoSeconds(s);
 
         if (this._nanoseconds === 0n) {
             return isoString;

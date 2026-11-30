@@ -76,12 +76,20 @@ describe("what the ledger learns from the calls it carries", () => {
         expect(ledger.view(undefined)?.namespace).toBeUndefined();
     });
 
-    test("a sign-in whose outcome is unknown keeps the tokens the session had", () => {
+    // The client's rule of `unit/client/unknown-signin.test.ts`, now the ledger's (N03): the
+    // session may be someone else, so neither the earlier tokens nor the provider are kept.
+    test("a sign-in whose outcome is unknown leaves the session no identity and no provider", () => {
         const ledger = makeLedger(copy);
-        ledger.observe({ method: "signin", params: [{}] }, answered("first"));
+        const provider = Effect.succeed({ username: "root", password: Redacted.make("root") });
+        ledger.observe({ method: "signin", params: [{}] }, answered({ access: "a", refresh: "r" }));
+        ledger.provide(undefined, provider);
         ledger.observe({ method: "signin", params: [{}] }, { kind: "unknown" });
-        const access = ledger.view(undefined)?.access;
-        expect(access === undefined ? undefined : Redacted.value(access)).toBe("first");
+        expect(ledger.view(undefined)).toMatchObject({
+            access: undefined,
+            refresh: undefined,
+            own: true,
+            provider: undefined,
+        });
     });
 
     test("a session is known once attached, and forgotten once detached", () => {

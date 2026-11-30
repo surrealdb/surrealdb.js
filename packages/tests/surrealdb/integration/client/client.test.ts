@@ -98,6 +98,15 @@ const built = Effect.gen(function* () {
     yield* Surreal;
 });
 
+/** What the server reports of a statement: how long it took, and no count (ruling 5, `QueryStats`). */
+const timed = {
+    recordsReceived: -1,
+    bytesReceived: -1,
+    recordsScanned: -1,
+    bytesScanned: -1,
+    duration: expect.any(Duration),
+};
+
 const value = <A, E>(exit: Exit.Exit<A, E>): A => {
     if (Exit.isSuccess(exit)) return exit.value;
     throw new Error(`expected success, got ${Cause.pretty(exit.cause)}`);
@@ -607,12 +616,13 @@ describe.each(["ws", "http"] as const)("the answers of every statement, over %s"
         );
         const answers = value(exit);
         expect(answers).toHaveLength(3);
-        expect(answers[0]).toEqual({ ok: true, value: 1 });
+        expect(answers[0]).toEqual({ ok: true, value: 1, stats: timed });
         expect(answers[1]).toMatchObject({
             ok: false,
             error: { _tag: "SurrealThrownError", statement: 1 },
+            stats: timed,
         });
-        expect(answers[2]).toEqual({ ok: true, value: 3 });
+        expect(answers[2]).toEqual({ ok: true, value: 3, stats: timed });
     });
 
     testOn({

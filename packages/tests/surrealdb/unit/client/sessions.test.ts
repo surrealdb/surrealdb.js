@@ -1,10 +1,12 @@
 /**
  * Run-time tests of sessions over a scripted transport: what a type cannot show.
  *
- * - The restore of decision 24: its calls and their order, a token before the provider, and a
- *   refused token, which fails the first socket and is let go of on a later one.
+ * - The start of a session: its calls and their order, a token before the provider, and a
+ *   refused token, which fails the start. A later socket's restore is the transport's
+ *   (`unit/transport/restore.test.ts`).
  * - Credentials on the wire as 2.2.2 sends them, and tokens that do not print.
- * - The session's state changes only after the server has answered the call that changes it.
+ * - The session's state is what its transport holds (N03): it changes only after the server has
+ *   answered the call that changes it.
  */
 import { describe, expect, test } from "bun:test";
 import { CborCodec, RecordId } from "@surrealdb/sqon";
@@ -29,9 +31,14 @@ import {
     type SessionOptions,
     type SessionParts,
     session,
+    startOf,
     stateOf,
 } from "../../../../sdk/src/Session.ts";
-import { type Call, connection } from "../../../../sdk/src/transport/Transport.ts";
+import {
+    type Call,
+    type CredentialsProvider,
+    connection,
+} from "../../../../sdk/src/transport/Transport.ts";
 import { scripted } from "./scripted.ts";
 
 const wire = new CborCodec({});
@@ -70,16 +77,16 @@ const recording = (
 const root = { username: "root", password: Redacted.make("secret") };
 const token = AccessToken(Redacted.make("token-1"));
 
-describe("restore (decision 24)", () => {
+describe("the start of a session (decision 23)", () => {
     test("selects, sets and authenticates, in that order", async () => {
-        const state = stateOf(copy, undefined, {
+        const start = startOf(copy, undefined, {
             namespace: Namespace("app"),
             database: Database("main"),
             variables: { a: 1, b: 2 },
             auth: Auth.token(token),
         });
         const { calls, call } = recording();
-        await Effect.runPromise(restore(state, call, true));
+        await Effect.runPromise(restore(start, call));
         expect(calls).toEqual([
             ["use", ["app", "main"]],
             ["let", ["a", 1]],
@@ -88,9 +95,9 @@ describe("restore (decision 24)", () => {
         ]);
     });
 
-    test("a provider signs in, and its token is used on the next socket", async () => {
+    test("a provider signs in, asked once", async () => {
         let asked = 0;
-        const state = stateOf(copy, undefined, {
+        const start = startOf(copy, undefined, {
             auth: Auth.provider(
                 Effect.sync(() => {
                     asked += 1;
@@ -101,60 +108,25 @@ describe("restore (decision 24)", () => {
         const { calls, call } = recording((method) =>
             Effect.succeed(method === "signin" ? "token-2" : null),
         );
-        await Effect.runPromise(restore(state, call, true));
-        await Effect.runPromise(restore(state, call, false));
-        expect(calls).toEqual([
-            ["signin", [{ user: "root", pass: "secret" }]],
-            ["authenticate", ["token-2"]],
-        ]);
+        await Effect.runPromise(restore(start, call));
+        expect(calls).toEqual([["signin", [{ user: "root", pass: "secret" }]]]);
         expect(asked).toBe(1);
     });
 
-    test("a refused token falls back to the provider", async () => {
-        const state = stateOf(copy, undefined, { auth: Auth.provider(Effect.succeed(root)) });
-        state.token = token;
-        const { calls, call } = recording((method) =>
-            method === "authenticate" ? Effect.fail(refusedToken) : Effect.succeed("token-3"),
-        );
-        await Effect.runPromise(restore(state, call, false));
-        expect(calls.map(([method]) => method)).toEqual(["authenticate", "signin"]);
-        expect(state.token === undefined ? undefined : Redacted.value(state.token)).toBe("token-3");
-    });
-
-    test("with no provider, a refused token fails the first socket and is let go of later", async () => {
-        const refusing = () => recording(() => Effect.fail(refusedToken));
-        const first = stateOf(copy, undefined, { auth: Auth.token(token) });
-        expect(
-            errorOf(await Effect.runPromiseExit(restore(first, refusing().call, true))),
-        ).toMatchObject({
+    test("a refused token fails the start", async () => {
+        const start = startOf(copy, undefined, { auth: Auth.token(token) });
+        const refusing = recording(() => Effect.fail(refusedToken));
+        expect(errorOf(await Effect.runPromiseExit(restore(start, refusing.call)))).toMatchObject({
             _tag: "SurrealAuthenticationError",
             details: { kind: "InvalidAuth" },
         });
-        expect(first.token).toBe(token);
-
-        const later = stateOf(copy, undefined, { auth: Auth.token(token) });
-        const exit = await Effect.runPromiseExit(restore(later, refusing().call, false));
-        expect(Exit.isFailure(exit)).toBe(true);
-        expect(later.token).toBeUndefined();
-        // The next attempt restores the session unauthenticated.
-        const { calls, call } = recording();
-        await Effect.runPromise(restore(later, call, false));
-        expect(calls).toEqual([]);
     });
 
     test("a provider that fails is its own error", async () => {
         const failing = new SurrealAuthResolverError({ cause: "vault sealed" });
-        const state = stateOf(copy, undefined, { auth: Auth.provider(Effect.fail(failing)) });
-        const exit = await Effect.runPromiseExit(restore(state, recording().call, true));
+        const start = startOf(copy, undefined, { auth: Auth.provider(Effect.fail(failing)) });
+        const exit = await Effect.runPromiseExit(restore(start, recording().call));
         expect(errorOf(exit)).toBe(failing);
-    });
-
-    test("a detached session is not restored", async () => {
-        const state = stateOf(copy, undefined, { namespace: Namespace("app") });
-        state.closed = true;
-        const { calls, call } = recording();
-        await Effect.runPromise(restore(state, call, true));
-        expect(calls).toEqual([]);
     });
 });
 
@@ -162,10 +134,13 @@ describe("restore (decision 24)", () => {
 const client = (
     answer: Parameters<typeof scripted>[0],
     supported = true,
-    options?: SessionOptions,
+    provider?: CredentialsProvider,
 ) => {
     const script = scripted(answer);
-    const state = stateOf(copy, undefined, options);
+    const state = stateOf(undefined);
+    // A provider is the transport's once the client handed it over, as the start does.
+    if (provider !== undefined)
+        Effect.runSync(script.transport.credentials?.(undefined, provider) ?? Effect.void);
     const route: Route = {
         transport: { ...script.transport, supports: () => supported },
         session: undefined,
@@ -182,7 +157,9 @@ const client = (
     );
     const using = <A, E>(program: (db: Session) => Effect.Effect<A, E>) =>
         Effect.runPromiseExit(program(db));
-    return { ...script, state, forks, using };
+    /** What the transport holds of the session now: what the session reads (N03). */
+    const held = () => Effect.runPromise(script.transport.session(undefined).current);
+    return { ...script, held, forks, using };
 };
 
 /** The calls of the transaction and live-query lane are not part of these tests. */
@@ -255,17 +232,18 @@ describe("sign-in", () => {
 
 describe("the session's state", () => {
     test("changes only after the server has answered", async () => {
-        const { state, using } = client((call) =>
+        const { held, using } = client((call) =>
             call.method === "let" ? Effect.fail(refusedToken) : Effect.succeed("t"),
         );
         await using((db) => db.set("a", 1));
-        expect(state.variables.has("a")).toBe(false);
+        expect((await held())?.variables).toEqual({});
         await using((db) => db.use({ namespace: Namespace("app") }));
         await using((db) => db.signin(root));
-        expect(state.namespace).toBe(Namespace("app"));
-        expect(state.token === undefined ? undefined : Redacted.value(state.token)).toBe("t");
+        expect((await held())?.namespace).toBe(Namespace("app"));
+        const access = (await held())?.access;
+        expect(access === undefined ? undefined : Redacted.value(access)).toBe("t");
         await using((db) => db.invalidate);
-        expect(state.token).toBeUndefined();
+        expect((await held())?.access).toBeUndefined();
     });
 });
 
@@ -345,7 +323,7 @@ describe("what a session shows of itself", () => {
 
 describe("reset and revoke", () => {
     test("reset clears the session once the server has answered", async () => {
-        const { calls, state, using } = client(answered("signin", "t"));
+        const { calls, held, using } = client(answered("signin", "t"));
         await using((db) =>
             Effect.gen(function* () {
                 yield* db.use({ namespace: Namespace("app") });
@@ -355,13 +333,15 @@ describe("reset and revoke", () => {
             }),
         );
         expect(calls.at(-1)?.method).toBe("reset");
-        expect(state.namespace).toBeUndefined();
-        expect(state.variables.size).toBe(0);
-        expect(state.token).toBeUndefined();
+        expect(await held()).toMatchObject({
+            namespace: undefined,
+            variables: {},
+            access: undefined,
+        });
     });
 
     test("revoke sends the session's tokens and forgets its refresh token", async () => {
-        const { calls, state, using } = client(
+        const { calls, held, using } = client(
             answered("signin", { access: "a-1", refresh: "r-1" }),
         );
         const exit = await using((db) => Effect.andThen(db.signin(root), db.revoke()));
@@ -370,12 +350,12 @@ describe("reset and revoke", () => {
             method: "revoke",
             params: [{ access: "a-1", refresh: "r-1" }],
         });
-        expect(state.refresh).toBeUndefined();
-        expect(state.token).toBeDefined();
+        expect((await held())?.refresh).toBeUndefined();
+        expect((await held())?.access).toBeDefined();
     });
 
     test("authenticate as another identity lets go of the previous refresh token", async () => {
-        const { calls, state, using } = client(
+        const { calls, held, using } = client(
             answered("signin", { access: "a-1", refresh: "r-1" }),
         );
         const other = AccessToken(Redacted.make("b-1"));
@@ -387,8 +367,9 @@ describe("reset and revoke", () => {
             }),
         );
         expect(Exit.isSuccess(exit)).toBe(true);
-        expect(state.refresh).toBeUndefined();
-        expect(state.token).toBe(other);
+        expect((await held())?.refresh).toBeUndefined();
+        const access = (await held())?.access;
+        expect(access === undefined ? undefined : Redacted.value(access)).toBe("b-1");
         // No refresh token is held for B, so nothing is revoked, and A's grant is not spent.
         expect(calls.map((call) => call.method)).toEqual(["signin", "authenticate"]);
     });
@@ -554,7 +535,7 @@ describe("fork", () => {
     // The defect the fourth integration found: the caller signed in as someone else, then
     // invalidated, and the fork was signed in as the provider.
     test("after the caller's own sign-in, a fork is never the provider's, invalidated or not", async () => {
-        const provided = { auth: Auth.provider(Effect.succeed(root)) };
+        const provided = Effect.succeed(root);
         for (const after of ["signin", "invalidate", "reset"] as const) {
             const { forks, using } = client(answered("signin", "t-own"), true, provided);
             await using((db) =>
@@ -572,9 +553,60 @@ describe("fork", () => {
     });
 
     test("a session the caller never signed in keeps its provider in a fork", async () => {
-        const provided = { auth: Auth.provider(Effect.succeed(root)) };
+        const provided = Effect.succeed(root);
         const { forks, using } = client(answered("signin", "t-own"), true, provided);
         await using((db) => Effect.scoped(db.fork).pipe(Effect.provide(noSessions)));
         expect(forks[0]?.auth?._tag).toBe("Provider");
+    });
+});
+
+describe("invalidate", () => {
+    test("writes invalidate, not reset: the selection and the variables survive it", async () => {
+        const { calls, held, using } = client(answered("signin", "t"));
+        const exit = await using((db) =>
+            Effect.gen(function* () {
+                yield* db.use({ namespace: Namespace("app"), database: Database("main") });
+                yield* db.set("who", "ada");
+                yield* db.signin(root);
+                yield* db.invalidate;
+            }),
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(calls.at(-1)?.method).toBe("invalidate");
+        expect(calls.map((call) => call.method)).not.toContain("reset");
+        expect(await held()).toMatchObject({
+            namespace: Namespace("app"),
+            database: Database("main"),
+            variables: { who: "ada" },
+            access: undefined,
+        });
+    });
+});
+
+describe("authenticate given what is not an AccessToken", () => {
+    test("by a caller without types fails with SurrealEncodeError, and nothing is sent", async () => {
+        const { calls, using } = client(answered("signin", "t"));
+        for (const given of ["plain-text", { access: "a", refresh: "r" }]) {
+            // type assertion: a caller without types, which the signature cannot stop.
+            const token = given as unknown as AccessToken;
+            const error = errorOf(await using((db) => db.authenticate(token)));
+            expect(error).toMatchObject({ _tag: "SurrealEncodeError", path: "token" });
+        }
+        expect(calls.map((call) => call.method)).not.toContain("authenticate");
+    });
+});
+
+describe("a sign-in that names a database without its namespace", () => {
+    test("is refused before anything is sent, as 2.2.2's MissingNamespaceDatabaseError was", async () => {
+        const { calls, using } = client(answered("signin", "t"));
+        const given: ReadonlyArray<Parameters<Session["signin"]>[0]> = [
+            { ...root, database: Database("main") },
+            { access: AccessName("api"), key: Redacted.make("k"), database: Database("main") },
+        ];
+        for (const credentials of given) {
+            const error = errorOf(await using((db) => db.signin(credentials)));
+            expect(error).toMatchObject({ _tag: "SurrealEncodeError", path: "namespace" });
+        }
+        expect(calls.map((call) => call.method)).not.toContain("signin");
     });
 });

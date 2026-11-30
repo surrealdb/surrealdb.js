@@ -49,6 +49,8 @@ const gates = Object.freeze({
     "query-streaming": { since: "3.3.0" },
     "sql-dialects": { since: "4.0.0" },
     "query-trace": { since: "4.0.0" },
+    // An import's answer lists only the statements that failed (`engine/rpc.ts:49` of 2.2.2).
+    "import-failures": { since: "3.1.0" },
 } as const satisfies { readonly [Feature in ServerFeature]: Gate });
 
 /** True when a server of this version can do this. */

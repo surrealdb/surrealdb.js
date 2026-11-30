@@ -57,6 +57,8 @@ export const scriptedTransport = (
                 return answer(call);
             }),
         supports: (feature) => features.includes(feature),
+        // These tests read nothing of a session's state.
+        session: () => ({ current: Effect.succeed(undefined), changes: Stream.make(undefined) }),
         status,
     };
     return { shape, calls };

@@ -251,6 +251,80 @@ describe("leadingKeywords, regex literals as SurrealQL lexes them", () => {
     test("a ; and a keyword inside a regex are not a statement", () => {
         expect(leadingKeywords("RETURN 'x' = /a;COMMIT/")).toStrictEqual(["RETURN"]);
         expect(leadingKeywords("RETURN /a\\/;COMMIT/")).toStrictEqual(["RETURN"]);
+        // After THROW a / starts a regex too: 3.3.4 and 2.3.7 answer two statements for this
+        expect(leadingKeywords("THROW /a;RETURN 2/; RETURN 3")).toStrictEqual(["THROW", "RETURN"]);
+    });
+
+    // SurrealDB 3.3.4 answers two statements for each of these, so after the operator a / starts
+    // a regex that holds the ;
+    for (const operator of [
+        "ALLINSIDE",
+        "AND",
+        "ANYINSIDE",
+        "CONTAINS",
+        "CONTAINSALL",
+        "CONTAINSANY",
+        "CONTAINSNONE",
+        "CONTAINSNOT",
+        "IN",
+        "INSIDE",
+        "INTERSECTS",
+        "IS",
+        "NONEINSIDE",
+        "NOTINSIDE",
+        "OR",
+        "OUTSIDE",
+    ]) {
+        test(`after ${operator} a / starts a regex`, () => {
+            expect(leadingKeywords(`RETURN 'a' ${operator} /a;RETURN 2/; RETURN 3`)).toStrictEqual([
+                "RETURN",
+                "RETURN",
+            ]);
+        });
+    }
+
+    // Where a value goes, each of the operator words is a name: SurrealDB 3.3.4 answers three
+    // statements for each of these, so the / after the word divides
+    for (const name of [
+        "ALLINSIDE",
+        "AND",
+        "ANYINSIDE",
+        "ASSERT",
+        "CONTAINS",
+        "CONTAINSALL",
+        "CONTAINSANY",
+        "CONTAINSNONE",
+        "CONTAINSNOT",
+        "ELSE",
+        "IN",
+        "INSIDE",
+        "INTERSECTS",
+        "IS",
+        "LIMIT",
+        "NONEINSIDE",
+        "NOT",
+        "NOTINSIDE",
+        "OR",
+        "OUTSIDE",
+        "START",
+        "THEN",
+        "WHEN",
+        "WHERE",
+    ]) {
+        test(`${name} where a value goes is a name, and a / after it divides`, () => {
+            expect(leadingKeywords(`RETURN ${name} / 2; RETURN 5; RETURN 1 / 1`)).toStrictEqual([
+                "RETURN",
+                "RETURN",
+                "RETURN",
+            ]);
+        });
+    }
+
+    test("an operator of two words is still an operator: a / after NOT IN starts a regex", () => {
+        expect(leadingKeywords("RETURN 'a' NOT IN /a;RETURN 2/; RETURN 3")).toStrictEqual([
+            "RETURN",
+            "RETURN",
+        ]);
     });
 
     test("a / after a value divides, and does not start a regex", () => {

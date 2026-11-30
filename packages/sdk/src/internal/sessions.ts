@@ -22,8 +22,9 @@ import type * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { AccessToken, Database, Namespace, RefreshToken, type SessionId } from "../Brand.ts";
 import type { RpcMethod, SurrealAuthResolverError } from "../errors.ts";
-import type { Credentials } from "../Session.ts";
-import { stillValid } from "./tokens.ts";
+import type { Credentials, ProvidedAuth } from "../Session.ts";
+import type { SessionView } from "../transport/Transport.ts";
+import { EXPIRY_MARGIN, expiryOf, renewalDelay } from "./tokens.ts";
 
 /** A session as the transport names it: the connection's own, or one it attached. */
 export type SessionKey = SessionId | undefined;
@@ -48,15 +49,31 @@ export type Delivered =
     | { readonly kind: "unknown" };
 
 /** The application's credentials provider. Asked again after every reconnect. */
-export type Provider = Effect.Effect<Credentials, SurrealAuthResolverError>;
+export type Provider = Effect.Effect<ProvidedAuth, SurrealAuthResolverError>;
 
-/** What an HTTP call carries of its session, and what a restore selects again. */
-export interface SessionView {
-    readonly namespace: Namespace | undefined;
-    readonly database: Database | undefined;
-    readonly variables: Readonly<Record<string, unknown>>;
-    readonly access: AccessToken | undefined;
-}
+/**
+ * The call that authenticates a session with what its provider gave: a sign-in with credentials,
+ * an `authenticate` with a token, or none for no authentication (2.2.2's `ProvidedAuth`).
+ */
+export const providedCall = (
+    provided: ProvidedAuth,
+):
+    | { readonly method: "signin"; readonly params: ReadonlyArray<unknown> }
+    | {
+          readonly method: "authenticate";
+          readonly params: ReadonlyArray<unknown>;
+          readonly token: AccessToken;
+      }
+    | undefined => {
+    if (provided === undefined) return undefined;
+    if (Redacted.isRedacted(provided)) {
+        return { method: "authenticate", params: authenticateParams(provided), token: provided };
+    }
+    return { method: "signin", params: [signinParams(provided)] };
+};
+
+/** What an HTTP call carries of its session, and what the client reads of it (N03). */
+export type { SessionView } from "../transport/Transport.ts";
 
 /** The tokens of a session, as the server gave them. */
 export interface Tokens {
@@ -132,6 +149,25 @@ interface Entry {
     own: boolean;
 }
 
+/**
+ * 2.2.2's `expiryMargin` and `invalidateOnExpiry` as a restore reads them (`controller/index.ts`
+ * of 2.2.2, `:1200-1227`): a token is reused only when it does not expire within the margin, and
+ * with `invalidate` a restore authenticates the session by no way at all.
+ */
+export interface RestoreRenewal {
+    /** In seconds. */
+    readonly margin: number;
+    readonly invalidate: boolean;
+}
+
+/** Whether a token is still worth giving the server at `nowMillis`, by `margin` seconds. */
+const reusable = (access: AccessToken, nowMillis: number, margin: number): boolean => {
+    const exp = expiryOf(access);
+    if (exp === undefined) return false;
+    const remaining = Math.max(exp - Math.floor(nowMillis / 1000), 0);
+    return remaining > renewalDelay(remaining, margin);
+};
+
 export interface Ledger {
     /** A call went through the transport and ended so. */
     readonly observe: (call: Observed, delivered: Delivered) => void;
@@ -150,8 +186,12 @@ export interface Ledger {
      * the session itself since it was handed over.
      */
     readonly providerOf: (session: SessionKey) => Provider | undefined;
-    /** What restoring a session does at `nowMillis`. */
-    readonly plan: (session: SessionKey, nowMillis: number) => RestorePlan | undefined;
+    /** What restoring a session does at `nowMillis`, by the client's renewal options. */
+    readonly plan: (
+        session: SessionKey,
+        nowMillis: number,
+        renewal?: RestoreRenewal,
+    ) => RestorePlan | undefined;
     /** Takes the refresh token out to be sent: once, whatever the outcome. */
     readonly spend: (session: SessionKey) => Spent | undefined;
     /** A restore authenticated the session with these tokens. */
@@ -201,12 +241,22 @@ export const tokensOf = (value: unknown): Tokens | undefined => {
 };
 
 /**
- * The parameter of a `signin` for credentials (`internal/build-rpc-auth.ts` of 2.2.2): a system
- * user by name and password, or a record user by access method, with the method's variables.
- * The password is exposed here, into the request, and nowhere else.
+ * The parameter of a `signin` for credentials (`internal/build-rpc-auth.ts` of 2.2.2): a bearer
+ * key by access method, a record user by access method, with the method's variables, or a system
+ * user by name and password, through an access method when one is named. The password and the
+ * key are exposed here, into the request, and nowhere else.
  */
 export const signinParams = (credentials: Credentials): Readonly<Record<string, unknown>> => {
-    if ("access" in credentials) {
+    if ("key" in credentials) {
+        const params: Record<string, unknown> = {
+            ac: credentials.access,
+            key: Redacted.value(credentials.key),
+        };
+        if (credentials.namespace !== undefined) params.ns = credentials.namespace;
+        if (credentials.database !== undefined) params.db = credentials.database;
+        return params;
+    }
+    if ("variables" in credentials) {
         return {
             ...credentials.variables,
             ac: credentials.access,
@@ -218,6 +268,7 @@ export const signinParams = (credentials: Credentials): Readonly<Record<string, 
         user: credentials.username,
         pass: Redacted.value(credentials.password),
     };
+    if (credentials.access !== undefined) params.ac = credentials.access;
     if (credentials.namespace !== undefined) params.ns = credentials.namespace;
     if (credentials.database !== undefined) params.db = credentials.database;
     return params;
@@ -249,7 +300,7 @@ const selection = <A>(
  * The calls by which a caller authenticates a session as someone of its own choosing. A call the
  * ledger is told of is the caller's: a restore's and a renewal's own calls are not observed.
  */
-const callerAuthenticates = (method: RpcMethod): boolean =>
+export const callerAuthenticates = (method: RpcMethod): boolean =>
     method === "signin" || method === "signup" || method === "authenticate" || method === "refresh";
 
 /** The provider a restore may use: none once the caller authenticated the session itself. */
@@ -268,7 +319,12 @@ export const copyThrough =
     (value) =>
         codec.decode<unknown>(codec.encode(value));
 
-export const makeLedger = (copy: CopyValue): Ledger => {
+/**
+ * A new ledger. `changed` is called after each change of what it holds, so that a watcher of a
+ * session's view reads it again (ruling 4: the `auth` and `using` views). Plain synchronous code
+ * that does not throw.
+ */
+export const makeLedger = (copy: CopyValue, changed: () => void = () => undefined): Ledger => {
     /** The connection's own session is the key `undefined`; it always exists. */
     const entries = new Map<SessionKey, Entry>([[undefined, entry()]]);
 
@@ -293,6 +349,17 @@ export const makeLedger = (copy: CopyValue): Ledger => {
         const state = entries.get(call.session);
         if (state === undefined) return;
         if (delivered.kind !== "refused" && callerAuthenticates(call.method)) state.own = true;
+        // A sign-in, a sign-up or an `authenticate` written with no answer may have changed who
+        // the session is: no identity is kept after it, so neither a restore nor a fork nor a
+        // `revoke` uses the earlier one (the client's rule, now the ledger's: N03).
+        if (
+            delivered.kind === "unknown" &&
+            call.method !== "refresh" &&
+            callerAuthenticates(call.method)
+        ) {
+            clearAuth(state);
+            return;
+        }
         if (call.method === "refresh") {
             // Sent or maybe sent: the refresh token it carried may be spent either way.
             if (delivered.kind !== "refused") state.refresh = undefined;
@@ -380,10 +447,17 @@ export const makeLedger = (copy: CopyValue): Ledger => {
                 [...state.variables].map(([name, value]) => [name, copy(value)]),
             ),
             access: state.access,
+            refresh: state.refresh,
+            own: state.own,
+            provider: providerOf(state),
         };
     };
 
-    const plan = (session: SessionKey, nowMillis: number): RestorePlan | undefined => {
+    const plan = (
+        session: SessionKey,
+        nowMillis: number,
+        renewal: RestoreRenewal = { margin: EXPIRY_MARGIN, invalidate: false },
+    ): RestorePlan | undefined => {
         const state = entries.get(session);
         if (state === undefined) return undefined;
         const calls: Array<RestoreCall> = [];
@@ -407,11 +481,17 @@ export const makeLedger = (copy: CopyValue): Ledger => {
         return {
             session,
             calls,
-            auth: {
-                token: access !== undefined && stillValid(access, nowMillis) ? access : undefined,
-                credentials: providerOf(state),
-                refresh: access !== undefined && state.refresh !== undefined,
-            },
+            // With `invalidateOnExpiry`, 2.2.2 invalidated the session rather than renew it.
+            auth: renewal.invalidate
+                ? { token: undefined, credentials: undefined, refresh: false }
+                : {
+                      token:
+                          access !== undefined && reusable(access, nowMillis, renewal.margin)
+                              ? access
+                              : undefined,
+                      credentials: providerOf(state),
+                      refresh: access !== undefined && state.refresh !== undefined,
+                  },
         };
     };
 
@@ -423,31 +503,42 @@ export const makeLedger = (copy: CopyValue): Ledger => {
         return spent;
     };
 
+    /** The ledger's operations, each followed by `changed`. */
+    const told =
+        <P extends ReadonlyArray<unknown>, A>(operation: (...args: P) => A) =>
+        (...args: P): A => {
+            const result = operation(...args);
+            changed();
+            return result;
+        };
+
     return {
-        observe,
+        observe: told(observe),
         view,
         sessions: () => [...entries.keys()],
-        provide: (session, provider) => {
+        provide: told((session: SessionKey, provider: Provider | undefined) => {
             const state = entries.get(session);
             if (state === undefined) return;
             state.provider = provider;
             state.own = false;
-        },
+        }),
         providerOf: (session) => {
             const state = entries.get(session);
             return state === undefined ? undefined : providerOf(state);
         },
         plan,
+        // Not a change a watcher is told of: a refresh in flight is no outcome. What it ends in,
+        // `authenticated` or `unauthenticated`, is.
         spend,
-        authenticated: (session, tokens) => {
+        authenticated: told((session: SessionKey, tokens: Tokens) => {
             const state = entries.get(session);
             if (state !== undefined) keep(state, tokens);
-        },
-        unauthenticated: (session) => {
+        }),
+        unauthenticated: told((session: SessionKey) => {
             const state = entries.get(session);
             if (state !== undefined) clearAuth(state);
-        },
-        refusedRestore: (call) => {
+        }),
+        refusedRestore: told((call: RestoreCall) => {
             const state = entries.get(call.session);
             if (state === undefined) return;
             switch (call.method) {
@@ -464,6 +555,6 @@ export const makeLedger = (copy: CopyValue): Ledger => {
                     return;
                 }
             }
-        },
+        }),
     };
 };

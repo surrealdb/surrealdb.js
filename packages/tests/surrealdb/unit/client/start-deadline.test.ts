@@ -41,4 +41,34 @@ describe("the wait for a background start is taken off the call's deadline", () 
         const query = script.calls.find((call) => call.method === "query");
         expect(query?.timeout).toEqual(Duration.millis(400));
     });
+
+    test("the version a feature check asks, after 600 ms of a 1 s limit, gets 400 ms", async () => {
+        const script = scripted((call) =>
+            Effect.succeed(call.method === "signin" ? "t" : "surrealdb-2.3.7"),
+        );
+        const transport = { ...script.transport, supports: () => false };
+        const layer = Surreal.layer({
+            auth: Auth.provider(Effect.as(Effect.sleep("600 millis"), root)),
+            startup: "background",
+            requestTimeout: "1 second",
+        }).pipe(Layer.provide(Layer.succeed(SurrealTransport, transport)));
+        const exit = await Effect.runPromiseExit(
+            Effect.scoped(
+                Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    const call = yield* Effect.forkScoped(Effect.flip(db.pgsql("SELECT 1")));
+                    yield* TestClock.adjust("600 millis");
+                    return yield* Fiber.join(call);
+                }).pipe(Effect.provide(Layer.provideMerge(layer, TestClock.layer()))),
+            ),
+        );
+        if (!Exit.isSuccess(exit)) throw new Error(Cause.pretty(exit.cause));
+        expect(exit.value).toMatchObject({
+            _tag: "SurrealUnsupportedFeatureError",
+            feature: "sql-dialects",
+            version: "surrealdb-2.3.7",
+        });
+        const version = script.calls.find((call) => call.method === "version");
+        expect(version?.timeout).toEqual(Duration.millis(400));
+    });
 });

@@ -28,6 +28,7 @@ import {
     SurrealUnsupportedFeatureError,
     type SurrealUsageError,
 } from "./errors.ts";
+import { CurrentRequestTimeout } from "./RequestTimeout.ts";
 import type { Call, ConnectionId, StreamChunk, TransportShape } from "./transport/Transport.ts";
 
 /**
@@ -104,20 +105,37 @@ export const send = (
         route.recheck === undefined
             ? route.transport.request(call)
             : route.transport.request({ ...call, recheck: route.recheck });
-    const limit = route.limit;
-    if (route.started === undefined || limit === undefined) {
-        return Effect.andThen(admitted(route), write(made));
-    }
-    // One deadline over the wait for the start and the request: what the wait left of it is the
-    // call's own timeout.
-    return Effect.gen(function* () {
+    return Effect.flatMap(Effect.service(CurrentRequestTimeout), (override) => {
+        // A limit of `withRequestTimeout` replaces the configured one, and goes to the transport
+        // as the call's own deadline (ruling 2 of the second review).
+        const limit = override ?? route.limit;
+        if (route.started === undefined || limit === undefined) {
+            return Effect.andThen(
+                admitted(route),
+                write(override === undefined ? made : { ...made, timeout: override }),
+            );
+        }
+        return within(route, made, limit, write);
+    });
+};
+
+/**
+ * One deadline over the wait for the start and the request: what the wait left of it is the
+ * call's own timeout.
+ */
+const within = (
+    route: Route,
+    made: Call,
+    limit: Duration.Input,
+    write: (call: Call) => Effect.Effect<unknown, CallFailure>,
+): Effect.Effect<unknown, CallFailure> =>
+    Effect.gen(function* () {
         const began = yield* Clock.currentTimeMillis;
         yield* admitted(route);
         const waited = (yield* Clock.currentTimeMillis) - began;
         const left = Math.max(0, Duration.toMillis(limit) - waited);
         return yield* write({ ...made, timeout: Duration.millis(left) });
     });
-};
 
 /**
  * The result of every statement of a query's answer, in order, or the failure that made the
@@ -175,6 +193,70 @@ export const rowsOfChunk = (chunk: StreamChunk): Stream.Stream<unknown, ServerFa
     }
 };
 
+/** The rows a chunk that is not a failure carries, as `rowsOfChunk` gives them. */
+const rowsIn = (
+    chunk: Exclude<StreamChunk, { readonly kind: "failed" }>,
+): ReadonlyArray<unknown> => {
+    switch (chunk.kind) {
+        case "rows":
+            return chunk.rows;
+        case "single":
+            if (chunk.value === undefined) return [];
+            return Array.isArray(chunk.value) ? chunk.value : [chunk.value];
+        case "finished":
+            return [];
+    }
+};
+
+/**
+ * The rows of a streamed `query` in statement order, as 2.2.2's `RowStream` gives them
+ * (`sdk/src/utils/stream-views.ts`). Inside a `BEGIN ... COMMIT` written in the query, the server
+ * sends the value of a statement after the rows of the statements that follow it: those rows are
+ * held until every statement ahead of them has finished. Nowhere else is a row held back. Rows
+ * held for a statement that never finishes, as one does not once a block returns early, are given
+ * in statement order when the query ends; a failure fails the stream, and gives nothing held.
+ */
+export const rowsInOrder = <E, R>(
+    chunks: Stream.Stream<StreamChunk, E, R>,
+): Stream.Stream<unknown, E | ServerFailure, R> =>
+    Stream.suspend(() => {
+        // The lowest statement not yet finished: the one whose rows are given as they come.
+        let front = 0;
+        const finished = new Set<number>();
+        const held = new Map<number, Array<unknown>>();
+        const release = (index: number, out: Array<unknown>): void => {
+            // One at a time: a statement can hold more rows than a call takes arguments.
+            for (const row of held.get(index) ?? []) out.push(row);
+            held.delete(index);
+        };
+        const ordered = Stream.flatMap(chunks, (chunk): Stream.Stream<unknown, ServerFailure> => {
+            if (chunk.kind === "failed") return Stream.fail(chunk.error);
+            const out: Array<unknown> = [];
+            const rows = rowsIn(chunk);
+            if (chunk.statement === front) {
+                for (const row of rows) out.push(row);
+            } else if (rows.length > 0) {
+                const waiting = held.get(chunk.statement) ?? [];
+                for (const row of rows) waiting.push(row);
+                held.set(chunk.statement, waiting);
+            }
+            // A batch of rows does not end its statement; a single value or its end does.
+            if (chunk.kind === "rows") return Stream.fromIterable(out);
+            finished.add(chunk.statement);
+            while (finished.has(front)) {
+                front += 1;
+                release(front, out);
+            }
+            return Stream.fromIterable(out);
+        });
+        const rest = Stream.suspend(() => {
+            const out: Array<unknown> = [];
+            for (const index of [...held.keys()].sort((a, b) => a - b)) release(index, out);
+            return Stream.fromIterable(out);
+        });
+        return Stream.concat(ordered, rest);
+    });
+
 /**
  * Succeeds when this route's server can do `feature`, by its version (decision 30: what depends
  * on the version is an error, not a capability). Otherwise fails with
@@ -186,28 +268,33 @@ export const requireFeature = (
     feature: ServerFeature,
 ): Effect.Effect<void, SurrealUnsupportedFeatureError | SurrealUsageError | StartWaitFailure> =>
     // Admitted first, as every call is: the version is known only once the client's start
-    // ended, and a detached session sends nothing, its `version` included.
-    Effect.andThen(
-        admitted(route),
-        Effect.suspend(() =>
-            route.transport.supports(feature)
-                ? Effect.void
-                : Effect.flatMap(
-                      Effect.orElseSucceed(
-                          Effect.map(
-                              route.recheck === undefined
-                                  ? route.transport.request({ method: "version", params: [] })
-                                  : route.transport.request({
-                                        method: "version",
-                                        params: [],
-                                        recheck: route.recheck,
-                                    }),
-                              (answer) => (typeof answer === "string" ? answer : "unknown"),
-                          ),
-                          () => "unknown",
-                      ),
-                      (version) =>
-                          Effect.fail(new SurrealUnsupportedFeatureError({ feature, version })),
-                  ),
-        ),
-    );
+    // ended, and a detached session sends nothing, its `version` included. The `version` it may
+    // ask is under the call's one deadline, as `send` puts a call: the wait for the start is
+    // taken off it.
+    Effect.gen(function* () {
+        const override = yield* Effect.service(CurrentRequestTimeout);
+        const limit = override ?? route.limit;
+        const began = yield* Clock.currentTimeMillis;
+        yield* admitted(route);
+        if (route.transport.supports(feature)) return;
+        const waited = (yield* Clock.currentTimeMillis) - began;
+        const timeout =
+            route.started === undefined || limit === undefined
+                ? override
+                : Duration.millis(Math.max(0, Duration.toMillis(limit) - waited));
+        const asked: Call = {
+            method: "version",
+            params: [],
+            ...(timeout === undefined ? {} : { timeout }),
+        };
+        const version = yield* Effect.orElseSucceed(
+            Effect.map(
+                route.recheck === undefined
+                    ? route.transport.request(asked)
+                    : route.transport.request({ ...asked, recheck: route.recheck }),
+                (answer) => (typeof answer === "string" ? answer : "unknown"),
+            ),
+            () => "unknown",
+        );
+        return yield* new SurrealUnsupportedFeatureError({ feature, version });
+    });

@@ -51,6 +51,23 @@ run(
                 }),
             },
             {
+                name: "multiple: an edge from each record to each, with the list form (ruling 11)",
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    const ins = [new RecordId("edge", "in1"), new RecordId("edge", "in2")];
+                    const outs = [new RecordId("edge", "out1"), new RecordId("edge", "out2")];
+                    const edges = yield* db.relate(ins, graphTable, outs, {
+                        content: { num: 456 },
+                    });
+                    expect(edges).toBeArrayOfSize(4);
+                    expect(edges).toContainEqual(
+                        expect.objectContaining({ in: ins[1], out: outs[0], num: 456 }),
+                    );
+                    const one = yield* db.relate(from, graphTable, outs);
+                    expect(one).toBeArrayOfSize(2);
+                }),
+            },
+            {
                 name: "multiple, through query",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;

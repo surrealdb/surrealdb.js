@@ -34,6 +34,7 @@ import {
     type TransactionConflict,
 } from "./errors.ts";
 import type { Queryable } from "./Query.ts";
+import { CurrentRequestTimeout, limitOf } from "./RequestTimeout.ts";
 import type { Route } from "./Route.ts";
 import { controlIn, leadingKeywords } from "./statements.ts";
 import { annotate, operation } from "./telemetry.ts";
@@ -175,12 +176,15 @@ export const admittedWithin = (
     route: SessionRoute,
 ): Effect.Effect<void, Effect.Error<Route["admit"]> | SurrealTimeoutError<false>> => {
     const wait = Effect.andThen(route.admit, untilConnected(route.transport));
-    return route.requestTimeout === undefined
-        ? wait
-        : Effect.timeoutOrElse(wait, {
-              duration: route.requestTimeout,
-              orElse: () => Effect.fail(new SurrealTimeoutError({ sent: false })),
-          });
+    // The limit of `withRequestTimeout` around the caller, else the configured one.
+    return Effect.flatMap(limitOf(route.requestTimeout), (limit) =>
+        limit === undefined
+            ? wait
+            : Effect.timeoutOrElse(wait, {
+                  duration: limit,
+                  orElse: () => Effect.fail(new SurrealTimeoutError({ sent: false })),
+              }),
+    );
 };
 
 /** The session of a call, as the transport contract takes it: absent for the default session. */
@@ -347,9 +351,12 @@ export const transactionOn =
                 // The session's check goes with the call, made again where it is written: a batch
                 // queued while its session closed is refused unsent (decision 33).
                 const recheck = route.recheck;
+                // A limit of `withRequestTimeout` replaces the transport's (ruling 2).
+                const override = yield* Effect.service(CurrentRequestTimeout);
+                const timed = override === undefined ? call : { ...call, timeout: override };
                 const raw = yield* recheck === undefined
-                    ? route.transport.request(call)
-                    : route.transport.request({ ...call, recheck });
+                    ? route.transport.request(timed)
+                    : route.transport.request({ ...timed, recheck });
                 const answers = yield* resultsOf(raw);
                 // From 3.0 on, the server answers for the `BEGIN` and the `COMMIT` too, and keeps
                 // the results of the statements before a `RETURN`: the same version that gates
@@ -457,7 +464,7 @@ const otherConnection = () => new SurrealUsageError({ reason: "other-connection"
  */
 const observed = <H extends object>(
     handle: H,
-    observe: (error: unknown) => Effect.Effect<void>,
+    observe: <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
     observeStream: (error: unknown) => Effect.Effect<void>,
 ): H =>
     new Proxy(
@@ -472,7 +479,7 @@ const observed = <H extends object>(
                 if (typeof member !== "function") return member;
                 return (...args: ReadonlyArray<unknown>) => {
                     const result: unknown = Reflect.apply(member, target, args);
-                    if (Effect.isEffect(result)) return Effect.tapError(result, observe);
+                    if (Effect.isEffect(result)) return observe(result);
                     return Stream.isStream(result)
                         ? Stream.tapError(result, observeStream)
                         : result;
@@ -541,22 +548,35 @@ export const withTransactionOn =
             // these are repeated (decision 37). One the body made, or one of a call outside the
             // transaction, is not the transaction's, and is the failure as it is.
             const raised = new WeakSet<TransactionConflict>();
-            // Whether the server reported a conflict in this attempt: the transport's failure of
-            // a call, a failed statement of a query's answer, read before any decoder or hook of
-            // the caller's has run, the commit, or a streamed query's failure. A conflict that a
-            // hook made after the server answered success is raised through the handle too, and
-            // is not repeated: the server reported none.
-            let reported = false;
+            // How many conflicts the server has reported: the transport's failure of a call, a
+            // failed statement of a query's answer, read before any decoder or hook of the
+            // caller's has run, the commit, or a streamed query's failure.
+            let reports = 0;
             const report = (error: unknown): Effect.Effect<void> =>
                 Effect.sync(() => {
-                    if (isTransactionConflict(error)) reported = true;
+                    if (isTransactionConflict(error)) reports += 1;
                 });
-            const observe = (error: unknown): Effect.Effect<void> =>
-                Effect.sync(() => {
-                    if (isTransactionConflict(error)) raised.add(error);
+            // A conflict a call on the handle fails with is the transaction's only when the
+            // server reported one while that call ran. A conflict that a hook made after the
+            // server answered success is not, even when the body caught one the server reported
+            // earlier in the same attempt: the server reported none for this call.
+            const observe = <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+                Effect.suspend(() => {
+                    const before = reports;
+                    return Effect.tapError(call, (error) =>
+                        Effect.sync(() => {
+                            if (isTransactionConflict(error) && reports > before) {
+                                raised.add(error);
+                            }
+                        }),
+                    );
                 });
             const observeReported = (error: unknown): Effect.Effect<void> =>
-                Effect.andThen(observe(error), report(error));
+                Effect.sync(() => {
+                    if (!isTransactionConflict(error)) return;
+                    reports += 1;
+                    raised.add(error);
+                });
             const answered = (call: Call, raw: unknown): Effect.Effect<void> =>
                 call.method === "query"
                     ? Effect.catch(Effect.asVoid(resultsOf(raw)), report)
@@ -599,7 +619,6 @@ export const withTransactionOn =
                 );
             const once = Effect.uninterruptibleMask((restore) =>
                 Effect.gen(function* () {
-                    reported = false;
                     // A detached session begins nothing. Waiting for the session's start, and for
                     // a connection, can be interrupted: only the begin itself cannot.
                     const began = yield* Clock.currentTimeMillis;
@@ -608,14 +627,12 @@ export const withTransactionOn =
                     // the client's request timeout as its deadline.
                     const recheck = route.recheck;
                     // What is left of the deadline after the wait: one deadline covers both.
+                    const configured = yield* limitOf(route.requestTimeout);
                     const limit =
-                        route.requestTimeout === undefined
+                        configured === undefined
                             ? undefined
                             : Option.getOrUndefined(
-                                  Option.map(
-                                      Duration.fromInput(route.requestTimeout),
-                                      Duration.toMillis,
-                                  ),
+                                  Option.map(Duration.fromInput(configured), Duration.toMillis),
                               );
                     const waited = (yield* Clock.currentTimeMillis) - began;
                     const deadline =
@@ -680,9 +697,7 @@ export const withTransactionOn =
                     return exit.value;
                 }),
             );
-            return yield* retryingConflicts(
-                once,
-                options?.retryConflicts,
-                (conflict) => reported && raised.has(conflict),
+            return yield* retryingConflicts(once, options?.retryConflicts, (conflict) =>
+                raised.has(conflict),
             );
         })();

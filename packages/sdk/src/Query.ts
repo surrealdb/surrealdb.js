@@ -19,7 +19,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
-import { readAnswers, type StatementAnswer } from "./answers.ts";
+import type { ApiOptions, DefaultPaths, SurrealApi } from "./Api.ts";
+import { chunksOfAnswer, type QueryStats, readAnswers, type StatementAnswer } from "./answers.ts";
 import { type Bindings, BoundQuery, render, surql } from "./BoundQuery.ts";
 import type { Exactly } from "./body.ts";
 import * as Capability from "./Capability.ts";
@@ -57,18 +58,22 @@ import {
     type SurrealUnsupportedFeatureError,
     SurrealUsageError,
 } from "./errors.ts";
+import { apiOf } from "./internal/api.ts";
+import { composed, type QueryInput } from "./QueryList.ts";
+import { CurrentRequestTimeout } from "./RequestTimeout.ts";
 import {
     admitted,
     callOf,
     type Route,
     requireFeature,
     resultsOf,
-    rowsOfChunk,
+    rowsInOrder,
     sameConnection,
     send,
 } from "./Route.ts";
 import { type Execute, executeOn } from "./Statement.ts";
-import { type QueryTrace, readTrace, type TraceKind, traceKindsOf } from "./Trace.ts";
+import { type StatementResult, statementsOf } from "./StatementResult.ts";
+import { mergeTraces, type QueryTrace, readTrace, type TraceKind, traceKindsOf } from "./Trace.ts";
 import { annotate, operation } from "./telemetry.ts";
 import type { Call, StreamChunk } from "./transport/Transport.ts";
 
@@ -80,6 +85,7 @@ import type { Call, StreamChunk } from "./transport/Transport.ts";
 
 export type {
     AnyDecoder,
+    QueryStats,
     StatementAnswer,
     Bindings,
     BoundQuery,
@@ -175,6 +181,17 @@ export interface RelateFields extends WriteClauses {
 }
 export interface RelateOptions extends RelateFields, WithoutDecoder {}
 
+/**
+ * `run`'s options: the version of the function, as 2.2.2's `run(name, version, args)` took it, for
+ * a SurrealML model, `ml::name<version>(...)`. Named apart from `version`, the `VERSION` clause of
+ * the record operations, a `DateTime`. Digits and dots; another fails with
+ * `SurrealEncodeError` before anything is sent.
+ */
+export interface RunFields {
+    readonly functionVersion?: string;
+}
+export interface RunOptions extends RunFields, WithoutDecoder {}
+
 /** `delete`'s clauses. It answers with what it deleted, `output: "before"`, unless asked otherwise. */
 export interface DeleteFields extends WriteClauses {}
 export interface DeleteOptions extends DeleteFields, WithoutDecoder {}
@@ -200,6 +217,17 @@ export interface RowStreamOptions extends RowStreamFields, WithoutDecoder {}
  */
 export type QueryChunk = StreamChunk;
 
+/** A chunk with what its frames reported read into one trace, when they reported any. */
+const tracedChunk = (chunk: StreamChunk): QueryChunk => {
+    // The transport's own field, which the transport's chunk type does not name: the connection
+    // carries what each frame reported, as the server sent it.
+    if (chunk.kind === "failed" || !("traces" in chunk) || !Array.isArray(chunk.traces)) {
+        return chunk;
+    }
+    const trace = mergeTraces(chunk.traces);
+    return trace === undefined ? chunk : Object.freeze({ ...chunk, trace });
+};
+
 /** What one statement of a traced query gave, and what it reported of the graph it walked. */
 export type TracedAnswer = StatementAnswer & { readonly trace?: QueryTrace };
 
@@ -210,10 +238,32 @@ export interface TraceFields extends QueryFields {
 export interface TraceOptions extends TraceFields, WithoutDecoder {}
 
 /**
+ * `queryStream`'s options. `trace` asks for a trace on the stream's frames, of the kinds listed;
+ * an empty list asks for every kind, and without it none is asked for. SurrealDB 4.0 or later:
+ * before, nothing is sent and the stream fails with `SurrealUnsupportedFeatureError`.
+ */
+export interface StreamFields extends QueryFields {
+    readonly trace?: ReadonlyArray<TraceKind>;
+}
+export interface StreamOptions extends StreamFields, WithoutDecoder {}
+
+/**
  * The calls a session and a transaction share. `R` is what every call needs from its
  * surroundings: nothing for a session, and the transaction for the handle of one.
  */
 const QueryableTypeId: unique symbol = Symbol.for("surrealdb/Queryable");
+
+/** The two forms of `query` and `gql`, over what each runs. */
+export interface QueryCall<In, R> {
+    <D extends AnyDecoder>(
+        query: In,
+        options: QueryFields & WithDecoder<D>,
+    ): Answer<D, CallFailure, R>;
+    <const O extends QueryOptions = QueryOptions>(
+        query: In,
+        options?: QueryOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, QueryOptions>,
+    ): Effect.Effect<ReadonlyArray<unknown>, CallFailure, R>;
+}
 
 export interface Queryable<in out R = never> {
     /**
@@ -224,28 +274,32 @@ export interface Queryable<in out R = never> {
     readonly [QueryableTypeId]: Types.Invariant<R>;
     /** Runs a typed statement (decision 11). */
     readonly execute: Execute<R>;
-    /** Runs SurrealQL that is not a typed statement. The answer holds one entry per statement. */
-    readonly query: {
-        <D extends AnyDecoder>(
-            query: string | BoundQuery,
-            options: QueryFields & WithDecoder<D>,
-        ): Answer<D, CallFailure, R>;
-        <const O extends QueryOptions = QueryOptions>(
-            query: string | BoundQuery,
-            options?: QueryOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, QueryOptions>,
-        ): Effect.Effect<ReadonlyArray<unknown>, CallFailure, R>;
-    };
+    /**
+     * Runs SurrealQL that is not a typed statement. The answer holds one entry per statement. A
+     * list of texts and queries is run as one request, a batch and not a transaction, as 2.2.2's
+     * `query([...])` (`QueryList.ts`).
+     */
+    readonly query: QueryCall<QueryInput, R>;
     /**
      * Runs an ISO GQL (ISO/IEC 39075) query with the server's GQL engine, not its SurrealQL one.
-     * Its forms and its answer are `query`'s. A namespace and a database must be selected.
+     * Its forms and its answer are `query`'s, but for the list, which 2.2.2's `gql` did not take.
+     * A namespace and a database must be selected.
      */
-    readonly gql: Queryable<R>["query"];
+    readonly gql: QueryCall<string | BoundQuery, R>;
     /**
      * Runs SurrealQL and gives what each statement gave, in order: its result, or the server's
      * failure for that statement. A statement that failed does not fail the call, so the answers
      * of the others are kept. The call fails only when there is no answer for each statement.
      */
     readonly queryAnswers: <const O extends QueryOptions = QueryOptions>(
+        query: string | BoundQuery,
+        options?: QueryOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, QueryOptions>,
+    ) => Effect.Effect<ReadonlyArray<StatementAnswer>, CallFailure, R>;
+    /**
+     * As `queryAnswers`, for an ISO GQL query run by the server's GQL engine: 2.2.2's
+     * `gql(text).responses()`.
+     */
+    readonly gqlAnswers: <const O extends QueryOptions = QueryOptions>(
         query: string | BoundQuery,
         options?: QueryOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, QueryOptions>,
     ) => Effect.Effect<ReadonlyArray<StatementAnswer>, CallFailure, R>;
@@ -267,11 +321,24 @@ export interface Queryable<in out R = never> {
      * server sends them. A statement's failure is a chunk, and the stream goes on. Ending the
      * stream early asks the server to stop, where the server supports it.
      */
-    readonly queryStream: <const O extends QueryOptions = QueryOptions>(
+    readonly queryStream: <const O extends StreamOptions = StreamOptions>(
         query: string | BoundQuery,
-        options?: QueryOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, QueryOptions>,
+        options?: StreamOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, StreamOptions>,
     ) => Stream.Stream<
         QueryChunk,
+        CallFailure | SurrealUnsupportedFeatureError,
+        R | Capability.Streaming
+    >;
+    /**
+     * Runs SurrealQL of any number of statements and streams each statement once it is final,
+     * with all of its rows, as 2.2.2's `statements()`. A statement that fails fails the stream
+     * with its error. Ending the stream early asks the server to stop, where it supports it.
+     */
+    readonly queryStatements: <const O extends StreamOptions = StreamOptions>(
+        query: string | BoundQuery,
+        options?: StreamOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, StreamOptions>,
+    ) => Stream.Stream<
+        StatementResult,
         CallFailure | SurrealUnsupportedFeatureError,
         R | Capability.Streaming
     >;
@@ -359,10 +426,27 @@ export interface Queryable<in out R = never> {
             to: RecordId,
             options: RelateFields & WithDecoder<D>,
         ): Answer<D, CallFailure, R>;
+        /**
+         * 2.2.2's list form (ruling 11 of the second review): an edge from each record of `from`
+         * to each of `to`, in a table, since one edge id cannot name many edges. The answer is
+         * the list of edges, as `RELATE` without `ONLY` gives it.
+         */
+        <D extends AnyDecoder>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
+            options: RelateFields & WithDecoder<D>,
+        ): Answer<D, CallFailure, R>;
         <const O extends RelateOptions = RelateOptions>(
             from: RecordId,
             edge: Table | RecordId,
             to: RecordId,
+            options?: RelateOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, RelateOptions>,
+        ): Effect.Effect<unknown, CallFailure, R>;
+        <const O extends RelateOptions = RelateOptions>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
             options?: RelateOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, RelateOptions>,
         ): Effect.Effect<unknown, CallFailure, R>;
     };
@@ -379,10 +463,19 @@ export interface Queryable<in out R = never> {
         <D extends AnyDecoder>(
             name: string,
             args: ReadonlyArray<unknown>,
-            options: WithDecoder<D>,
+            options: RunFields & WithDecoder<D>,
         ): Answer<D, CallFailure, R>;
-        (name: string, args?: ReadonlyArray<unknown>): Effect.Effect<unknown, CallFailure, R>;
+        <const O extends RunOptions = RunOptions>(
+            name: string,
+            args?: ReadonlyArray<unknown>,
+            options?: RunOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, RunOptions>,
+        ): Effect.Effect<unknown, CallFailure, R>;
     };
+    /**
+     * The custom API endpoints the database defines (`DEFINE API`), typed by `TPaths`. Building
+     * the value sends nothing; each of its calls is an operation of this session or transaction.
+     */
+    readonly api: <TPaths = DefaultPaths>(options?: ApiOptions) => SurrealApi<TPaths, R>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -392,9 +485,11 @@ export interface Queryable<in out R = never> {
 /** The options of every form of every operation, as the one implementation reads them. */
 interface AnyOptions extends AnyClauses {
     readonly kinds?: ReadonlyArray<TraceKind> | undefined;
+    readonly trace?: ReadonlyArray<TraceKind> | undefined;
     readonly decoder?: AnyDecoder | undefined;
     readonly bindings?: Bindings | undefined;
     readonly bufferRows?: number | undefined;
+    readonly functionVersion?: string | undefined;
 }
 
 declare const DecoderOutputId: unique symbol;
@@ -442,6 +537,9 @@ interface AnyDecoderServices {
 /** The name of a function `run` may call: a built-in one, or `fn::` and its path (2.2.2). */
 const functionName = /^[a-zA-Z0-9_:]+$/;
 
+/** What 2.2.2 took for a function's version (`query/run.ts`): digits and dots. */
+const functionVersion = /^[0-9.]+$/;
+
 /**
  * The calls of one session or transaction. `R` is what each call needs from its surroundings: it
  * is a type only, and the route's `admit` is what refuses a call at run time.
@@ -468,9 +566,9 @@ export const queryable = <R>(route: Route): Queryable<R> => {
 
     /** `query` and `gql`: the text sent by its method, and the whole answer decoded at once. */
     const queryBy = (method: "query" | "gql") =>
-        operation(method)(function* (query: string | BoundQuery, options?: AnyOptions) {
+        operation(method)(function* (query: QueryInput, options?: AnyOptions) {
             const decode = yield* decoderOf(options);
-            const text = yield* render(query, options?.bindings);
+            const text = yield* render(yield* composed(query), options?.bindings);
             const results = yield* Effect.flatMap(
                 send(route, method, [text.query, text.bindings]),
                 resultsOf,
@@ -481,16 +579,20 @@ export const queryable = <R>(route: Route): Queryable<R> => {
     const query = queryBy("query");
     const gql = queryBy("gql");
 
-    const queryAnswers = operation("queryAnswers")(function* (
-        query: string | BoundQuery,
-        options?: AnyOptions,
-    ) {
-        const text = yield* render(query, options?.bindings);
-        return yield* Effect.flatMap(
-            send(route, "query", [text.query, text.bindings]),
-            readAnswers,
-        );
-    });
+    /** `queryAnswers` and `gqlAnswers`: the text sent by its method, each statement's answer. */
+    const answersBy = (method: "query" | "gql") =>
+        operation(method === "query" ? "queryAnswers" : "gqlAnswers")(function* (
+            query: string | BoundQuery,
+            options?: AnyOptions,
+        ) {
+            const text = yield* render(query, options?.bindings);
+            return yield* Effect.flatMap(
+                send(route, method, [text.query, text.bindings]),
+                readAnswers,
+            );
+        });
+    const queryAnswers = answersBy("query");
+    const gqlAnswers = answersBy("gql");
 
     const queryTraced = operation("queryTraced")(function* (
         query: string | BoundQuery,
@@ -505,6 +607,8 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         const entries: ReadonlyArray<unknown> = Array.isArray(raw) ? raw : [];
         return Object.freeze(
             answers.map((answer, statement): TracedAnswer => {
+                // A failed statement has no trace, as 2.2.2 read one only of a statement that ran.
+                if (!answer.ok) return answer;
                 const entry = entries[statement];
                 const read = readTrace(
                     typeof entry === "object" && entry !== null && "trace" in entry
@@ -529,22 +633,50 @@ export const queryable = <R>(route: Route): Queryable<R> => {
             const began = yield* Clock.currentTimeMillis;
             yield* admitted(route);
             const text = yield* render(query, options?.bindings);
-            const made = callOf(route, "query", [text.query, text.bindings]);
+            // A trace is asked for only when given, of a server that can give one, as 2.2.2's
+            // `queryParams` asked for it.
+            if (options?.trace !== undefined) yield* requireFeature(route, "query-trace");
+            const params =
+                options?.trace === undefined
+                    ? [text.query, text.bindings]
+                    : [text.query, text.bindings, { trace: traceKindsOf(options.trace) }];
+            const made = callOf(route, "query", params);
             // The admission again, as the transport writes the call, as `send` carries it: a
             // stream that waited for a connection may have outlived its session (decision 33).
-            const write = (call: Call) =>
+            const streamed = (call: Call) =>
                 route.recheck === undefined
                     ? streaming.stream(call)
                     : streaming.stream({ ...call, recheck: route.recheck });
-            if (route.requestTimeout === undefined) return write(made);
+            // A server that can stream, by its version, and refused this stream before it began,
+            // or a socket that has learnt it cannot, never ran it: it is answered buffered, as
+            // 2.2.2 answered it, within the same deadline. A server too old to stream is refused
+            // by its version (decision 30).
+            const write = (call: Call) =>
+                Stream.catchTag(
+                    streamed(call),
+                    "SurrealUnsupportedFeatureError",
+                    (
+                        refused,
+                    ): Stream.Stream<StreamChunk, CallFailure | SurrealUnsupportedFeatureError> =>
+                        route.transport.supports("query-streaming")
+                            ? Stream.unwrap(
+                                  Effect.map(
+                                      Effect.flatMap(send(route, "query", params), chunksOfAnswer),
+                                      (chunks) => Stream.fromIterable(chunks),
+                                  ),
+                              )
+                            : Stream.fail(refused),
+                );
+            // A limit of `withRequestTimeout` replaces the configured one (ruling 2 of the second
+            // review).
+            const limit = (yield* Effect.service(CurrentRequestTimeout)) ?? route.requestTimeout;
+            if (limit === undefined) return write(made);
             // One deadline over the wait for the start and the stream (decision 19): what the
             // wait left of the request timeout is the call's own `timeout`, and the client stops a
             // stream its transport does not end by then, as it stops a plain call (`Surreal.ts`).
             // The call was handed over, so it may have been sent.
             const waited = (yield* Clock.currentTimeMillis) - began;
-            const left = Duration.millis(
-                Math.max(0, Duration.toMillis(route.requestTimeout) - waited),
-            );
+            const left = Duration.millis(Math.max(0, Duration.toMillis(limit) - waited));
             return Stream.merge(
                 write({ ...made, timeout: left }),
                 Stream.drain(
@@ -563,16 +695,27 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         Stream.unwrap(
             Effect.map(chunksOf(query, options), (chunks) =>
                 // Admitted again before each chunk, as each row of `queryRows` is.
-                Stream.mapEffect(chunks, (chunk) => Effect.as(route.admit, chunk)),
+                Stream.mapEffect(chunks, (chunk) => Effect.as(route.admit, tracedChunk(chunk))),
             ),
         ).pipe(Stream.withSpan("surrealdb.queryStream", { kind: "client" }));
+
+    const queryStatements = (query: string | BoundQuery, options?: AnyOptions) =>
+        Stream.unwrap(
+            Effect.map(chunksOf(query, options), (chunks) =>
+                // Admitted again before each statement, as each chunk of `queryStream` is.
+                Stream.mapEffect(statementsOf(Stream.map(chunks, tracedChunk)), (statement) =>
+                    Effect.as(route.admit, statement),
+                ),
+            ),
+        ).pipe(Stream.withSpan("surrealdb.queryStatements", { kind: "client" }));
 
     const queryRows = (query: string | BoundQuery, options?: AnyOptions) =>
         Stream.unwrap(
             Effect.gen(function* () {
                 const chunks = yield* chunksOf(query, options);
                 const decode = yield* decoderOf(options);
-                const rows = Stream.flatMap(chunks, rowsOfChunk);
+                // In statement order, as 2.2.2's `rows()` gives them.
+                const rows = rowsInOrder(chunks);
                 const buffered =
                     options?.bufferRows === undefined
                         ? rows
@@ -622,9 +765,9 @@ export const queryable = <R>(route: Route): Queryable<R> => {
     });
 
     const relate = operation("relate")(function* (
-        from: RecordId,
+        from: RecordId | ReadonlyArray<RecordId>,
         edge: Table | RecordId,
-        to: RecordId,
+        to: RecordId | ReadonlyArray<RecordId>,
         options?: AnyOptions,
     ) {
         yield* annotate({ target: edge });
@@ -640,14 +783,29 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         args: ReadonlyArray<unknown> = [],
         options?: AnyOptions,
     ) {
+        const version = options?.functionVersion;
+        // A caller without the types may pass 2.2.2's `run(name, version, args)`: the arguments
+        // are a list, and anything else is refused, unsent, where it would have thrown.
+        if (!Array.isArray(args)) {
+            return yield* new SurrealEncodeError({
+                path: "args",
+                cause: { reason: "not-a-list", args },
+            });
+        }
         if (!functionName.test(name)) {
             return yield* new SurrealEncodeError({
                 path: "name",
                 cause: { reason: "invalid-function-name", name },
             });
         }
-        // The name is text, checked above; every argument is a binding.
-        let call = new BoundQuery(`${name}(`);
+        if (version !== undefined && !functionVersion.test(version)) {
+            return yield* new SurrealEncodeError({
+                path: "version",
+                cause: { reason: "invalid-function-version", version },
+            });
+        }
+        // The name and the version are text, checked above; every argument is a binding.
+        let call = new BoundQuery(version === undefined ? `${name}(` : `${name}<${version}>(`);
         args.forEach((arg, index) => {
             call = index === 0 ? surql`${call}${arg}` : surql`${call}, ${arg}`;
         });
@@ -668,6 +826,12 @@ export const queryable = <R>(route: Route): Queryable<R> => {
             CallFailure,
             never
         >,
+        gqlAnswers: gqlAnswers satisfies Exactly<
+            typeof gqlAnswers,
+            ReadonlyArray<StatementAnswer>,
+            CallFailure,
+            never
+        >,
         queryTraced: queryTraced satisfies Exactly<
             typeof queryTraced,
             ReadonlyArray<TracedAnswer>,
@@ -677,6 +841,12 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         queryStream: queryStream satisfies Exactly<
             typeof queryStream,
             QueryChunk,
+            Versioned,
+            Capability.Streaming
+        >,
+        queryStatements: queryStatements satisfies Exactly<
+            typeof queryStatements,
+            StatementResult,
             Versioned,
             Capability.Streaming
         >,
@@ -705,8 +875,10 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         query: checked.query as Queryable<R>["query"],
         gql: checked.gql as Queryable<R>["gql"],
         queryAnswers: checked.queryAnswers,
+        gqlAnswers: checked.gqlAnswers,
         queryTraced: checked.queryTraced,
         queryStream: checked.queryStream,
+        queryStatements: checked.queryStatements,
         queryRows: checked.queryRows as Queryable<R>["queryRows"],
         select: checked.select as Queryable<R>["select"],
         create: checked.create as Queryable<R>["create"],
@@ -717,6 +889,7 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         relate: checked.relate as Queryable<R>["relate"],
         auth: checked.auth as Queryable<R>["auth"],
         run: checked.run as Queryable<R>["run"],
+        api: <TPaths>(options?: ApiOptions) => apiOf<TPaths, R>(route, options),
     } satisfies Queryable<R>;
     return Object.freeze(calls);
 };

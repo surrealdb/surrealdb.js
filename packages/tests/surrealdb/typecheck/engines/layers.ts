@@ -38,21 +38,26 @@ import type { WasmEngine } from "../../../../wasm/src-ts/index.ts";
 type Channels<L extends Layer.Any> = Transport.Channels<L>;
 
 /** The capabilities of an engine, written out here, apart from the contract's own list. */
-type Four = Capability.Live | Capability.Sessions | Capability.Transactions | Capability.Streaming;
+type Five =
+    | Capability.Live
+    | Capability.Sessions
+    | Capability.Transactions
+    | Capability.Streaming
+    | Capability.Transfer;
 
 declare const open: Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope>;
 declare const implementation: ReturnType<typeof engineLayer>;
 declare const node: ReturnType<typeof NodeEngine.layer>;
 declare const local: ReturnType<typeof WasmEngine.layerLocal>;
 declare const worker: ReturnType<typeof WasmEngine.layerWorker>;
-type Expected = readonly [SurrealTransport | Four, SurrealConnectError, never];
+type Expected = readonly [SurrealTransport | Five, SurrealConnectError, never];
 
 // ---- Each layer's three channels, exactly. The implementation is checked unwidened.
 
 export const exactLayers: {
     readonly implementationProvides: Types.Equals<
         Channels<typeof implementation>[0],
-        SurrealTransport | Four
+        SurrealTransport | Five
     >;
     readonly implementationFails: Types.Equals<
         Channels<typeof implementation>[1],
@@ -66,8 +71,11 @@ export const exactLayers: {
     readonly node: Types.Equals<Channels<typeof node>, Expected>;
     readonly local: Types.Equals<Channels<typeof local>, Expected>;
     readonly worker: Types.Equals<Channels<typeof worker>, Expected>;
-    /** No capability beyond the four, such as one the WebSocket transport gains later. */
-    readonly notAll: Types.Equals<Four, Transport.EngineCapabilities>;
+    /**
+     * No capability beyond the five, such as one the WebSocket transport gains later: not the
+     * endpoints, which an engine does not have.
+     */
+    readonly notAll: Types.Equals<Five, Transport.EngineCapabilities>;
 } = {
     implementationProvides: true,
     implementationFails: true,

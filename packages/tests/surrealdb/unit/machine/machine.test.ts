@@ -588,19 +588,25 @@ describe("decision 22: closing", () => {
             ]);
         }));
 
-    test("every call is settled at shutdown however many wait", () =>
-        withMachine((machine) => {
-            commandsOf(machine, { kind: "socket-opened" });
-            // Enough to overflow the stack if the commands were spread into one call's arguments.
-            const count = 2_000_000;
-            for (let index = 0; index < count; index++) machine.register("user", request);
-            const commands = commandsOf(machine, { kind: "shutdown", reason: "closed" });
-            expect(commands).toHaveLength(count + 1);
-            expect(commands[count - 1]).toMatchObject({
-                kind: "settle",
-                outcome: { kind: "unavailable", sent: false },
-            });
-        }));
+    test(
+        "every call is settled at shutdown however many wait",
+        () =>
+            withMachine((machine) => {
+                commandsOf(machine, { kind: "socket-opened" });
+                // Enough to overflow the stack if the commands were spread into one call's arguments:
+                // Bun refuses a spread of a million arguments, so two million keeps a margin.
+                const count = 2_000_000;
+                for (let index = 0; index < count; index++) machine.register("user", request);
+                const commands = commandsOf(machine, { kind: "shutdown", reason: "closed" });
+                expect(commands).toHaveLength(count + 1);
+                expect(commands[count - 1]).toMatchObject({
+                    kind: "settle",
+                    outcome: { kind: "unavailable", sent: false },
+                });
+            }),
+        // About a second alone; the limit fits the work on a machine that runs every suite at once.
+        60_000,
+    );
 
     test("frozen: an outcome cannot be changed through a mutable view of it", () =>
         withMachine((machine) => {

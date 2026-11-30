@@ -104,33 +104,43 @@ import {
     userCall,
     type Withheld,
 } from "../internal/calls.ts";
+import {
+    type RenewalSite,
+    renewingEndpoint,
+    renewingStream,
+    renewOnce,
+} from "../internal/endpoint-renewal.ts";
+import { askEndpoint, type EndpointSite, streamEndpoint } from "../internal/endpoints.ts";
 import { askHealth, type Fetch } from "../internal/health.ts";
 import { endpointOf, httpUrlOf, webSocketRpcOf } from "../internal/http.ts";
 import { initialLadder } from "../internal/protocols.ts";
 import { rpcSpanAttributes, rpcSpanName, traced } from "../internal/rpc-span.ts";
 import { make as makeSection, type Sent, type Sink } from "../internal/section.ts";
 import { fromReport } from "../internal/server-report.ts";
+import { watchedLedger } from "../internal/session-view.ts";
 import {
     authenticateParams,
+    callerAuthenticates,
     copyThrough,
     type Delivered,
     type Ledger,
-    makeLedger,
     type Provider,
+    providedCall,
     type RestoreCall,
     refreshParams,
     type SessionKey,
-    signinParams,
     type Tokens,
     tokensOf,
 } from "../internal/sessions.ts";
 import { type Dial, dial, globalDial, type LadderState, type Socket } from "../internal/socket.ts";
+import { EXPIRY_MARGIN } from "../internal/tokens.ts";
 import {
     isVersionSupported,
     MAXIMUM_VERSION,
     MINIMUM_VERSION,
     supports,
 } from "../internal/version.ts";
+import { CurrentRequestTimeout, limitOf } from "../RequestTimeout.ts";
 import type { WebSocketUrl } from "../Url.ts";
 import {
     type BeginOptions,
@@ -140,6 +150,10 @@ import {
     type ConnectionStatus,
     connection,
     type DroppedRestore,
+    type EndpointAnswer,
+    type EndpointFailure,
+    type EndpointRequest,
+    type EndpointsShape,
     type HealthFailure,
     type LiveBuffer,
     type LiveNotification,
@@ -182,6 +196,11 @@ export interface WebSocketOptions {
     /** How the health check asks the server's `/health` endpoint. */
     readonly health?: HealthOptions;
     /**
+     * How the server's other endpoints beside `/rpc`, such as `/import`, are asked over HTTP at
+     * the socket's address. The health check's `fetch`, or the global one, by default.
+     */
+    readonly endpoints?: HealthOptions;
+    /**
      * The codecs. `cbor`, and `cbor.2` when given, both by default. A `shaped` codec is offered
      * to the server first when it is given, as 2.2.2's `shaped` option does.
      */
@@ -203,6 +222,13 @@ export interface WebSocketOptions {
     readonly handshakeTimeout?: Duration.Input;
     /** How long a call may take, the wait for a connection included. No limit by default. */
     readonly requestTimeout?: Duration.Input;
+    /**
+     * How long before its expiry a session's access token is no longer given back by a restore:
+     * 2.2.2's `expiryMargin`, 60 seconds by default.
+     */
+    readonly expiryMargin?: Duration.Input;
+    /** A restore leaves every session unauthenticated: 2.2.2's `invalidateOnExpiry`. */
+    readonly invalidateOnExpiry?: boolean;
     /** Whether to refuse a server outside the supported versions. Yes by default. */
     readonly checkVersion?: boolean;
     /**
@@ -260,6 +286,8 @@ export interface WebSocketConnection {
     readonly supports: (feature: ServerFeature) => boolean;
     /** A value through the codec of the socket's subprotocol, or `cbor` before one is open. */
     readonly copy: (value: unknown) => unknown;
+    /** What the ledger holds of a session now (N03). */
+    readonly session: TransportShape["session"];
     /** The server's version, once a socket has reported it. */
     readonly version: () => string | undefined;
     /** Completes once the first connection is ready; fails when it cannot be made. */
@@ -281,8 +309,14 @@ export interface WebSocketConnection {
     ) => Effect.Effect<void>;
     /** Every restore of a session after a reconnect. */
     readonly restores: Stream.Stream<Restored>;
+    /** Each failure of an attempt to connect (ruling 4). */
+    readonly failures: Stream.Stream<ReadyFailure>;
     /** Asks the server's `/health` endpoint over HTTP, with no credential. */
     readonly health: Effect.Effect<void, HealthFailure>;
+    /** Asks one of the server's endpoints beside `/rpc` over HTTP, as the session. */
+    readonly endpoint: (request: EndpointRequest) => Effect.Effect<EndpointAnswer, EndpointFailure>;
+    /** The same, its answer's body streamed. */
+    readonly endpointStream: EndpointsShape["stream"];
 }
 
 /**
@@ -474,6 +508,13 @@ const openWith = <Owner>(
         const schedule = options.reconnect ?? defaultReconnect;
         const checkVersion = options.checkVersion ?? true;
         const streamBuffer = capacityOf(options.streamBuffer);
+        const renewal = {
+            margin:
+                options.expiryMargin === undefined
+                    ? EXPIRY_MARGIN
+                    : Duration.toMillis(options.expiryMargin) / 1000,
+            invalidate: options.invalidateOnExpiry === true,
+        };
 
         // The clock is read in the synchronous section, which cannot run an Effect. It is the
         // clock of the fiber that opened the connection, the test clock under a test.
@@ -488,13 +529,17 @@ const openWith = <Owner>(
 
         const status = yield* SubscriptionRef.make<ConnectionStatus>("connecting");
         const restored = yield* PubSub.unbounded<Restored>();
+        // The last failure is replayed to a reader that subscribes after it: the client reads it
+        // once its layer is built, after the first attempt may have failed.
+        const failed = yield* PubSub.unbounded<ReadyFailure>({ replay: 1 });
         const started = Deferred.makeUnsafe<void, ReadyFailure>();
         /** Done when the connection is shut down: what ends a health check in flight. */
         const shut = Deferred.makeUnsafe<void>();
         const ladder: LadderState = { ladder: initialLadder };
         let inUse = codecs.cbor;
         const copy = (value: unknown): unknown => copyThrough(inUse)(value);
-        const ledger: Ledger = makeLedger(copy);
+        const watched = yield* watchedLedger(copy);
+        const ledger: Ledger = watched.ledger;
         /**
          * What a handshake told the ledger and the client has not yet been told: each restore
          * call the server refused, which the ledger no longer restores, and the tokens a restore
@@ -967,6 +1012,11 @@ const openWith = <Owner>(
                 }
                 version = reported;
 
+                /** A restore `let` the server refused before the session was authenticated. */
+                interface Retried {
+                    readonly request: RestoreCall;
+                    readonly refused: ServerFailure;
+                }
                 let authentication: Passed<Owner, "authenticate"> | "unauthenticated" =
                     "unauthenticated";
                 const evidence: Array<Passed<Owner, "restore">> = [];
@@ -978,18 +1028,39 @@ const openWith = <Owner>(
                  * names it, and the handshake goes on (N02). Any other failure fails the attempt.
                  * It answers whether the session still exists.
                  */
-                const restoreCall = (session: SessionKey, request: RestoreCall) =>
+                /** The ledger stops restoring a refused call, and the report names it. */
+                const drop = (
+                    session: SessionKey,
+                    request: RestoreCall,
+                    refused: ServerFailure,
+                ) => {
+                    ledger.refusedRestore(request);
+                    const name = request.method === "let" ? request.params?.[0] : undefined;
+                    oweTo(session).dropped.push({
+                        method: request.method,
+                        ...(typeof name === "string" ? { variable: name } : {}),
+                        error: refused,
+                    });
+                };
+
+                const restoreCall = (
+                    session: SessionKey,
+                    request: RestoreCall,
+                    deferred?: Array<Retried>,
+                ) =>
                     Effect.matchEffect(call("restore", request), {
                         onFailure: (error) => {
                             const refused = refusalOf(error);
                             if (refused === undefined) return Effect.fail(error);
-                            ledger.refusedRestore(request);
-                            const name = request.method === "let" ? request.params?.[0] : undefined;
-                            oweTo(session).dropped.push({
-                                method: request.method,
-                                ...(typeof name === "string" ? { variable: name } : {}),
-                                error: refused,
-                            });
+                            // A `let` refused before the session is authenticated may be one
+                            // the server allows only after: a 2.x server refuses every `let`
+                            // before a sign-in. It is sent once more after the session is
+                            // authenticated (ruling 16), and dropped only if refused again.
+                            if (request.method === "let" && deferred !== undefined) {
+                                deferred.push({ request, refused });
+                                return Effect.succeed(true);
+                            }
+                            drop(session, request, refused);
                             return Effect.succeed(request.method !== "attach");
                         },
                         onSuccess: (got) => {
@@ -1040,12 +1111,13 @@ const openWith = <Owner>(
 
                 const at = yield* Clock.currentTimeMillis;
                 for (const session of ledger.sessions()) {
-                    const plan = ledger.plan(session, at);
+                    const plan = ledger.plan(session, at, renewal);
                     if (plan === undefined) continue;
                     let exists = true;
+                    const deferred: Array<Retried> = [];
                     for (const request of plan.calls) {
                         if (!exists) break;
-                        exists = yield* restoreCall(session, request);
+                        exists = yield* restoreCall(session, request, deferred);
                     }
                     if (!exists) {
                         told.add(session);
@@ -1080,17 +1152,27 @@ const openWith = <Owner>(
                             onFailure: (failure) => ({ given: false, failure }) as const,
                             onSuccess: (value) => ({ given: true, value }) as const,
                         });
+                        // What the provider gave: credentials to sign in with, a token to
+                        // authenticate with as it is, or no authentication (`ProvidedAuth`).
+                        const provided = credentials.given
+                            ? providedCall(credentials.value)
+                            : undefined;
                         if (!credentials.given) refusals.push(credentials.failure);
-                        else {
+                        else if (provided !== undefined) {
                             const got = yield* tryAuth(
                                 {
-                                    method: "signin",
-                                    params: [signinParams(credentials.value)],
+                                    method: provided.method,
+                                    params: provided.params,
                                     ...onSession,
                                 },
                                 refusals,
                             );
-                            const tokens = got === undefined ? undefined : tokensOf(got.value);
+                            const tokens =
+                                got === undefined
+                                    ? undefined
+                                    : provided.method === "authenticate"
+                                      ? { access: provided.token, refresh: undefined }
+                                      : tokensOf(got.value);
                             if (tokens !== undefined) {
                                 ledger.authenticated(session, tokens);
                                 oweTo(session).tokens = tokens;
@@ -1116,6 +1198,12 @@ const openWith = <Owner>(
                                 how = "refresh";
                             }
                         }
+                    }
+                    // A refused `let` is sent once more after the session was authenticated;
+                    // with no authentication it would be refused again, and is dropped now.
+                    for (const { request, refused } of deferred) {
+                        if (how === "unauthenticated") drop(session, request, refused);
+                        else yield* restoreCall(session, request);
                     }
                     if (how === "unauthenticated") {
                         ledger.unauthenticated(session);
@@ -1289,6 +1377,8 @@ const openWith = <Owner>(
                     // An interruption or a defect: not a failure of the connection.
                     if (failure._tag === "None")
                         return yield* Effect.orDie(Effect.failCause(exit.cause));
+                    // Each failure is told to a watcher as it happens (ruling 4).
+                    PubSub.publishUnsafe(failed, failure.value);
                     if (isFatal(failure.value)) return yield* giveUp(failure.value);
                     last = failure.value;
                 }
@@ -1338,7 +1428,10 @@ const openWith = <Owner>(
                 Deferred.isDoneUnsafe(shut)
                     ? Effect.fail(new SurrealConnectionUnavailableError({ reason: "closed" }))
                     : Effect.raceFirst(
-                          askHealth(fetch, healthEndpoint, {}, options.requestTimeout),
+                          // The limit of `withRequestTimeout` around the caller, else the configured one.
+                          Effect.flatMap(limitOf(options.requestTimeout), (limit) =>
+                              askHealth(fetch, healthEndpoint, {}, limit),
+                          ),
                           Effect.andThen(
                               Deferred.await(shut),
                               Effect.fail(
@@ -1351,23 +1444,105 @@ const openWith = <Owner>(
                       ),
         );
 
+        /**
+         * The server's endpoints beside `/rpc`, asked over HTTP beside the socket's address with
+         * the session's namespace, database and token, as 2.2.2's `fetchSurreal` asks `/import`
+         * from a WebSocket connection. Like the health check, it does not wait for a socket.
+         */
+        const site: EndpointSite = {
+            fetch: options.endpoints?.fetch ?? fetch,
+            url: httpUrlOf(url),
+            requestTimeout: options.requestTimeout,
+            session: (asked) => {
+                const view = ledger.view(asked.session);
+                return {
+                    ...(view?.namespace === undefined ? {} : { namespace: view.namespace }),
+                    ...(view?.database === undefined ? {} : { database: view.database }),
+                    ...(view?.access === undefined ? {} : { token: view.access }),
+                };
+            },
+            closed: () => Deferred.isDoneUnsafe(shut),
+            closing: Deferred.await(shut),
+            ownFetch: options.endpoints?.fetch === undefined && options.health?.fetch === undefined,
+        };
+        /**
+         * The caller's calls that change who a session is, out now, by session: from when each is
+         * made until it ends. The endpoint renewal's own sign-in is not written while one is.
+         */
+        const authenticating = new Map<RpcRequest["session"], number>();
+        const authenticatingWhile = <A, E>(
+            call: RpcRequest,
+            effect: Effect.Effect<A, E>,
+        ): Effect.Effect<A, E> =>
+            callerAuthenticates(call.method)
+                ? Effect.acquireUseRelease(
+                      Effect.sync(() => {
+                          authenticating.set(
+                              call.session,
+                              (authenticating.get(call.session) ?? 0) + 1,
+                          );
+                      }),
+                      () => effect,
+                      () =>
+                          Effect.sync(() => {
+                              const left = (authenticating.get(call.session) ?? 1) - 1;
+                              if (left === 0) authenticating.delete(call.session);
+                              else authenticating.set(call.session, left);
+                          }),
+                  )
+                : effect;
+        // A token the server refuses at an endpoint is renewed through the session's provider,
+        // as 2.2.2 renews it from a WebSocket connection (`internal/endpoint-renewal.ts`).
+        const endpointRenewal: RenewalSite = {
+            ask: (made) => askEndpoint(site, made),
+            ledger,
+            authenticate: (call, mayWrite) =>
+                userCall<Owner, "superseded">(section, calls, call, {
+                    timeout: options.requestTimeout,
+                    // Never written while the caller's own authenticating call on the session is
+                    // out: which of the two the server applied last would be unknown.
+                    recheck: () =>
+                        (authenticating.get(call.session) ?? 0) === 0 && mayWrite()
+                            ? undefined
+                            : "superseded",
+                }),
+            renewed: (report) => {
+                PubSub.publishUnsafe(restored, report);
+            },
+            requestTimeout: options.requestTimeout,
+        };
+        const endpoint = renewingEndpoint(endpointRenewal);
+        const endpointStream = renewingStream({
+            stream: (made) => streamEndpoint(site, made),
+            renew: (session, refused) =>
+                Effect.map(
+                    renewOnce(endpointRenewal, session, refused),
+                    (renewed) => renewed !== undefined,
+                ),
+            view: (session) => ledger.view(session),
+            requestTimeout: options.requestTimeout,
+        });
+
         /** One user call, told to the ledger as it ends. */
         const request = <W = never>(
             call: RpcRequest,
             callOptions?: RequestOptions<W>,
         ): Effect.Effect<unknown, CallError | W> =>
-            traced(
-                "websocket",
-                call.method,
-                userCall<Owner, W>(section, calls, call, {
-                    timeout: callOptions?.timeout ?? options.requestTimeout,
-                    observe: (delivered: Delivered) => ledger.observe(call, delivered),
-                    recheck: callOptions?.recheck,
-                    options:
-                        callOptions?.compensate === undefined
-                            ? undefined
-                            : { compensate: callOptions.compensate },
-                }),
+            authenticatingWhile(
+                call,
+                traced(
+                    "websocket",
+                    call.method,
+                    userCall<Owner, W>(section, calls, call, {
+                        timeout: callOptions?.timeout ?? options.requestTimeout,
+                        observe: (delivered: Delivered) => ledger.observe(call, delivered),
+                        recheck: callOptions?.recheck,
+                        options:
+                            callOptions?.compensate === undefined
+                                ? undefined
+                                : { compensate: callOptions.compensate },
+                    }),
+                ),
             );
 
         return {
@@ -1378,6 +1553,7 @@ const openWith = <Owner>(
                 changes: SubscriptionRef.changes(status),
             },
             supports: (feature) => version !== undefined && supports(version, feature),
+            session: watched.session,
             version: () => version,
             ready: Deferred.await(started),
             notifications,
@@ -1389,7 +1565,10 @@ const openWith = <Owner>(
             credentials: (session, provider) =>
                 Effect.sync(() => ledger.provide(session, provider)),
             restores: Stream.fromPubSub(restored),
+            failures: Stream.fromPubSub(failed),
             health,
+            endpoint,
+            endpointStream,
         } satisfies WebSocketConnection;
     });
 
@@ -1485,11 +1664,13 @@ const contextOf = (opened: WebSocketConnection) => {
         request,
         supports: opened.supports,
         copy: opened.copy,
+        session: opened.session,
         status: opened.status,
         ready: opened.ready,
         health: opened.health,
         credentials: opened.credentials,
         restores: opened.restores,
+        failures: opened.failures,
     };
     const live: LiveShape = {
         capability: "live",
@@ -1505,7 +1686,16 @@ const contextOf = (opened: WebSocketConnection) => {
             const session = Sqon.Uuid.v4().toString() as SessionId;
             const sent: RpcRequest = { method: "attach", session };
             const compensate = compensationOf(sent);
-            return Effect.as(opened.request(sent, compensate && { compensate }), session);
+            // The limit of `withRequestTimeout` around the caller, else the connection's own.
+            return Effect.flatMap(Effect.service(CurrentRequestTimeout), (timeout) =>
+                Effect.as(
+                    opened.request(sent, {
+                        ...(compensate && { compensate }),
+                        ...(timeout === undefined ? {} : { timeout }),
+                    }),
+                    session,
+                ),
+            );
         }),
         detach: (session) => Effect.asVoid(call({ method: "detach", session })),
     };
@@ -1598,11 +1788,23 @@ const contextOf = (opened: WebSocketConnection) => {
         connection: id,
         stream,
     };
+    const endpoints: EndpointsShape = {
+        capability: "endpoints",
+        connection: id,
+        request: opened.endpoint,
+        stream: opened.endpointStream,
+    };
     return Context.make(SurrealTransport, transport).pipe(
         Context.add(Capability.Live, live),
         Context.add(Capability.Sessions, sessions),
         Context.add(Capability.Transactions, transactions),
         Context.add(Capability.Streaming, streaming),
+        Context.add(Capability.Endpoints, endpoints),
+        Context.add(Capability.Transfer, {
+            capability: "transfer",
+            connection: id,
+            via: { kind: "endpoints", endpoints },
+        }),
     );
 };
 

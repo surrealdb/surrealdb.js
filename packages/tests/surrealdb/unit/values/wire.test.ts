@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+    BoundIncluded,
     CborCodec,
     DateTime,
     Decimal,
@@ -18,6 +19,7 @@ import {
     JsonCodec,
     type JsonOnlyWireRejection,
     jsonOnlyWireRejections,
+    Range,
     RecordId,
     ShapedCodec,
     Table,
@@ -243,7 +245,8 @@ describe("decision 26: the strict wire check", () => {
                     ),
                     { numRuns: 1_000 },
                 );
-            });
+                // Half a second alone; the limit fits a thousand runs on a loaded machine.
+            }, 60_000);
 
             test("what the wire carries passes the check and comes back", () => {
                 fc.assert(
@@ -324,6 +327,53 @@ describe("decision 26: the strict wire check", () => {
         expect(error?.reason).toBe("cycle");
         expect(error?.path.length).toBe(50_001);
         expect(error?.detail).toBe("it is the value at $");
+    });
+
+    test("a value nested 20,000 deep is written in JSON, at no cost of stack", () => {
+        // Objects, arrays, sets, record ids and ranges in turn, each inside the one before
+        const depth = 20_000;
+        let value: unknown = "end";
+        for (let i = 0; i < depth; i++) {
+            switch (i % 5) {
+                case 0:
+                    value = { x: value };
+                    break;
+                case 1:
+                    value = [value];
+                    break;
+                case 2:
+                    value = new Set([value]);
+                    break;
+                case 3:
+                    value = new RecordId("person", [value]);
+                    break;
+                default:
+                    value = new Range(new BoundIncluded(value), undefined);
+            }
+        }
+        const tree = codecs.json.codec.encode(value);
+        // Down the tree it wrote, one level for each level of the value, to the leaf
+        let at: unknown = tree;
+        for (let i = depth - 1; i >= 0; i--) {
+            const node = Object(at);
+            switch (i % 5) {
+                case 0:
+                    at = node.x;
+                    break;
+                case 1:
+                    at = node[0];
+                    break;
+                case 2:
+                    at = node.$set[0];
+                    break;
+                case 3:
+                    at = node.$recordId.id[0];
+                    break;
+                default:
+                    at = node.$range.begin.$boundIncluded;
+            }
+        }
+        expect(at).toBe("end");
     });
 
     test("the defect of 2.x: JSON wrote what it cannot carry as something else", () => {
