@@ -97,6 +97,14 @@ const Db = SurrealClient.layer("wss://my-instance.aws-euw1.surreal.cloud", {
 
 `connect` takes the SDK's `ConnectOptions`, and a `driver` option takes its `DriverOptions`, so every SDK option works here too. `auth` is an `Effect`, so credentials can come from a secrets service, and any of their fields, or of their record access `variables`, can be `Redacted`. It is worked out when connecting and on every reconnect, or with `authWhen: "request"`, for each request.
 
+To stop at startup when the connection cannot do what the program needs, list those features in `requires`. The layer checks them once connected, against both the engine and the server's version, and fails with an `UnsupportedError` reason when one is missing:
+
+```ts
+const Db = SurrealClient.layer("ws://127.0.0.1:8000/rpc", {
+    requires: [Features.LiveQueries, Features.Transactions],
+});
+```
+
 To read the settings from configuration instead, use `layerConfig`:
 
 ```ts

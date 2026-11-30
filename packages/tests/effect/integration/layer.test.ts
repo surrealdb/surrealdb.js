@@ -5,7 +5,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { RecordId, Surreal } from "surrealdb";
+import { Features, RecordId, Surreal } from "surrealdb";
 import {
     SURREAL_PASS,
     SURREAL_PORT,
@@ -68,6 +68,30 @@ describe("layers", () => {
 
         expect(client.status).toBe("connected");
         await client.close();
+    });
+});
+
+describe("required features", () => {
+    test("a layer whose connection has them builds", async () => {
+        const status = await Effect.runPromise(
+            Effect.map(SurrealClient.SurrealClient, ({ connection }) => connection.status).pipe(
+                Effect.provide(SurrealClient.layer(url(), { requires: [Features.LiveQueries] })),
+            ),
+        );
+
+        expect(status).toBe("connected");
+    });
+
+    test("a layer whose connection lacks one fails with reason UnsupportedError", async () => {
+        const exit = await Effect.runPromiseExit(
+            Effect.void.pipe(
+                Effect.provide(
+                    SurrealClient.layer(url("http"), { requires: [Features.LiveQueries] }),
+                ),
+            ),
+        );
+
+        expect(outcome(exit)).toBe("UnsupportedError");
     });
 });
 

@@ -22,6 +22,7 @@ import {
     fromSdkError,
     LiveQueryError,
     SurrealError,
+    UnsupportedError,
 } from "./SurrealError";
 
 // ---------------------------------------------------------------------------
@@ -747,6 +748,9 @@ const revealDeep = (value: unknown): unknown => {
 const reveal = (credentials: Credentials): Sdk.AnyAuth | Sdk.Token =>
     revealDeep(credentials) as Sdk.AnyAuth | Sdk.Token;
 
+/** One of the SDK's `Features` */
+type Feature = Parameters<Sdk.Surreal["isFeatureSupported"]>[0];
+
 /** Options of {@link layer} */
 export interface LayerOptions<E = never, R = never> {
     /** Passed to `new Surreal(driver)`: engines, codecs, WebSocket and fetch implementations */
@@ -766,7 +770,29 @@ export interface LayerOptions<E = never, R = never> {
     readonly auth?: Effect.Effect<Credentials, E, R>;
     /** When `auth` is worked out @default "connect" */
     readonly authWhen?: "connect" | "request";
+    /**
+     * Features the program needs, such as `Features.LiveQueries`. They are checked once connected,
+     * against both the engine and the server's version, and the layer fails with reason
+     * `UnsupportedError` when one is missing, so the program stops at startup rather than at its
+     * first call which needs it.
+     */
+    readonly requires?: ReadonlyArray<Feature>;
 }
+
+/** Fails with reason `UnsupportedError` when the connection lacks one of `features` */
+const checkFeatures = (connection: Sdk.Surreal, features: ReadonlyArray<Feature>) => {
+    const missing = features.filter((feature) => !connection.isFeatureSupported(feature));
+    return missing.length === 0
+        ? Effect.void
+        : Effect.fail(
+              new SurrealError({
+                  reason: new UnsupportedError({
+                      cause: undefined,
+                      message: `The connection does not support ${missing.map((feature) => feature.name).join(", ")}`,
+                  }),
+              }),
+          );
+};
 
 const safeReconnect = (
     reconnect: Sdk.ConnectOptions["reconnect"],
@@ -822,6 +848,7 @@ export const layer = <E = never, R = never>(
                         ),
                     ),
             );
+            yield* checkFeatures(connection, options.requires ?? []);
 
             return { connection, session: connection };
         }),
@@ -852,13 +879,14 @@ export interface ClientConfig {
  */
 export const layerConfig = (
     config: Config.Wrap<ClientConfig>,
-    options: { readonly driver?: Sdk.DriverOptions } = {},
+    options: Pick<LayerOptions, "driver" | "requires"> = {},
 ): Layer.Layer<SurrealClient, SurrealError | Config.ConfigError> =>
     Layer.unwrap(
         Effect.gen(function* () {
             const settings = yield* Config.unwrap(config);
             return layer(settings.url, {
                 driver: options.driver,
+                requires: options.requires,
                 connect: { namespace: settings.namespace, database: settings.database },
                 auth:
                     settings.username && settings.password
