@@ -97,3 +97,92 @@ export class InvalidRegexError extends SqonError {
 export class UnsupportedValueError extends SqonError {
     override name = "UnsupportedValueError";
 }
+
+/**
+ * The rules of the strict wire check, one name for each kind of value the wire cannot carry.
+ * The list is the one source: the type, the messages and the tests are all read from it.
+ */
+export const wireRejections = [
+    "map",
+    "instance",
+    "symbol",
+    "function",
+    "symbol-key",
+    "cycle",
+    "lone-surrogate",
+    "out-of-range",
+    "non-finite",
+] as const;
+
+/** A rule of the strict wire check */
+export type WireRejection = (typeof wireRejections)[number];
+
+/**
+ * The rules that only the JSON codec has: CBOR carries these values, and JSON text has no form
+ * for them. Every other rule holds for every codec.
+ */
+export const jsonOnlyWireRejections = ["non-finite"] as const satisfies readonly WireRejection[];
+
+/** A rule that only the JSON codec has */
+export type JsonOnlyWireRejection = (typeof jsonOnlyWireRejections)[number];
+
+/** The steps from the value given to a codec to one inside it: indices and keys */
+export type WirePath = readonly (string | number)[];
+
+const WIRE_MESSAGES = {
+    map: "a Map, which has no form on the wire: send a plain object",
+    instance: "an instance of a class that is not a SurrealDB value",
+    symbol: "a symbol",
+    function: "a function",
+    "symbol-key": "an object with a symbol key, which the wire would drop",
+    cycle: "a value that contains itself",
+    "lone-surrogate": "text with a lone surrogate, which UTF-8 cannot carry",
+    "out-of-range": "a datetime outside the years -262143 to 262142, which the server holds",
+    "non-finite": "NaN or an infinite number, which JSON has no form for",
+} as const satisfies { readonly [Reason in WireRejection]: string };
+
+/** `path` as an accessor from the root, `$`: `$.people[2]["first name"]` */
+function renderWirePath(path: WirePath): string {
+    let out = "$";
+    for (const step of path) {
+        out +=
+            typeof step === "number"
+                ? `[${step}]`
+                : /^[A-Za-z_$][\w$]*$/.test(step)
+                  ? `.${step}`
+                  : `[${JSON.stringify(step)}]`;
+    }
+    return out;
+}
+
+/**
+ * Thrown before anything is written, when a value holds something the wire cannot represent.
+ * `reason` names the rule and `path` leads from the value given to the codec to the offending
+ * one. Nothing of the value has been sent.
+ */
+export class WireValueError extends UnsupportedValueError {
+    override name = "WireValueError";
+
+    /** The rule the value broke */
+    readonly reason: WireRejection;
+
+    /** The steps from the value given to the codec to the one that broke it */
+    readonly path: WirePath;
+
+    /** What the value was, where the rule alone does not say: a class's name, a symbol's */
+    readonly detail: string | undefined;
+
+    /** The path as an accessor from the root, `$`: `$.people[2]["first name"]` */
+    get at(): string {
+        return renderWirePath(this.path);
+    }
+
+    constructor(reason: WireRejection, path: WirePath, detail?: string) {
+        super(
+            `Cannot send ${WIRE_MESSAGES[reason]}${detail === undefined ? "" : ` (${detail})`} at ${renderWirePath(path)}`,
+        );
+        this.reason = reason;
+        this.path = Object.freeze([...path]);
+        this.detail = detail;
+    }
+}

@@ -1,3 +1,5 @@
+import { Tagged } from "@surrealdb/cbor";
+import { type WireRejection, WireValueError } from "../../errors.ts";
 import { fromBase64Url, toBase64Url } from "../../internal/base64.ts";
 import type { CodecOptions, ValueCodec } from "../../types/codec.ts";
 import { BoundExcluded, BoundIncluded } from "../../utils/range.ts";
@@ -33,6 +35,8 @@ import {
     Uuid,
 } from "../../value/index.ts";
 import type { SizedNumberKind } from "../../value/sized.ts";
+import { datetimeInRange } from "../cbor/checks.ts";
+import { isWellFormed, locate } from "../wire.ts";
 import {
     createBigDecimal,
     createBoundExcluded,
@@ -91,6 +95,74 @@ const sizedClass = (kind: SizedNumberKind): (new (value: never) => SizedNumber) 
     ];
 
 /**
+ * A refusal of the strict wire check on its way up from the offender. Each container it passes
+ * adds its step, so a value that is sent pays for no path, and the error is made once, at the
+ * root. It never leaves the codec.
+ */
+class Refusal {
+    /** The steps from the offender up to the root */
+    readonly steps: (string | number)[] = [];
+
+    /**
+     * @param reason The rule broken
+     * @param detail What the value was, where the rule alone does not say
+     * @param repeats For a cycle, how deep the container it repeats is
+     */
+    constructor(
+        readonly reason: WireRejection,
+        readonly detail?: string,
+        readonly repeats?: number,
+    ) {}
+
+    toError(): WireValueError {
+        const path = [...this.steps].reverse();
+        if (this.repeats === undefined) return new WireValueError(this.reason, path, this.detail);
+        const first = new WireValueError("cycle", path.slice(0, this.repeats)).at;
+        return new WireValueError("cycle", path, `it is the value at ${first}`);
+    }
+}
+
+/** Mark `container` as above what is written next, unless it is above already: a cycle */
+function enter(container: object, above: Map<object, number>, depth: number): void {
+    const repeats = above.get(container);
+    if (repeats !== undefined) throw new Refusal("cycle", undefined, repeats);
+    above.set(container, depth);
+}
+
+/** `value`, when UTF-8 can carry it */
+function text(value: string): string {
+    if (isWellFormed(value)) return value;
+    throw new Refusal("lone-surrogate");
+}
+
+/** A datetime's text, when the server holds it */
+function datetime(value: DateTime): string {
+    if (datetimeInRange(value.toCompact()[0])) return value.toISOString();
+    throw new Refusal("out-of-range", value.toISOString());
+}
+
+/**
+ * The containers of a value as the encoder steps through them, for `locate`, and every other
+ * value as a leaf: a set is its members at their indices, a record id its key, with no step of
+ * its own, as the encoder reports them. `locate` then finds only a cycle.
+ */
+function containers(value: unknown): unknown {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+    if (value instanceof Set) return new Tagged(0, [...value]);
+    if (value instanceof RecordId) return new Tagged(0, value.id);
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null ? value : 0;
+}
+
+/** The name of the class `value` is an instance of, for the message */
+function classOf(value: object): string {
+    // A type assertion at a boundary: any object may have a constructor, and its name is read
+    // only to be checked
+    const name = (value as { constructor?: { name?: unknown } }).constructor?.name;
+    return typeof name === "string" && name !== "" ? name : "an anonymous class";
+}
+
+/**
  * A codec for encoding and decoding SurrealQL values using the SQON Json format.
  */
 export class JsonCodec implements ValueCodec<unknown> {
@@ -107,9 +179,22 @@ export class JsonCodec implements ValueCodec<unknown> {
 
     /**
      * Encode a value tree to a SQON-J structure (JSON-safe plain object tree).
+     *
+     * What JSON cannot carry is refused before anything is returned, with a `WireValueError` that
+     * gives the path to it: the rules of the CBOR codec's strict check, and `NaN` and the
+     * infinities, which JSON text has no form for. A bigint is left as it is, for a writer that
+     * puts it in the text as the integer it is; `JSON.stringify` cannot.
      */
     encode<T>(data: T): unknown {
-        return this.#serialize(data);
+        try {
+            return this.#serialize(data, new Map(), 0);
+        } catch (error) {
+            if (error instanceof Refusal) throw error.toError();
+            // A cycle that starts deeper than the stack reaches is found by a walk with a stack
+            // of its own; anything else that overflows is thrown as it was
+            if (error instanceof RangeError) throw locate(data, containers) ?? error;
+            throw error;
+        }
     }
 
     /**
@@ -119,21 +204,41 @@ export class JsonCodec implements ValueCodec<unknown> {
         return this.#deserialize(data) as T;
     }
 
-    #serialize(input: unknown): unknown {
+    /**
+     * `input` as SQON-J.
+     *
+     * @param above The containers between the root and `input`, each with how deep it is, so
+     *   that a value which contains itself is refused rather than overflow the stack
+     * @param depth How many steps `input` is below the root
+     */
+    #serialize(input: unknown, above: Map<object, number>, depth: number): unknown {
         const value = this.#encodeValue(input);
         const wasEncoded = value !== input;
 
-        if (this.#isEncodePrimitive(value)) {
-            return value;
+        switch (typeof value) {
+            case "string":
+                return text(value);
+            case "number":
+                if (Number.isFinite(value)) return value;
+                throw new Refusal("non-finite", String(value));
+            case "boolean":
+            case "bigint":
+                return value;
+            case "undefined":
+                return createNone();
+            case "symbol":
+                throw new Refusal("symbol", String(value));
+            case "function":
+                throw new Refusal("function", value.name || undefined);
         }
-        if (value === undefined) {
-            return createNone();
-        }
+        // Null; the switch has written every other kind that is not an object
+        if (typeof value !== "object" || value === null) return value;
+
         if (value instanceof Date) {
-            return createDatetime(value.toISOString());
+            return createDatetime(datetime(new DateTime(value)));
         }
         if (value instanceof DateTime) {
-            return createDatetime(value.toISOString());
+            return createDatetime(datetime(value));
         }
         if (value instanceof Decimal) {
             return createDecimal(value.toString());
@@ -145,31 +250,41 @@ export class JsonCodec implements ValueCodec<unknown> {
             return createUuid(value.toString());
         }
         if (value instanceof RecordId) {
-            return createRecordId(value.table.name, this.#serialize(value.id));
+            return createRecordId(text(value.table.name), this.#serialize(value.id, above, depth));
         }
         if (value instanceof StringRecordId) {
-            return createStringRecordId(value.toString());
+            return createStringRecordId(text(value.toString()));
         }
         if (value instanceof RecordIdRange) {
             return createRecordId(
-                value.table.name,
-                createRange(this.#encodeBound(value.begin), this.#encodeBound(value.end)),
+                text(value.table.name),
+                createRange(
+                    this.#encodeBound(value.begin, above, depth),
+                    this.#encodeBound(value.end, above, depth),
+                ),
             );
         }
         if (value instanceof Table) {
-            return createTable(value.name);
+            return createTable(text(value.name));
         }
         if (value instanceof Range) {
-            return createRange(this.#encodeBound(value.begin), this.#encodeBound(value.end));
+            return createRange(
+                this.#encodeBound(value.begin, above, depth),
+                this.#encodeBound(value.end, above, depth),
+            );
         }
         if (value instanceof FileRef) {
-            return createFile(value.bucket, value.key);
+            return createFile(text(value.bucket), text(value.key));
         }
         if (value instanceof Future) {
-            return createFuture(value.body);
+            return createFuture(text(value.body));
         }
         if (value instanceof Uint8Array) {
             return createBytes(toBase64Url(value));
+        }
+        if (value instanceof ArrayBuffer) {
+            // CBOR carries an ArrayBuffer as bytes, and so does JSON, where 2.x wrote `{}`
+            return createBytes(toBase64Url(new Uint8Array(value)));
         }
         if (value instanceof Geometry) {
             return createGeometry(value.toJSON());
@@ -190,44 +305,81 @@ export class JsonCodec implements ValueCodec<unknown> {
             return createBigDecimal(value.toString());
         }
         if (value instanceof Regex) {
-            return createRegex(value.pattern);
+            return createRegex(text(value.pattern));
         }
         if (value instanceof SizedNumber) {
             return createSized(value.kind, this.#encodeSized(value.value));
         }
         if (value instanceof Set) {
-            return createSet([...value].map((v) => this.#serialize(v)));
+            return createSet(this.#serializeItems([...value], value, above, depth));
+        }
+        if (Array.isArray(value)) {
+            return this.#serializeItems(value, value, above, depth);
+        }
+        if (value instanceof Map) {
+            throw new Refusal("map");
         }
 
-        switch (Object.getPrototypeOf(value)) {
-            case Array.prototype:
-                return (value as unknown[]).map((v) => this.#serialize(v));
-            case Map.prototype: {
-                return Object.fromEntries(
-                    Array.from((value as Map<string, unknown>).entries())
-                        .map(([k, v]) => [k, this.#serialize(v)])
-                        .filter(([, encoded]) => encoded !== undefined),
-                );
-            }
-            case Object.prototype: {
-                const obj = value as Record<string, unknown>;
-                const result: Record<string, unknown> = {};
-                let escaped = false;
+        const proto = Object.getPrototypeOf(value);
+        if (proto !== Object.prototype && proto !== null) {
+            throw new Refusal("instance", classOf(value));
+        }
 
-                for (const key in obj) {
-                    const encoded = this.#serialize(obj[key]);
+        // A type assertion at a boundary: a plain object is a record of its own string keys
+        const obj = value as Record<string, unknown>;
+        const symbols = Object.getOwnPropertySymbols(obj);
+        if (symbols.length > 0) throw new Refusal("symbol-key", String(symbols[0]));
 
-                    if (encoded !== undefined) {
-                        result[key] = encoded;
-                        if (!wasEncoded && key[0] === "$") escaped = true;
-                    }
+        const result: Record<string, unknown> = {};
+        let escaped = false;
+        enter(obj, above, depth);
+        let key = "";
+        try {
+            for (key of Object.keys(obj)) {
+                if (!isWellFormed(key)) throw new Refusal("lone-surrogate", "in a key");
+                const encoded = this.#serialize(obj[key], above, depth + 1);
+                if (key === "__proto__") {
+                    // A key named `__proto__` is a key: assigning it would set the prototype
+                    Object.defineProperty(result, key, {
+                        value: encoded,
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                    });
+                } else {
+                    result[key] = encoded;
                 }
-
-                return escaped ? createObject(result) : result;
+                if (!wasEncoded && key[0] === "$") escaped = true;
             }
+        } catch (error) {
+            if (error instanceof Refusal) error.steps.push(key);
+            throw error;
+        } finally {
+            above.delete(obj);
         }
 
-        return value;
+        return escaped ? createObject(result) : result;
+    }
+
+    /** The members of an array or a set, each at its index */
+    #serializeItems(
+        items: readonly unknown[],
+        container: object,
+        above: Map<object, number>,
+        depth: number,
+    ): unknown[] {
+        enter(container, above, depth);
+        const out: unknown[] = new Array(items.length);
+        let i = 0;
+        try {
+            for (; i < items.length; i++) out[i] = this.#serialize(items[i], above, depth + 1);
+        } catch (error) {
+            if (error instanceof Refusal) error.steps.push(i);
+            throw error;
+        } finally {
+            above.delete(container);
+        }
+        return out;
     }
 
     /** A number within ±2^53 as itself, and anything JSON cannot hold as a string */
@@ -241,25 +393,15 @@ export class JsonCodec implements ValueCodec<unknown> {
         return Number.isFinite(value) ? value : String(value);
     }
 
-    #encodeBound(bound: unknown): unknown {
+    #encodeBound(bound: unknown, above: Map<object, number>, depth: number): unknown {
         if (bound instanceof BoundIncluded) {
-            return createBoundIncluded(this.#serialize(bound.value));
+            return createBoundIncluded(this.#serialize(bound.value, above, depth));
         }
         if (bound instanceof BoundExcluded) {
-            return createBoundExcluded(this.#serialize(bound.value));
+            return createBoundExcluded(this.#serialize(bound.value, above, depth));
         }
 
         return null;
-    }
-
-    #isEncodePrimitive(value: unknown): boolean {
-        return (
-            value === null ||
-            typeof value === "boolean" ||
-            typeof value === "string" ||
-            typeof value === "number" ||
-            typeof value === "bigint"
-        );
     }
 
     #deserialize(input: unknown): unknown {
@@ -276,8 +418,8 @@ export class JsonCodec implements ValueCodec<unknown> {
         if (isObject(obj)) {
             return Object.fromEntries(
                 Object.entries(obj.$object)
-                    .map(([k, v]) => [k, this.#deserialize(v)])
-                    .filter(([, decoded]) => decoded !== undefined),
+                    // A field that is NONE stays, as undefined: it is not an absent key
+                    .map(([k, v]) => [k, this.#deserialize(v)]),
             );
         }
         if (isNone(obj)) {
@@ -359,8 +501,8 @@ export class JsonCodec implements ValueCodec<unknown> {
         return this.#decodeValue(
             Object.fromEntries(
                 Object.entries(obj)
-                    .map(([k, v]) => [k, this.#deserialize(v)])
-                    .filter(([, decoded]) => decoded !== undefined),
+                    // A field that is NONE stays, as undefined: it is not an absent key
+                    .map(([k, v]) => [k, this.#deserialize(v)]),
             ),
         );
     }
@@ -387,7 +529,8 @@ export class JsonCodec implements ValueCodec<unknown> {
     }
 
     #resolveSpecDate(v: string): unknown {
-        return this.#options.useNativeDates ? new Date(v) : new DateTime(v);
+        // Read by the server's rule either way, which `new Date` is not
+        return this.#options.useNativeDates ? new DateTime(v).toDate() : new DateTime(v);
     }
 
     #encodeValue(v: unknown): unknown {

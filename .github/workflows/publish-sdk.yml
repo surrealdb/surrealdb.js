@@ -29,7 +29,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -49,7 +49,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -78,7 +78,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -110,7 +110,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -118,10 +118,14 @@ jobs:
       - name: Install dependencies
         run: bun ci
 
-      # The sources import @surrealdb/sqon through the workspace symlink. JSR rewrites
-      # that import to npm:@surrealdb/sqon@^<version>, but reads the built package first.
+      # JSR reads the built @surrealdb/sqon and @surrealdb/connection packages to resolve
+      # the core's imports of them. The entries' imports of `surrealdb` resolve to the
+      # source through the import map in packages/sdk/jsr.json.
       - name: Build SQON
         run: bun run build:sqon
+
+      - name: Build the connection machine
+        run: bun run build:connection
 
       # The version comes from package.json, so jsr.json never needs a version bump.
       - name: Dry run JSR publish
@@ -142,7 +146,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -177,7 +181,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.2.21
+          bun-version: 1.4.5
 
       - name: Code Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -187,6 +191,9 @@ jobs:
 
       - name: Build SQON
         run: bun run build:sqon
+
+      - name: Build the connection machine
+        run: bun run build:connection
 
       - name: Publish to JSR
         working-directory: packages/sdk

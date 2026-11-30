@@ -1,198 +1,130 @@
-import { SurrealWasmEngine } from "@surrealdb/wasm-native";
-import { ConnectionUnavailableError } from "surrealdb";
-import { initializeLibrary, readNotifications } from "../common";
-import {
-    type ConnectRequest,
-    type ExecuteRequest,
-    type ExportSqlRequest,
-    type FrameReply,
-    type FrameRequest,
-    type ImportSqlRequest,
-    type QueryStreamRequest,
-    type RequestMessage,
-    RequestType,
-    ResponseType,
-} from "./worker-contract";
+/**
+ * The worker script of `WasmEngine.layerWorker`: the WebAssembly engine, run in a Web Worker.
+ *
+ * It imports nothing from Effect, directly or through what it imports (decision 4), which
+ * `bun run v3:imports` checks by following every import from this file. It answers the requests
+ * of `protocol.ts`, one engine per worker, and is pulled, never pushed: the next notification and
+ * the next frame of a query are read from the engine only when the layer asks for them.
+ *
+ * It throws nothing to its host: a failure of the engine is answered as the failure of the
+ * request that met it, in text, since an error object does not survive every structured clone.
+ */
+import init, { type ConnectionOptions, SurrealWasmEngine } from "@surrealdb/wasm-native";
+import type {
+    Answers,
+    FrameReply,
+    FrameRequest,
+    RequestKind,
+    WorkerReply,
+    WorkerRequest,
+} from "./protocol.ts";
 
-let instance: SurrealWasmEngine | undefined;
-let cancelNotifications: (() => Promise<void>) | undefined;
-let abortController: AbortController | undefined;
+let engine: SurrealWasmEngine | undefined;
+let notifications: ReadableStreamDefaultReader<unknown> | undefined;
 
-async function handleConnect(request: ConnectRequest): Promise<void> {
-    abortController?.abort();
-    await cancelNotifications?.();
-    instance?.free();
+const textOf = (error: unknown): string =>
+    error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
-    await initializeLibrary();
+const reply = (message: WorkerReply, transfer: Array<Transferable> = []): void => {
+    self.postMessage(message, { transfer });
+};
 
-    instance = await SurrealWasmEngine.connect(request.url, request.options);
+const closed = "the engine is not open";
 
-    abortController = new AbortController();
-    cancelNotifications = readNotifications(
-        instance,
-        (data) => {
-            self.postMessage(
-                { type: ResponseType.NOTIFICATION, data },
-                { transfer: [data.buffer as ArrayBuffer] },
-            );
-        },
-        abortController.signal,
-    );
-}
+/** A chunk of one of the engine's streams, which are typed as any value. */
+const bytesOf = (value: unknown): Uint8Array | undefined =>
+    value instanceof Uint8Array ? value : undefined;
 
-async function handleExecute(request: ExecuteRequest): Promise<Uint8Array> {
-    if (!instance) {
-        throw new ConnectionUnavailableError();
-    }
+const connect = async (endpoint: string, options: ConnectionOptions | undefined) => {
+    await close();
+    await init();
+    engine = await SurrealWasmEngine.connect(endpoint, options);
+    notifications = engine.notifications().getReader();
+    return SurrealWasmEngine.version();
+};
 
-    return instance.execute(request.payload);
-}
+const close = async () => {
+    const reader = notifications;
+    const opened = engine;
+    notifications = undefined;
+    engine = undefined;
+    await reader?.cancel().catch(() => undefined);
+    await opened?.close().catch(() => undefined);
+    opened?.free();
+};
+
+const nextNotification = async (): Promise<Uint8Array | null> => {
+    if (notifications === undefined) return null;
+    const { done, value } = await notifications.read();
+    if (done) return null;
+    return bytesOf(value) ?? null;
+};
 
 /**
- * Open a streaming query and serve its frames over the request's channel.
- *
- * Returning is what tells the caller the query opened, so a failure from before
- * execution began — a denied capability, a parse error, an unknown transaction —
- * is reported as this request failing rather than as a frame.
- *
- * After that the channel answers one frame per request, so the reader's pace is
- * the query's pace. The module buffers a single frame, so a reader that stops
- * asking stops the scan, and one that cancels abandons the query.
+ * Serves the frames of one query on its port, one for each pull. A cancel can come while a read
+ * is in flight, so `ended` keeps the port quiet after it.
  */
-async function handleQueryStream(request: QueryStreamRequest): Promise<void> {
-    if (!instance) {
-        throw new ConnectionUnavailableError();
-    }
-
-    const reader = (await instance.query_stream(request.payload)).getReader();
-    const port = request.port;
-
-    // Pulls never overlap each other: the reader asks for the next frame only
-    // once it has the previous. A cancel does overlap, though — it is sent as
-    // soon as a consumer walks away, which can be while a read is still in
-    // flight — so `closed` guards the port against the read that lands after.
-    let closed = false;
-
-    const shutdown = async () => {
-        if (closed) return;
-        closed = true;
-        await reader.cancel().catch(() => {});
+const serve = (reader: ReadableStreamDefaultReader<unknown>, port: MessagePort): void => {
+    let ended = false;
+    const end = (last: FrameReply | undefined) => {
+        if (ended) return;
+        ended = true;
+        if (last !== undefined) port.postMessage(last);
         port.close();
     };
-
     port.onmessage = async (event: MessageEvent) => {
-        const message = event.data as FrameRequest;
-
-        if ("cancel" in message) {
-            await shutdown();
+        // type assertion: the layer posts only frame requests on this port.
+        const request = event.data as FrameRequest;
+        if (request.kind === "cancel") {
+            end(undefined);
+            await reader.cancel().catch(() => undefined);
             return;
         }
-
         try {
             const { done, value } = await reader.read();
-
-            if (closed) return;
-
-            if (done) {
-                closed = true;
-                port.postMessage({ done: true } satisfies FrameReply);
-                port.close();
-                return;
-            }
-
-            port.postMessage({ value } satisfies FrameReply, [value.buffer as ArrayBuffer]);
+            if (ended) return;
+            const bytes = bytesOf(value);
+            if (done) return end({ kind: "done" });
+            if (bytes === undefined) return end({ kind: "error", error: "a frame is not bytes" });
+            port.postMessage({ kind: "frame", value: bytes } satisfies FrameReply, [bytes.buffer]);
         } catch (error) {
-            if (closed) return;
-            closed = true;
-            port.postMessage({
-                error: error instanceof Error ? error : new Error(String(error)),
-            } satisfies FrameReply);
-            port.close();
+            end({ kind: "error", error: textOf(error) });
         }
     };
-}
+};
 
-async function handleImportSql(request: ImportSqlRequest): Promise<void> {
-    if (!instance) {
-        throw new ConnectionUnavailableError();
-    }
-
-    return instance.import(request.data);
-}
-
-async function handleExportSql(request: ExportSqlRequest): Promise<string> {
-    if (!instance) {
-        throw new ConnectionUnavailableError();
-    }
-
-    return instance.export(request.options);
-}
-
-async function handleClose(): Promise<void> {
-    abortController?.abort();
-    await cancelNotifications?.();
-    cancelNotifications = undefined;
-    abortController = undefined;
-    instance?.free();
-    instance = undefined;
-}
-
-// Subscribe to incoming requests
-self.addEventListener("message", async (event) => {
-    const message = event.data as RequestMessage;
-
-    try {
-        let result: unknown;
-
-        switch (message.type) {
-            case RequestType.CONNECT: {
-                result = await handleConnect(message.data);
-                break;
-            }
-
-            case RequestType.EXECUTE: {
-                result = await handleExecute(message.data);
-                break;
-            }
-
-            case RequestType.QUERY_STREAM: {
-                result = await handleQueryStream(message.data);
-                break;
-            }
-
-            case RequestType.IMPORT_SQL: {
-                result = await handleImportSql(message.data);
-                break;
-            }
-
-            case RequestType.EXPORT_SQL: {
-                result = await handleExportSql(message.data);
-                break;
-            }
-
-            case RequestType.CLOSE: {
-                await handleClose();
-                result = undefined;
-                break;
-            }
+const answer = async (request: WorkerRequest): Promise<Answers[RequestKind]> => {
+    switch (request.kind) {
+        case "connect":
+            return connect(request.endpoint, request.options);
+        case "close":
+            await close();
+            return null;
+        case "notification":
+            return nextNotification();
+        case "execute": {
+            if (engine === undefined) return Promise.reject(closed);
+            return engine.execute(request.payload);
         }
+        case "query-stream": {
+            if (engine === undefined) return Promise.reject(closed);
+            const stream: ReadableStream<unknown> = await engine.query_stream(request.payload);
+            serve(stream.getReader(), request.port);
+            return null;
+        }
+    }
+};
 
-        self.postMessage(
-            {
-                id: message.id,
-                type: ResponseType.RESPONSE,
-                data: result,
-            },
-            result instanceof Uint8Array ? { transfer: [result.buffer as ArrayBuffer] } : undefined,
+self.addEventListener("message", async (event: MessageEvent) => {
+    // type assertion: the layer posts only the requests of `protocol.ts` to this worker.
+    const request = event.data as WorkerRequest;
+    try {
+        const value = await answer(request);
+        reply(
+            { id: request.id, ok: true, value },
+            value instanceof Uint8Array ? [value.buffer] : [],
         );
     } catch (error) {
-        self.postMessage({
-            id: message.id,
-            type: ResponseType.ERROR,
-            error: error instanceof Error ? error : new Error(String(error)),
-        });
+        reply({ id: request.id, ok: false, error: textOf(error) });
     }
 });
-
-// Signal that the worker is ready
-self.postMessage({ type: ResponseType.READY });

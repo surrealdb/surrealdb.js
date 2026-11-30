@@ -1,0 +1,20 @@
+{
+    // The same type tests, checked against the built declaration files: what a consumer sees.
+    // Run `bun run build:connection` and `bun run build:sdk` first. The engines' entries stay on
+    // their source: their declarations are built by `build:node` and `build:wasm`, which this
+    // check does not ask for, and they read the core through `surrealdb`, which is mapped to
+    // the built declarations here.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "paths": {
+            "surrealdb/testing": ["../../../sdk/dist/testing.d.ts"],
+            "surrealdb/promise": ["../../../sdk/dist/promise.d.ts"],
+            "surrealdb/schema": ["../../../sdk/dist/schema.d.ts"],
+            "surrealdb": ["../../../sdk/dist/index.d.ts"],
+            "@surrealdb/node": ["../../../node/src-ts/index.ts"],
+            "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
+            "@surrealdb/connection": ["../../../connection/dist/connection.d.ts"]
+        }
+    },
+    "include": ["**/*.ts"]
+}

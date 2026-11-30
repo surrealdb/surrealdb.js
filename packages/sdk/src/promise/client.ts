@@ -1,0 +1,701 @@
+/**
+ * `SurrealClient`: the client of the core, run by one `ManagedRuntime` (decision 14). There is no
+ * second implementation: each method runs the core's own operation and settles a Promise from its
+ * exit (`run.ts`), and each stream is an async iterable (`iterate.ts`).
+ *
+ * The client's layer is built in a scope of the facade's own, on that runtime, and not as the
+ * runtime's layer. Closing then goes in the order decision 22 needs: first new calls are refused,
+ * then the client's scope closes, so the connection settles every call in flight with its own
+ * error and every session, stream and live query ends, then those calls are awaited, and only
+ * then is the runtime disposed. A runtime made from the layer would interrupt the calls in flight
+ * before the connection could tell them what happened to them.
+ */
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import {
+    Auth,
+    type Capability,
+    type Connection,
+    type HttpConfig,
+    type HttpUrl,
+    type LiveHandle,
+    type ServerFeature,
+    type Session,
+    type StartupFailure,
+    Surreal,
+    SurrealAuthResolverError,
+    type SurrealConfig,
+    type SurrealError,
+    type TransactionHandle,
+    type TransactionOptions,
+    type WebSocketConfig,
+    type WebSocketUrl,
+} from "surrealdb";
+import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
+import {
+    type AnySurrealError,
+    type CallOptions,
+    isSurrealError,
+    provided,
+    providedStream,
+    Runner,
+    Shared,
+    type SurrealPromise,
+    settle,
+    Thrown,
+} from "./run.ts";
+import type {
+    LiveSubscription,
+    MissingService,
+    PromiseAuth,
+    PromiseClient,
+    PromiseQueryable,
+    PromiseSessionHandle,
+} from "./types.ts";
+
+// ---------------------------------------------------------------------------------------------
+// Options
+// ---------------------------------------------------------------------------------------------
+
+/** A method's options, parted into the facade's own and the operation's. */
+interface Parted {
+    readonly call: CallOptions;
+    /** What the operation takes, or nothing when only `signal` and `timeout` were given. */
+    readonly rest: object | undefined;
+}
+
+/** `F`, with a field given as `undefined` absent. */
+type Overlaid<O, F> = Omit<O, keyof F> & { readonly [K in keyof F]?: Exclude<F[K], undefined> };
+
+/** True when an object is a plain one, whose options are all its own fields. */
+const isPlain = (value: object): boolean => {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+};
+
+/**
+ * `options` with `fields` in place of its own, and a field given as `undefined` left out.
+ *
+ * Never a copy: a copy holds only the fields it can list, so it would lose a decoder that is a
+ * getter of a class, one inherited, or an own field that is not enumerable, and a getter that
+ * reads a private field fails on a copy (review findings F09 and N07). The core reads each option
+ * by its name, so it is given a view of the caller's own object, with `fields` in front.
+ *
+ * The view is a proxy with a target of its own, an empty object that is never frozen, and every
+ * trap reads the caller's object or `fields` by name. A proxy over the caller's object would be
+ * bound by its invariants: of a frozen object it could neither hide `signal` nor give another
+ * `auth`, and each read of such a field would throw a `TypeError` (finding A-R12). So every field
+ * the view lists is configurable, which an extensible target allows.
+ */
+/**
+ * The fields of an options object: its own, then those of its prototypes up to a plain object's,
+ * each once. The prototype of a class lists its methods and `constructor`, which are no options:
+ * only its getters are taken from it.
+ */
+const listed = (options: object): ReadonlyArray<string | symbol> => {
+    const keys = new Set<string | symbol>(Reflect.ownKeys(options));
+    for (
+        let prototype: object | null = Reflect.getPrototypeOf(options);
+        prototype !== null && prototype !== Object.prototype;
+        prototype = Reflect.getPrototypeOf(prototype)
+    ) {
+        for (const key of Reflect.ownKeys(prototype)) {
+            const descriptor = Reflect.getOwnPropertyDescriptor(prototype, key);
+            if (
+                descriptor !== undefined &&
+                (descriptor.get !== undefined || typeof descriptor.value !== "function")
+            ) {
+                keys.add(key);
+            }
+        }
+    }
+    return [...keys];
+};
+
+const overlay = <O extends object, F extends object>(options: O, fields: F): Overlaid<O, F> => {
+    const own = (key: PropertyKey): key is string =>
+        typeof key === "string" && Object.hasOwn(fields, key);
+    const given = (key: string): boolean => Reflect.get(fields, key) !== undefined;
+    return new Proxy(Object.create(null), {
+        get: (_view, key) =>
+            own(key) ? Reflect.get(fields, key) : Reflect.get(options, key, options),
+        has: (_view, key) => (own(key) ? given(key) : Reflect.has(options, key)),
+        // The caller's fields, its own and those it inherits, but those `fields` hides, then
+        // each field of `fields` given. An inherited field, such as a getter of a class, is
+        // listed as the view's own, so that a reader that lists the options finds it too.
+        ownKeys: () => [
+            ...listed(options).filter((key) => !own(key)),
+            ...Reflect.ownKeys(fields).filter((key) => own(key) && given(key)),
+        ],
+        getOwnPropertyDescriptor: (_view, key) => {
+            if (own(key) ? !given(key) : !listed(options).includes(key)) return undefined;
+            const descriptor = own(key)
+                ? undefined
+                : Reflect.getOwnPropertyDescriptor(options, key);
+            return {
+                value: own(key) ? Reflect.get(fields, key) : Reflect.get(options, key, options),
+                writable: false,
+                // An own field keeps whether it is listed; an inherited one is listed.
+                enumerable: descriptor?.enumerable ?? true,
+                configurable: true,
+            };
+        },
+        getPrototypeOf: () => Reflect.getPrototypeOf(options),
+        // The view is read, never written.
+        set: () => false,
+        defineProperty: () => false,
+        deleteProperty: () => false,
+    }) as Overlaid<O, F>; // type assertion: the view has every field of `options` but those of `fields`, which it reads from `fields`
+};
+
+/** The facade's own options, which the core is not given. */
+const callFields = { signal: undefined, timeout: undefined } as const;
+
+const part = (options: (CallOptions & object) | undefined): Parted => {
+    if (options === undefined) return { call: {}, rest: undefined };
+    const call = { signal: options.signal, timeout: options.timeout };
+    // A plain object that holds only `signal` and `timeout`, enumerable or not, is no options.
+    const onlyCall =
+        isPlain(options) &&
+        Reflect.ownKeys(options).every((key) => key === "signal" || key === "timeout");
+    return { call, rest: onlyCall ? undefined : overlay(options, callFields) };
+};
+
+/**
+ * A core operation as it is at run time: one function, whichever of its forms the caller's type
+ * chose. The facade's own forms give each caller its exact type, and the type tests compare each
+ * with the core's.
+ *
+ * Not checked here (decision 32, finding F05): the facade calls the core by name, so the compiler
+ * does not read the core's body through this function or through the casts to the public types
+ * below. Those casts state the facade's types; what holds them to the core's are the equality
+ * tests of `typecheck/promise/surface.ts`, which compare each form's success and error union with
+ * the core's declared ones, and the core's own check of each body against what it declares.
+ */
+type Operation<A> = (this: unknown, ...args: ReadonlyArray<unknown>) => A;
+
+const operation = <A>(target: object, name: string): Operation<A> =>
+    Reflect.get(target, name) as Operation<A>; // type assertion: every name passed is an operation of the core's `Queryable` or `Session`, whose overloads are one function at run time; the body behind the name is not checked here (see above)
+
+/** Calls an operation with its positional arguments, and the options when there are any. */
+const call = <A>(target: object, name: string, positional: ReadonlyArray<unknown>, rest?: object) =>
+    operation<A>(target, name).apply(
+        target,
+        rest === undefined ? [...positional] : [...positional, rest],
+    );
+
+/**
+ * The core's `Auth` for what the facade takes. A function becomes a credentials provider, asked
+ * each time the core asks it, and a throw or a rejection becomes `SurrealAuthResolverError`.
+ */
+const authOf = (auth: PromiseAuth): Auth =>
+    typeof auth === "function"
+        ? Auth.provider(
+              Effect.tryPromise({
+                  try: () => Promise.resolve(auth()),
+                  catch: (cause) => new SurrealAuthResolverError({ cause }),
+              }),
+          )
+        : auth;
+
+/** Options whose `auth` the facade takes, with the core's `Auth` in its place. */
+const withAuth = <O extends { readonly auth?: PromiseAuth | undefined }>(
+    options: O,
+): Overlaid<O, { readonly auth: Auth | undefined }> =>
+    overlay(options, { auth: options.auth === undefined ? undefined : authOf(options.auth) });
+
+type AnyEffect = Effect.Effect<unknown, SurrealError>;
+type AnyStream = Stream.Stream<unknown, SurrealError>;
+
+// ---------------------------------------------------------------------------------------------
+// The calls a session and a transaction share
+// ---------------------------------------------------------------------------------------------
+
+class QueryableFacade {
+    constructor(
+        protected readonly target: object,
+        protected readonly runner: Runner,
+    ) {}
+
+    /** Runs one operation that answers with an Effect. */
+    protected one(
+        name: string,
+        positional: ReadonlyArray<unknown>,
+        options?: CallOptions & object,
+    ): SurrealPromise<unknown, SurrealError> {
+        const { call: own, rest } = part(options);
+        const target = this.target;
+        return this.runner.run(
+            provided(Effect.suspend(() => call<AnyEffect>(target, name, positional, rest))),
+            own,
+        );
+    }
+
+    /** Opens one operation that answers with a Stream. */
+    protected many(
+        name: string,
+        positional: ReadonlyArray<unknown>,
+        options?: CallOptions & object,
+    ): SurrealIterable<unknown, SurrealError> {
+        const { call: own, rest } = part(options);
+        const target = this.target;
+        return iterate(
+            this.runner,
+            providedStream(Stream.suspend(() => call<AnyStream>(target, name, positional, rest))),
+            own,
+        );
+    }
+
+    readonly execute = (
+        statement: object,
+        args: ReadonlyArray<unknown>,
+        options?: CallOptions,
+    ): SurrealPromise<unknown, SurrealError> => this.one("execute", [statement, ...args], options);
+
+    readonly query = (query: unknown, options?: CallOptions & object) =>
+        this.one("query", [query], options);
+    readonly queryRows = (query: unknown, options?: CallOptions & object) =>
+        this.many("queryRows", [query], options);
+    readonly gql = (query: unknown, options?: CallOptions & object) =>
+        this.one("gql", [query], options);
+    readonly queryAnswers = (query: unknown, options?: CallOptions & object) =>
+        this.one("queryAnswers", [query], options);
+    readonly queryTraced = (query: unknown, options?: CallOptions & object) =>
+        this.one("queryTraced", [query], options);
+    readonly queryStream = (query: unknown, options?: CallOptions & object) =>
+        this.many("queryStream", [query], options);
+    readonly auth = (options?: CallOptions & object) => this.one("auth", [], options);
+    readonly select = (what: unknown, options?: CallOptions & object) =>
+        this.one("select", [what], options);
+    readonly create = (what: unknown, options?: CallOptions & object) =>
+        this.one("create", [what], options);
+    readonly upsert = (what: unknown, options?: CallOptions & object) =>
+        this.one("upsert", [what], options);
+    readonly update = (what: unknown, options?: CallOptions & object) =>
+        this.one("update", [what], options);
+    readonly insert = (into: unknown, options?: CallOptions & object) =>
+        this.one("insert", [into], options);
+    readonly delete = (what: unknown, options?: CallOptions & object) =>
+        this.one("delete", [what], options);
+    readonly relate = (from: unknown, edge: unknown, to: unknown, options?: CallOptions & object) =>
+        this.one("relate", [from, edge, to], options);
+    readonly run = (name: string, args?: ReadonlyArray<unknown>, options?: CallOptions & object) =>
+        this.one(
+            "run",
+            options === undefined && args === undefined ? [name] : [name, args ?? []],
+            options,
+        );
+}
+
+/** The facade of a queryable, under its public type. */
+const queryable = <S>(facade: QueryableFacade): PromiseQueryable<S> =>
+    facade as unknown as PromiseQueryable<S>; // type assertion: the facade's methods take every form of `PromiseQueryable` and run the core's operation of the same name, which the type tests and the unit tests compare; the core's body is not checked here (see `Operation`)
+
+// ---------------------------------------------------------------------------------------------
+// Live queries
+// ---------------------------------------------------------------------------------------------
+
+class Subscription {
+    #killed: Promise<void> | undefined;
+
+    constructor(
+        private readonly handle: LiveHandle<unknown, SurrealError>,
+        private readonly runner: Runner,
+        private readonly scope: Scope.Closeable,
+        private readonly signal: AbortSignal | undefined,
+    ) {}
+
+    readonly id = (options?: CallOptions): SurrealPromise<unknown, never> =>
+        this.runner.run(this.handle.id.current, options);
+
+    readonly ids = (options?: CallOptions): SurrealIterable<unknown, never> =>
+        iterate(this.runner, this.handle.id.changes, options);
+
+    [Symbol.asyncIterator](): AsyncIterator<unknown> {
+        if (this.#killed !== undefined) return ended();
+        return new Loop(this.runner, this.handle.events, { signal: this.signal }, this.kill);
+    }
+
+    /** Closes the query's scope, which kills it. It never rejects, and runs once. */
+    readonly kill = (): Promise<void> => {
+        if (this.#killed === undefined) {
+            this.#killed = this.runner.release(this.scope);
+        }
+        return this.#killed;
+    };
+
+    [Symbol.asyncDispose](): Promise<void> {
+        return this.kill();
+    }
+}
+
+const subscription = <A, E>(facade: Subscription): LiveSubscription<A, E> =>
+    facade as unknown as LiveSubscription<A, E>; // type assertion: the decoder's type of the events, which run time does not carry; the operation decoded them with it
+
+/** Opens a scope under `runner`'s, and an Effect that needs one in it, closing it if that fails. */
+const scoped = <A>(
+    runner: Runner,
+    open: Effect.Effect<A, SurrealError, Scope.Scope>,
+): Effect.Effect<{ readonly scope: Scope.Closeable; readonly value: A }, SurrealError> =>
+    Effect.gen(function* () {
+        const scope = yield* Scope.fork(runner.scope, "sequential");
+        const value = yield* open.pipe(
+            Scope.provide(scope),
+            Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+        );
+        return { scope, value };
+    });
+
+// ---------------------------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------------------------
+
+class SessionFacade extends QueryableFacade {
+    constructor(
+        protected readonly session: Session,
+        runner: Runner,
+    ) {
+        super(session, runner);
+    }
+
+    readonly use = (target: object, options?: CallOptions) => this.one("use", [target], options);
+    readonly set = (name: string, value: unknown, options?: CallOptions) =>
+        this.one("set", [name, value], options);
+    readonly unset = (name: string, options?: CallOptions) => this.one("unset", [name], options);
+    readonly signin = (credentials: object, options?: CallOptions) =>
+        this.one("signin", [credentials], options);
+    readonly signup = (credentials: object, options?: CallOptions) =>
+        this.one("signup", [credentials], options);
+    readonly authenticate = (token: unknown, options?: CallOptions) =>
+        this.one("authenticate", [token], options);
+    readonly invalidate = (options?: CallOptions) =>
+        this.runner.run(this.session.invalidate, options);
+    readonly reset = (options?: CallOptions) => this.runner.run(this.session.reset, options);
+    readonly revoke = (tokens?: object, options?: CallOptions) =>
+        this.one("revoke", tokens === undefined ? [] : [tokens], options);
+    readonly pgsql = (statements: unknown, options?: CallOptions & object) =>
+        this.one("pgsql", [statements], options);
+    readonly mysql = (statements: unknown, options?: CallOptions & object) =>
+        this.one("mysql", [statements], options);
+
+    /** The session on the server, read from the core's session each time. */
+    get id(): unknown {
+        return this.session.id;
+    }
+    readonly namespace = (options?: CallOptions) =>
+        this.runner.run(this.session.namespace, options);
+    readonly database = (options?: CallOptions) => this.runner.run(this.session.database, options);
+    readonly variables = (options?: CallOptions) =>
+        this.runner.run(this.session.variables, options);
+    readonly accessToken = (options?: CallOptions) =>
+        this.runner.run(this.session.accessToken, options);
+    readonly closed = (options?: CallOptions) => this.runner.run(this.session.closed, options);
+
+    /** A copy of this session in a scope of its own, which `close` on the handle closes. */
+    readonly fork = (options?: CallOptions) => {
+        const runner = this.runner;
+        const session = this.session;
+        return runner
+            .run(scoped(runner, provided(Effect.suspend(() => session.fork))), options)
+            .then(
+                ({ scope, value }): PromiseSessionHandle<never> =>
+                    sessionHandle(new SessionHandleFacade(value, runner.within(scope), scope)),
+            );
+    };
+    readonly transaction = (queries: ReadonlyArray<unknown>, options?: CallOptions & object) =>
+        this.one("transaction", [queries], options);
+
+    readonly withTransaction = <A>(
+        body: (tx: PromiseQueryable<never>, signal: AbortSignal) => PromiseLike<A>,
+        options?: TransactionOptions & CallOptions,
+    ) => {
+        // Read by name, as `part` does: `retryConflicts` may be a getter of a class.
+        const own: CallOptions = { signal: options?.signal, timeout: options?.timeout };
+        const rest: TransactionOptions = options === undefined ? {} : overlay(options, callFields);
+        const runner = this.runner;
+        const session = this.session;
+        const inBody = <Region>(tx: TransactionHandle<Region>) =>
+            Effect.flatMap(Effect.context<never>(), (context) =>
+                Effect.tryPromise({
+                    try: (signal) =>
+                        Promise.resolve(
+                            body(queryable(new QueryableFacade(tx, runner.with(context))), signal),
+                        ),
+                    catch: (thrown): AnySurrealError | Thrown =>
+                        isSurrealError(thrown) ? thrown : new Thrown(thrown),
+                }),
+            );
+        return runner.run(
+            provided(Effect.suspend(() => session.withTransaction((tx) => inBody(tx), rest))),
+            own,
+        );
+    };
+
+    readonly live = (what: unknown, options?: CallOptions & object) =>
+        this.#live("live", what, options);
+    readonly liveOf = (id: unknown, options?: CallOptions & object) =>
+        this.#live("liveOf", id, options);
+
+    #live(name: "live" | "liveOf", what: unknown, options?: CallOptions & object) {
+        const { call: own, rest } = part(options);
+        const runner = this.runner;
+        const session = this.session;
+        const signal = own.signal;
+        // The subscription the caller's signal kills, once there is one.
+        let opened: Subscription | undefined;
+        const abort = (): void => {
+            void opened?.kill();
+        };
+        // The listener belongs to the query's scope: whoever closes it, `kill()`, the session or
+        // the client, removes it (review finding N22).
+        const listening: Effect.Effect<void, never, Scope.Scope> =
+            signal === undefined
+                ? Effect.void
+                : Effect.acquireRelease(
+                      Effect.sync(() => signal.addEventListener("abort", abort, { once: true })),
+                      () => Effect.sync(() => signal.removeEventListener("abort", abort)),
+                  );
+        return runner
+            .run(
+                scoped(
+                    runner,
+                    Effect.andThen(
+                        listening,
+                        provided(
+                            Effect.suspend(() =>
+                                call<
+                                    Effect.Effect<
+                                        LiveHandle<unknown, SurrealError>,
+                                        SurrealError,
+                                        Scope.Scope
+                                    >
+                                >(session, name, [what], rest),
+                            ),
+                        ),
+                    ),
+                ),
+                own,
+            )
+            .then(({ scope, value }) => {
+                opened = new Subscription(value, runner.within(scope), scope, signal);
+                if (signal?.aborted === true) void opened.kill();
+                return subscription(opened);
+            });
+    }
+}
+
+class SessionHandleFacade extends SessionFacade {
+    #closed: Promise<void> | undefined;
+
+    constructor(
+        session: Session,
+        runner: Runner,
+        private readonly scope: Scope.Closeable,
+    ) {
+        super(session, runner);
+    }
+
+    readonly close = (): Promise<void> => {
+        this.#closed ??= this.runner.release(this.scope);
+        return this.#closed;
+    };
+
+    [Symbol.asyncDispose](): Promise<void> {
+        return this.close();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The client
+// ---------------------------------------------------------------------------------------------
+
+class ClientFacade extends SessionFacade {
+    #closed: Promise<void> | undefined;
+
+    constructor(
+        private readonly connection: Connection,
+        runner: Runner,
+        private readonly clientScope: Scope.Closeable,
+    ) {
+        super(connection, runner);
+    }
+
+    readonly newSession = (options?: CallOptions & object) => {
+        const { call: own, rest } = part(options);
+        const runner = this.runner;
+        const connection = this.connection;
+        return runner
+            .run(
+                scoped(
+                    runner,
+                    provided(
+                        Effect.suspend(() =>
+                            call<Effect.Effect<Session, SurrealError, Scope.Scope>>(
+                                connection,
+                                "newSession",
+                                [],
+                                rest === undefined ? undefined : withAuth(rest),
+                            ),
+                        ),
+                    ),
+                ),
+                own,
+            )
+            .then(
+                ({ scope, value }): PromiseSessionHandle<never> =>
+                    sessionHandle(new SessionHandleFacade(value, runner.within(scope), scope)),
+            );
+    };
+
+    readonly status = (options?: CallOptions) =>
+        this.runner.run(this.connection.status.current, options);
+    readonly statusChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.connection.status.changes, options);
+    readonly restored = (options?: CallOptions) =>
+        this.runner.run(this.connection.status.restored.current, options);
+    readonly restoredChanges = (options?: CallOptions) =>
+        iterate(this.runner, this.connection.status.restored.changes, options);
+    readonly version = (options?: CallOptions) => this.runner.run(this.connection.version, options);
+    readonly health = (options?: CallOptions) => this.runner.run(this.connection.health, options);
+    readonly supports = (feature: ServerFeature): boolean => this.connection.supports(feature);
+    readonly startup = (options?: CallOptions) => this.runner.run(this.connection.startup, options);
+
+    readonly runEffect = <A, E, R>(program: Effect.Effect<A, E, R>, options?: CallOptions) =>
+        this.runner.run(provided(program), options);
+
+    readonly close = (options?: CallOptions): Promise<void> => {
+        if (this.#closed !== undefined) return this.#closed;
+        const shared = this.runner.shared;
+        shared.close();
+        const quiet = (): undefined => undefined;
+        this.#closed = settle(shared, Scope.close(this.clientScope, Exit.void))
+            .then(() => settle(shared, Fiber.awaitAll([...shared.inflight]), options))
+            .then(quiet, quiet)
+            .then(() => shared.runtime.dispose());
+        return this.#closed;
+    };
+
+    [Symbol.asyncDispose](): Promise<void> {
+        return this.close();
+    }
+}
+
+const sessionHandle = <S>(facade: SessionHandleFacade): PromiseSessionHandle<S> =>
+    facade as unknown as PromiseSessionHandle<S>; // type assertion: as for `queryable`, for the methods of a session and its `close`; the core's body is not checked here (see `Operation`)
+
+const client = <S>(facade: ClientFacade): SurrealClient<S> => facade as unknown as SurrealClient<S>; // type assertion: as for `queryable`, for the methods of the client; the core's body is not checked here (see `Operation`)
+
+/** What `connect` takes: a layer that provides `Surreal`, and needs nothing. */
+export type ClientLayer<ROut, E> = Layer.Layer<ROut, E> &
+    ([Surreal] extends [ROut] ? unknown : MissingService<Surreal>);
+
+/**
+ * What the URL form of `connect` takes over WebSocket: the client's configuration, with `auth` as
+ * the facade takes it, and the call's.
+ */
+export interface WebSocketConnectOptions extends Omit<WebSocketConfig, "auth">, CallOptions {
+    readonly auth?: PromiseAuth;
+}
+
+/** What the URL form of `connect` takes over HTTP, which has no reconnect schedule (decision 34). */
+export interface HttpConnectOptions extends Omit<HttpConfig, "auth">, CallOptions {
+    readonly auth?: PromiseAuth;
+}
+
+/** True when the address is a WebSocket one. The type of each form has checked the scheme already. */
+const overWebSocket = (url: WebSocketUrl | HttpUrl): url is WebSocketUrl =>
+    url.startsWith("ws://") || url.startsWith("wss://");
+
+/** Parts the options of the URL form into the call's and the client's. */
+const configOf = (options: WebSocketConnectOptions | HttpConnectOptions | undefined) => {
+    if (options === undefined) return { call: {}, config: {} };
+    const call = { signal: options.signal, timeout: options.timeout };
+    return { call, config: withAuth(overlay(options, callFields)) };
+};
+
+/** HTTP takes no reconnect schedule; the form for an HTTP address gives none. */
+const httpConfigOf = (config: SurrealConfig): HttpConfig =>
+    overlay(config, { reconnect: undefined });
+
+/**
+ * Builds the client from its layer, on a runtime of its own, and resolves when it is ready. With
+ * the default `startup` that is when the first connection is ready, so a failed dial, an
+ * unsupported server or a rejected sign-in rejects here, with the error instance the layer failed
+ * with.
+ */
+const connectLayer = <ROut, E>(
+    layer: Layer.Layer<ROut, E>,
+    options?: CallOptions,
+): SurrealPromise<SurrealClient<Exclude<ROut, Surreal>>, E> => {
+    const shared = new Shared(ManagedRuntime.make(Layer.empty));
+    const build = Effect.gen(function* () {
+        const scope = yield* Scope.make("sequential");
+        const context = yield* Layer.buildWithScope(layer, scope).pipe(
+            Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+        );
+        // Each form of `connect` admits only a layer that provides `Surreal`.
+        const connection = yield* Effect.provideContext(provided(Effect.service(Surreal)), context);
+        return { scope, context, connection };
+    });
+    return settle(shared, build, options).then(
+        ({ scope, context, connection }) =>
+            client(new ClientFacade(connection, new Runner(shared, context, scope), scope)),
+        (reason: unknown) => shared.runtime.dispose().then(() => Promise.reject(reason)),
+    );
+};
+
+/**
+ * The forms of `connect`.
+ *
+ * - With a `ws://` or `wss://` address it builds `Surreal.layerWebSocket`, and the client has every
+ *   capability.
+ * - With an `http://` or `https://` address it builds `Surreal.layerHttp`, and the client has none,
+ *   so `live`, `queryRows`, `withTransaction` and `newSession` are not callable, and a
+ *   `reconnect` schedule does not compile.
+ * - With a layer it builds that layer, and the client has what the layer provided beside
+ *   `Surreal`.
+ *
+ * An address is typed by its scheme (decision 34): a plain `string` does not compile, and goes
+ * through `isWebSocketUrl` or `isHttpUrl` first. In each form `signal` and `timeout` bound the
+ * start, and the client's own options go to its layer.
+ */
+export function connect(
+    url: WebSocketUrl,
+    options?: WebSocketConnectOptions,
+): SurrealPromise<SurrealClient<Capability.All>, StartupFailure>;
+export function connect(
+    url: HttpUrl,
+    options?: HttpConnectOptions,
+): SurrealPromise<SurrealClient<never>, StartupFailure>;
+export function connect<ROut, E>(
+    layer: ClientLayer<ROut, E>,
+    options?: CallOptions,
+): SurrealPromise<SurrealClient<Exclude<ROut, Surreal>>, E>;
+export function connect(
+    target: WebSocketUrl | HttpUrl | Layer.Layer<Surreal, StartupFailure>,
+    options?: WebSocketConnectOptions | HttpConnectOptions,
+): SurrealPromise<SurrealClient<Capability.All> | SurrealClient<never>, unknown> {
+    if (typeof target !== "string") return connectLayer(target, options);
+    const { call, config } = configOf(options);
+    return connectLayer(
+        overWebSocket(target)
+            ? Surreal.layerWebSocket(target, config)
+            : Surreal.layerHttp(target, httpConfigOf(config)),
+        call,
+    );
+}
+
+/**
+ * The client, as Promises. `S` is what its layer provided beside `Surreal`. It is declared here,
+ * beside `SurrealClient.connect`, so that the type `connect` gives has the name this entry
+ * exports, and a caller's own declarations can name it.
+ */
+export interface SurrealClient<S> extends PromiseClient<S> {}
+
+/** The facade of the client. */
+export const SurrealClient: { readonly connect: typeof connect } = Object.freeze({ connect });

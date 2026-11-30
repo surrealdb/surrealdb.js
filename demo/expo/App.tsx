@@ -1,14 +1,8 @@
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import {
-    type ConnectionStatus,
-    createRemoteEngines,
-    type LiveMessage,
-    RecordId,
-    Surreal,
-    Table,
-} from "surrealdb";
+import { type Capability, type ConnectionStatus, type LiveEvent, RecordId, Table } from "surrealdb";
+import { isSurrealError, SurrealClient } from "surrealdb/promise";
 import {
     DEMO_TABLE,
     SURREAL_CREDENTIALS,
@@ -18,16 +12,14 @@ import {
 } from "./config";
 import { inspectRuntimeCapabilities } from "./polyfills";
 
-interface DemoItem {
-    name: string;
-    value: number;
-}
-
 interface LogEntry {
     id: number;
     kind: "live" | "info" | "error";
     text: string;
 }
+
+/** The client over WebSocket: every capability, live queries among them. */
+type Client = SurrealClient<Capability.All>;
 
 const MAX_LOG_ENTRIES = 50;
 
@@ -35,29 +27,21 @@ const MAX_LOG_ENTRIES = 50;
 // Identifiers cannot be supplied as bound parameters in `DEFINE` statements anyway.
 const BOOTSTRAP_QUERY = `
     DEFINE NAMESPACE IF NOT EXISTS ${SURREAL_NAMESPACE};
+    USE NS ${SURREAL_NAMESPACE};
     DEFINE DATABASE IF NOT EXISTS ${SURREAL_DATABASE};
+    USE DB ${SURREAL_DATABASE};
     DEFINE TABLE IF NOT EXISTS ${DEMO_TABLE} SCHEMALESS;
 `;
 
 export function App() {
-    const client = useRef<Surreal | null>(null);
+    const client = useRef<Client | null>(null);
     const logId = useRef(0);
     const nextRecord = useRef(1);
 
-    const [status, setStatus] = useState<ConnectionStatus>("disconnected");
+    const [status, setStatus] = useState<ConnectionStatus>("connecting");
     const [log, setLog] = useState<LogEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-
-    // Lazily created, exactly once. A ref survives React 19 StrictMode's double effect
-    // invocation (same fiber, so refs are not reset), so only one client can ever exist.
-    // Creating it here rather than at module scope also keeps it strictly after
-    // `installPolyfills()` has run in `index.ts`.
-    if (client.current === null) {
-        client.current = new Surreal({
-            engines: createRemoteEngines(),
-        });
-    }
 
     const capabilities = useMemo(() => inspectRuntimeCapabilities(), []);
     const missing = useMemo(() => capabilities.filter((entry) => !entry.available), [capabilities]);
@@ -72,7 +56,12 @@ export function App() {
 
     const reportError = useCallback(
         (cause: unknown) => {
-            const text = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+            // Every failure of the client is a tagged value; its tag says what kind it is.
+            const text = isSurrealError(cause)
+                ? `${cause._tag}: ${cause.message}`
+                : cause instanceof Error
+                  ? `${cause.name}: ${cause.message}`
+                  : String(cause);
 
             setError(text);
             appendLog("error", text);
@@ -81,45 +70,36 @@ export function App() {
     );
 
     useEffect(() => {
-        const db = client.current;
-
-        if (!db) return;
-
+        // One client per mount. The client is made here, after `installPolyfills()` has run in
+        // `index.ts`, and closed when the component unmounts; React 19 StrictMode's second
+        // mount makes a second one after the first is closed.
         let disposed = false;
-        let detachLive: (() => void) | undefined;
-
-        // Connection state comes from the SDK's own events rather than from the resolution
-        // of `connect()`. That is not just tidier: if the connection is closed while
-        // `connect()` is in flight, the controller's `ready()` waits on "connected" or
-        // "error" and the disconnect handler publishes neither, so the promise never
-        // settles. Events always arrive.
-        const unsubscribe = [
-            db.subscribe("connecting", () => setStatus("connecting")),
-            db.subscribe("connected", (version) => {
-                setStatus("connected");
-                appendLog("info", `Connected to SurrealDB ${version}`);
-            }),
-            db.subscribe("reconnecting", () => {
-                setStatus("reconnecting");
-                appendLog("info", "Connection lost, reconnecting");
-            }),
-            db.subscribe("disconnected", () => setStatus("disconnected")),
-            db.subscribe("error", (cause) => reportError(cause)),
-        ];
+        const connecting = SurrealClient.connect(SURREAL_URL, {
+            // Namespace, database and credentials go to `connect`, so the client applies them
+            // again itself on every reconnect, which phones cause a lot of.
+            namespace: SURREAL_NAMESPACE,
+            database: SURREAL_DATABASE,
+            auth: SURREAL_CREDENTIALS,
+        });
 
         (async () => {
             try {
-                // Namespace, database and credentials go through `connect` so the SDK
-                // re-applies them itself on every reconnect - which phones cause a lot of.
-                // "connected" is only published once they have been applied, so the status
-                // indicator never lies.
-                await db.connect(SURREAL_URL, {
-                    namespace: SURREAL_NAMESPACE,
-                    database: SURREAL_DATABASE,
-                    authentication: SURREAL_CREDENTIALS,
-                });
+                const db = await connecting;
 
                 if (disposed) return;
+
+                client.current = db;
+
+                // The status as the client sees it, and each change after. The loop ends when
+                // the client closes.
+                (async () => {
+                    for await (const next of db.statusChanges()) {
+                        if (disposed) return;
+                        setStatus(next);
+                    }
+                })().catch(reportError);
+
+                appendLog("info", `Connected to SurrealDB ${await db.version()}`);
 
                 // SurrealDB 3.x does not create a namespace, database or table on demand,
                 // and `LIVE SELECT` against a table which does not exist fails outright.
@@ -132,19 +112,16 @@ export function App() {
                 if (disposed) return;
 
                 // Awaiting `live()` registers the query on the server before any write can
-                // be issued, so the first upsert cannot be missed.
-                const subscription = await db.live<DemoItem>(new Table(DEMO_TABLE));
+                // be issued, so the first upsert cannot be missed. Closing the client ends
+                // the loop, and the loop's end kills the query.
+                const live = await db.live(new Table(DEMO_TABLE));
 
-                if (disposed) {
-                    subscription.kill().catch(() => undefined);
-                    return;
+                appendLog("info", `Live query ${String(await live.id())} registered`);
+
+                for await (const event of live) {
+                    if (disposed) return;
+                    appendLog("live", describeLiveEvent(event));
                 }
-
-                detachLive = subscription.subscribe((message) => {
-                    appendLog("live", describeLiveMessage(message));
-                });
-
-                appendLog("info", `Live query ${subscription.id.toString()} registered`);
             } catch (cause) {
                 if (!disposed) {
                     reportError(cause);
@@ -154,19 +131,15 @@ export function App() {
 
         return () => {
             disposed = true;
+            client.current = null;
 
-            // Detach the live handler and every event listener first, so nothing can call
-            // setState after this point.
-            detachLive?.();
-
-            for (const off of unsubscribe) {
-                off();
-            }
-
-            // Closing the connection terminates every live query registered on it, so an
-            // explicit kill() here would only race the socket teardown. The rejection is
-            // dropped because there is no longer a UI to show it in.
-            db.close().catch(() => undefined);
+            // Closing the client ends every loop above and every live query registered on it.
+            // An explicit `close()` rather than `await using`: Hermes has no
+            // `Symbol.asyncDispose` (see polyfills.ts). `close()` never rejects.
+            connecting.then(
+                (db) => db.close(),
+                () => undefined,
+            );
         };
     }, [appendLog, reportError]);
 
@@ -182,15 +155,19 @@ export function App() {
 
             nextRecord.current += 1;
 
-            const record = await db.upsert<DemoItem>(new RecordId(DEMO_TABLE, id)).content({
-                name: `Item ${id}`,
-                // Kept small on purpose: any integer of 2^32 or more routes CBOR through
-                // DataView.setBigUint64, whose Hermes support is unconfirmed. See
-                // polyfills.ts.
-                value: Math.round(Math.random() * 1000),
+            const record = new RecordId(DEMO_TABLE, id);
+
+            await db.upsert(record, {
+                content: {
+                    name: `Item ${id}`,
+                    // Kept small on purpose: any integer of 2^32 or more routes CBOR through
+                    // DataView.setBigUint64, whose Hermes support is unconfirmed. See
+                    // polyfills.ts.
+                    value: Math.round(Math.random() * 1000),
+                },
             });
 
-            appendLog("info", `Upserted ${record.id.toString()}`);
+            appendLog("info", `Upserted ${record.toString()}`);
         } catch (cause) {
             reportError(cause);
         } finally {
@@ -279,19 +256,19 @@ export function App() {
     );
 }
 
-function describeLiveMessage(message: LiveMessage<unknown>): string {
-    if (message.action === "KILLED") {
-        return "KILLED - the live query was terminated by the server";
+function describeLiveEvent(event: LiveEvent<unknown>): string {
+    if (event.action === "GAP") {
+        return "GAP - the live query was registered again; events in between are lost";
     }
 
-    return `${message.action} ${message.recordId.toString()} ${JSON.stringify(message.value)}`;
+    return `${event.action} ${event.id.toString()} ${JSON.stringify(event.value)}`;
 }
 
 const STATUS_COLORS: Record<ConnectionStatus, string> = {
     connected: "#00c48c",
     connecting: "#ffb454",
     reconnecting: "#ffb454",
-    disconnected: "#6b6b76",
+    closed: "#6b6b76",
 };
 
 const styles = StyleSheet.create({

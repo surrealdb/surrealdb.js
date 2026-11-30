@@ -3,44 +3,32 @@
  *
  * There is nothing to compile here: the module is published separately as
  * `@surrealdb/wasm-native`, built from the engine it embeds in the SurrealDB
- * repository. This package is the `SurrealEngine` implementation that wraps it,
- * so the build is two bundles — the engine and the Web Worker agent — and a
- * declaration file.
+ * repository. This package is the engine's transport layers that wrap it, so the
+ * build is two bundles, the entry and the Web Worker script beside it, where the
+ * entry looks for it, and a declaration file. ES modules only.
+ *
+ * `surrealdb` and `effect` are peers and stay external, so the application has one copy of each.
+ * `@surrealdb/sqon` is built in, as the core builds it in: the core does not export its codec.
+ * The worker script reaches neither `surrealdb` nor `effect`.
  */
 
 import { rolldown } from "rolldown";
 
-console.log("🔨 Generating the package bundle");
-
-// Both stay external: `surrealdb` is a peer dependency, and the module resolves
-// its own WebAssembly beside its loader.
-const external = ["surrealdb", "@surrealdb/wasm-native"];
+console.log("🔨 Generating the package bundles");
 
 const bundle = await rolldown({
     input: "./src-ts/index.ts",
-    external,
+    external: ["surrealdb", "@surrealdb/wasm-native", /^effect(\/|$)/],
 });
+await bundle.write({ format: "esm", file: "./dist/index.mjs" });
 
-// ESModule only (we require top level await)
-await bundle.write({
-    format: "esm",
-    file: "./dist/surrealdb-wasm.mjs",
-});
-
-// Generate the worker script
 const worker = await rolldown({
     input: "./src-ts/worker/worker-agent.ts",
-    external,
+    external: ["@surrealdb/wasm-native"],
 });
+await worker.write({ format: "esm", file: "./dist/worker-agent.mjs" });
 
-// ESModule only (we require top level await)
-await worker.write({
-    format: "esm",
-    file: "./dist/worker-agent.mjs",
-});
-
-// TS Declaration
-const task = Bun.spawn(
+const types = Bun.spawn(
     [
         "bunx",
         "dts-bundle-generator",
@@ -51,16 +39,10 @@ const task = Bun.spawn(
         "--export-referenced-types",
         "false",
         "-o",
-        "./dist/surrealdb-wasm.d.ts",
+        "./dist/index.d.ts",
         "./src-ts/index.ts",
     ],
-    {
-        stdout: "inherit",
-        stderr: "inherit",
-        async onExit(_, exitCode) {
-            if (exitCode !== 0) process.exit(exitCode);
-        },
-    },
+    { stdout: "inherit", stderr: "inherit" },
 );
 
-await task.exited;
+if ((await types.exited) !== 0) process.exit(1);

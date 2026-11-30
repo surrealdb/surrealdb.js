@@ -1,7 +1,6 @@
 import { JsonCodec } from "../codec/json/codec.ts";
-import { getRangeJoin } from "../internal/range.ts";
+import { getRangeJoin, valueBound } from "../internal/range.ts";
 import { equals } from "../utils/equals.ts";
-import { escapeRangeBound } from "../utils/escape.ts";
 import type { Bound } from "../utils/range.ts";
 import { hasSymbol, markSymbol, RANGE_SYMBOL } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
@@ -43,11 +42,11 @@ export class Range<Beg, End> extends Value {
     }
 
     /**
-     * @returns The escaped range string
+     * @returns The range as SurrealQL: each bound is the value it holds, so text is a string
      */
     toString(): string {
-        const beg = escapeRangeBound(this._beg);
-        const end = escapeRangeBound(this._end);
+        const beg = valueBound(this._beg);
+        const end = valueBound(this._end);
         return `${beg}${getRangeJoin(this._beg, this._end)}${end}`;
     }
 

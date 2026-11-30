@@ -1,196 +1,241 @@
-import { Duration, type SqonError } from "@surrealdb/sqon";
-import type { Feature } from "./internal/feature";
-import type { ApiResponse } from "./query/api";
-import type { Session, StandardSchemaV1 } from "./types";
-import { markSymbol, SERVER_ERROR_SYMBOL, SURREAL_ERROR_SYMBOL } from "./utils/symbols";
-
 /**
- * The base error class for all SurrealDB SDK errors.
- */
-export class SurrealError extends Error {
-    constructor(message?: string, options?: ErrorOptions) {
-        super(message, options);
-        markSymbol(this, SURREAL_ERROR_SYMBOL);
-    }
-}
-
-/**
- * Thrown when a SQON value or codec operation fails within the SDK.
- */
-export class SurrealSqonError extends SurrealError {
-    override name = "SurrealSqonError";
-
-    readonly inner: SqonError;
-
-    constructor(inner: SqonError) {
-        super(inner.message, { cause: inner });
-        this.inner = inner;
-    }
-}
-
-/**
- * Thrown when a call has been terminated because the connection was closed
- */
-export class CallTerminatedError extends SurrealError {
-    override name = "CallTerminatedError";
-    override message = "The call has been terminated because the connection was closed";
-}
-
-/**
- * Thrown when reconnect attempts have been exhausted
- */
-export class ReconnectExhaustionError extends SurrealError {
-    override name = "ReconnectExhaustionError";
-    override message = "The reconnect attempts have been exhausted";
-}
-
-/**
- * Thrown when a reconnect iterator fails to iterate
- */
-export class ReconnectIterationError extends SurrealError {
-    override name = "ReconnectIterationError";
-    override message = "The reconnect iterator failed to iterate";
-}
-
-/**
- * Thrown when an unexpected server response is received
- */
-export class UnexpectedServerResponseError extends SurrealError {
-    override name = "UnexpectedServerResponseError";
-    readonly response: unknown;
-
-    constructor(response: unknown) {
-        super(`The server returned an unexpected response: ${JSON.stringify(response)}`);
-        this.response = response;
-    }
-}
-
-/**
- * Thrown when a streamed query answer cannot be trusted, either because the server speaks a
- * revision of the streaming protocol this SDK does not implement, or because the answer
- * contradicts itself - for instance a stream which ends having reported a different number of
- * statements than it delivered.
+ * Every error the client can fail with, as a tagged value.
  *
- * A stream that fails this way has not been completed, whatever it had yielded by then.
+ * Each tag says whether the request reached the server. The `delivery` table below holds that
+ * answer for every tag, and does not compile unless every tag has an entry.
  */
-export class StreamProtocolError extends SurrealError {
-    override name = "StreamProtocolError";
-}
+import type { Duration } from "@surrealdb/sqon";
+import * as Data from "effect/Data";
+import type * as EffectDuration from "effect/Duration";
+
+// ---------------------------------------------------------------------------------------------
+// Before the server: nothing was sent
+// ---------------------------------------------------------------------------------------------
+
+/** Dial or protocol negotiation failed. No call was sent. */
+export class SurrealConnectError extends Data.TaggedError("SurrealConnectError")<{
+    readonly attempts: number;
+    readonly cause: unknown;
+}> {}
+
+/** The server's version is outside the supported range. Only the version check was sent. */
+export class SurrealUnsupportedVersionError extends Data.TaggedError(
+    "SurrealUnsupportedVersionError",
+)<{ readonly version: string; readonly minimum: string; readonly maximum: string }> {}
 
 /**
- * Thrown when an unexpected connection error occurs
+ * Why there is no connection to send a call on.
+ *
+ * - `closed`: the client is closed.
+ * - `reconnect-exhausted`: reconnecting gave up.
+ * - `startup-failed`: the client started in the background and its start failed (decision 23).
+ *   No call is sent after it, so none is sent unauthenticated.
  */
-export class UnexpectedConnectionError extends SurrealError {
-    override name = "UnexpectedConnectionError";
-    override message = "An unexpected connection error occurred";
+export type UnavailableReason = "closed" | "reconnect-exhausted" | "startup-failed";
 
-    constructor(cause: unknown) {
-        super();
-        this.cause = cause;
+/**
+ * There is no connection to send the call on, and it was not written. Not sent. For
+ * `startup-failed`, `cause` is the error the layer would have failed with under the default
+ * start; for the other reasons there is none.
+ */
+export class SurrealConnectionUnavailableError extends Data.TaggedError(
+    "SurrealConnectionUnavailableError",
+)<{ readonly reason: UnavailableReason; readonly cause?: StartupFailure }> {}
+
+/** The features that depend on the server's version. The gates are those of 2.2.2. */
+export const serverFeatures = [
+    "sessions",
+    "api",
+    "refresh-tokens",
+    "transactions",
+    "surreal-ml",
+    "query-streaming",
+    "sql-dialects",
+    "query-trace",
+] as const;
+export type ServerFeature = (typeof serverFeatures)[number];
+
+/**
+ * This server's version cannot do this. Not sent. What a transport cannot do is not an error: it
+ * is a capability the transport's layer does not provide, and the call does not compile.
+ */
+export class SurrealUnsupportedFeatureError extends Data.TaggedError(
+    "SurrealUnsupportedFeatureError",
+)<{ readonly feature: ServerFeature; readonly version: string }> {}
+
+/**
+ * Why a call was used where it cannot work.
+ *
+ * - `transaction-ended`: a call or a stream of a transaction ran after the transaction ended
+ *   (decision 33).
+ * - `other-connection`: a capability in the context belongs to another connection than the
+ *   client's (decision 30).
+ * - `session-closed`: a call of a session ran after the session was closed.
+ */
+export const usageReasons = ["transaction-ended", "other-connection", "session-closed"] as const;
+export type UsageReason = (typeof usageReasons)[number];
+
+/** The call was used where it cannot work, such as a transaction's handle after its end. Not sent. */
+export class SurrealUsageError extends Data.TaggedError("SurrealUsageError")<{
+    readonly reason: UsageReason;
+}> {}
+
+/** A value failed the strict wire check or a request decoder. Not sent. */
+export class SurrealEncodeError extends Data.TaggedError("SurrealEncodeError")<{
+    readonly path: string;
+    readonly cause: unknown;
+}> {}
+
+/**
+ * An expression could not be written: `expr` was given one that says it cannot be, or that threw.
+ * Nothing was sent. 2.2.2 threw `ExpressionError`.
+ */
+export class SurrealExpressionError extends Data.TaggedError("SurrealExpressionError")<{
+    readonly reason: string;
+    readonly cause: unknown;
+}> {}
+
+/** The application's own credentials provider failed. Not sent. */
+export class SurrealAuthResolverError extends Data.TaggedError("SurrealAuthResolverError")<{
+    readonly cause: unknown;
+}> {}
+
+// ---------------------------------------------------------------------------------------------
+// Sent or not: the error says which
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The request timeout passed. `sent` says whether the call had been written. It is the answer the
+ * connection machine gave when the call was withdrawn, so it cannot disagree with what happened.
+ *
+ * The parameter is `const`, so `new SurrealTimeoutError({ sent: false })` keeps the literal
+ * wherever it is written. A timeout built from a boolean that is not known is not a member of
+ * any failure union: the code that builds one must branch on the machine's answer.
+ */
+export class SurrealTimeoutError<const Sent extends boolean = boolean> extends Data.TaggedError(
+    "SurrealTimeoutError",
+)<{ readonly sent: Sent }> {
+    constructor(fields: { readonly sent: Sent }) {
+        super(fields);
+        // `sent` is what `deliveryOf` reads, so it cannot be rewritten after the error is made,
+        // through a mutable view or otherwise.
+        Object.defineProperty(this, "sent", {
+            value: fields.sent,
+            writable: false,
+            configurable: false,
+            enumerable: true,
+        });
     }
 }
 
-/**
- * Thrown when an engine is not supported
- */
-export class UnsupportedEngineError extends SurrealError {
-    override name = "UnsupportedEngineError";
-    readonly engine: string;
-
-    constructor(engine: string) {
-        super(`The engine "${engine}" is not supported or configured`);
-        this.engine = engine;
-    }
-}
+// ---------------------------------------------------------------------------------------------
+// Sent, and no answer came: the outcome is unknown
+// ---------------------------------------------------------------------------------------------
 
 /**
- * Thrown when there is no connection available
+ * The RPC methods the client sends, as 2.2.2 sends them. A record operation is a `query`, and so
+ * are `LIVE SELECT` and `KILL`.
  */
-export class ConnectionUnavailableError extends SurrealError {
-    override name = "ConnectionUnavailableError";
-    override message =
-        "You must be connected to a SurrealDB instance before performing this operation";
-}
+export const rpcMethods = [
+    "ping",
+    "version",
+    "info",
+    "use",
+    "signup",
+    "signin",
+    "authenticate",
+    "refresh",
+    "revoke",
+    "invalidate",
+    "reset",
+    "let",
+    "unset",
+    "query",
+    "query_stream",
+    "query_cancel",
+    "gql",
+    "pgsql",
+    "mysql",
+    "begin",
+    "commit",
+    "cancel",
+    "attach",
+    "detach",
+    "sessions",
+] as const;
+export type RpcMethod = (typeof rpcMethods)[number];
+
+/** The call was written and its connection then ended. Sent. The outcome is unknown. */
+export class SurrealCallTerminatedError extends Data.TaggedError("SurrealCallTerminatedError")<{
+    readonly method: RpcMethod;
+    readonly reason: "disconnected" | "closed";
+}> {}
 
 /**
- * Thrown when there is no namespace and/or database selected
+ * A transport's failure of a call that was written and not answered: every member of
+ * `TransportFailure` whose delivery is `outcome-unknown`, and a timeout that was sent. What a
+ * commit that was not acknowledged can have as its cause. Written out, not read from the table,
+ * which names the class below; `typecheck/client/errors.ts` (`outcomeUnknownCauses`) checks the
+ * two agree.
  */
-export class MissingNamespaceDatabaseError extends SurrealError {
-    override name = "MissingNamespaceDatabaseError";
-    override message = "There is no namespace and/or database selected";
-}
+export type OutcomeUnknownCause =
+    | SurrealCallTerminatedError
+    | SurrealTimeoutError<true>
+    | SurrealProtocolError
+    | SurrealHttpError;
 
 /**
- * Thrown when a connection to the server fails
+ * A commit was written and not acknowledged. Read back before trying again. The cause is the
+ * failure of a call that was written: a timeout that was never sent cannot be given here.
  */
-export class HttpConnectionError extends SurrealError {
-    override name = "HttpConnectionError";
+export class SurrealTransactionOutcomeUnknownError extends Data.TaggedError(
+    "SurrealTransactionOutcomeUnknownError",
+)<{ readonly cause: OutcomeUnknownCause }> {}
 
+/**
+ * Why the client could not read the server's frame.
+ *
+ * - `unreadable-frame`: the frame could not be decoded at all.
+ * - `unexpected-answer`: the frame was read, and its answer is not one the call can have.
+ * - `broken-stream`: the frames of a streamed query came out of order or did not end, so the
+ *   answer cannot be trusted.
+ */
+export const protocolReasons = ["unreadable-frame", "unexpected-answer", "broken-stream"] as const;
+export type ProtocolReason = (typeof protocolReasons)[number];
+
+/** The server sent a frame the client could not read. Sent. The outcome is unknown. */
+export class SurrealProtocolError extends Data.TaggedError("SurrealProtocolError")<{
+    readonly reason: ProtocolReason;
+    readonly cause: unknown;
+}> {}
+
+/** An HTTP transport failure outside the RPC envelope. Sent. The outcome is unknown. */
+export class SurrealHttpError extends Data.TaggedError("SurrealHttpError")<{
     readonly status: number;
-    readonly statusText: string;
-    readonly buffer: ArrayBuffer;
+    readonly body: string;
+    /**
+     * How long the server asked the caller to wait before trying again, from the answer's
+     * `Retry-After` header, as seconds or a date. Absent when the answer had no such header or
+     * one that could not be read. The call is not sent again for it: it may have run.
+     */
+    readonly retryAfter?: EffectDuration.Duration;
+}> {}
 
-    constructor(message: string, status: number, statusText: string, buffer: ArrayBuffer) {
-        super(`HTTP connection failed: ${message}`);
-        this.status = status;
-        this.statusText = statusText;
-        this.buffer = buffer;
-    }
-}
+// ---------------------------------------------------------------------------------------------
+// Answered by the server
+// ---------------------------------------------------------------------------------------------
 
-// =========================================================== //
-//                                                             //
-//                   Server Error Hierarchy                     //
-//                                                             //
-// =========================================================== //
+// ---------------------------------------------------------------------------------------------
+// What the server says about an error, by kind. These are the unions of 2.2.2
+// (`packages/sdk/src/errors.ts`), which mirror the server's own tree of error details.
+//
+// The reader of a frame keeps a detail only when it is one of these, with the fields its kind
+// has, and gives `undefined` otherwise: a detail of a kind this version does not know, from a
+// newer server, is not passed on under a type that does not describe it.
+// ---------------------------------------------------------------------------------------------
 
-/**
- * Known error kinds returned by the SurrealDB server.
- * Use these constants for matching against `ServerError.kind`.
- */
-export const ErrorKind = {
-    Validation: "Validation",
-    Configuration: "Configuration",
-    Thrown: "Thrown",
-    Query: "Query",
-    Serialization: "Serialization",
-    NotAllowed: "NotAllowed",
-    NotFound: "NotFound",
-    AlreadyExists: "AlreadyExists",
-    Connection: "Connection",
-    Internal: "Internal",
-} as const;
-
-/**
- * Union type of all known error kinds. The `kind` property on `ServerError`
- * is typed as `string` (not `ErrorKind`) to allow unknown kinds from newer
- * servers to pass through without loss.
- */
-export type ErrorKind = (typeof ErrorKind)[keyof typeof ErrorKind];
-
-export interface ServerErrorOptions {
-    kind: string;
-    code?: number;
-    message: string;
-    details?: Record<string, unknown> | null;
-    cause?: ServerError | null;
-}
-
-// =========================================================== //
-//  Typed error detail types (mirrors Rust `ErrorDetails` tree) //
-// =========================================================== //
-
-/**
- * Base shape for error details on the wire. All detail objects
- * follow the `{ kind, details? }` pattern.
- */
-export interface ErrorDetail {
-    readonly kind: string;
-    readonly details?: Record<string, unknown>;
-}
-
-/** Auth failure details, nested inside `NotAllowedErrorDetail`. */
-export type AuthErrorDetail =
+/** Why a sign-in, a sign-up or a token was refused. */
+export type AuthDetail =
     | { readonly kind: "TokenExpired" }
     | { readonly kind: "SessionExpired" }
     | { readonly kind: "InvalidAuth" }
@@ -210,8 +255,7 @@ export type AuthErrorDetail =
           };
       };
 
-/** Validation error details. */
-export type ValidationErrorDetail =
+export type ValidationDetail =
     | { readonly kind: "Parse" }
     | { readonly kind: "InvalidRequest" }
     | { readonly kind: "InvalidParams" }
@@ -221,44 +265,36 @@ export type ValidationErrorDetail =
     | { readonly kind: "InvalidContent"; readonly details: { readonly value: string } }
     | { readonly kind: "InvalidMerge"; readonly details: { readonly value: string } };
 
-/** Configuration error details. */
-export type ConfigurationErrorDetail =
+export type ConfigurationDetail =
     | { readonly kind: "LiveQueryNotSupported" }
     | { readonly kind: "BadLiveQueryConfig" }
     | { readonly kind: "BadGraphqlConfig" };
 
-/** Query error details. */
-export type QueryErrorDetail =
+/** What the server says about a query that failed as a whole. */
+export type QueryDetail =
     | { readonly kind: "NotExecuted" }
     | {
           readonly kind: "TimedOut";
+          /** The timeout that passed. The binary formats give a `Duration`, JSON the plain form. */
           readonly details: {
-              /**
-               * The exceeded timeout. The binary protocols decode this to a `Duration`; a plain
-               * `{ secs, nanos }` object is also accepted. Use `QueryError.timeout` to read it
-               * as a `Duration` regardless.
-               */
               readonly duration: Duration | { readonly secs: number; readonly nanos: number };
           };
       }
     | { readonly kind: "Cancelled" }
     | { readonly kind: "TransactionConflict" };
 
-/** Serialization error details. */
-export type SerializationErrorDetail =
+export type SerializationDetail =
     | { readonly kind: "Serialization" }
     | { readonly kind: "Deserialization" };
 
-/** Not-allowed error details. */
-export type NotAllowedErrorDetail =
+export type NotAllowedDetail =
     | { readonly kind: "Scripting" }
-    | { readonly kind: "Auth"; readonly details: AuthErrorDetail }
+    | { readonly kind: "Auth"; readonly details: AuthDetail }
     | { readonly kind: "Method"; readonly details: { readonly name: string } }
     | { readonly kind: "Function"; readonly details: { readonly name: string } }
     | { readonly kind: "Target"; readonly details: { readonly name: string } };
 
-/** Not-found error details. */
-export type NotFoundErrorDetail =
+export type NotFoundDetail =
     | { readonly kind: "Method"; readonly details: { readonly name: string } }
     | { readonly kind: "Session"; readonly details: { readonly id: string | null } }
     | { readonly kind: "Table"; readonly details: { readonly name: string } }
@@ -267,548 +303,259 @@ export type NotFoundErrorDetail =
     | { readonly kind: "Database"; readonly details: { readonly name: string } }
     | { readonly kind: "Transaction" };
 
-/** Already-exists error details. */
-export type AlreadyExistsErrorDetail =
+export type AlreadyExistsDetail =
     | { readonly kind: "Session"; readonly details: { readonly id: string } }
     | { readonly kind: "Table"; readonly details: { readonly name: string } }
     | { readonly kind: "Record"; readonly details: { readonly id: string } }
     | { readonly kind: "Namespace"; readonly details: { readonly name: string } }
     | { readonly kind: "Database"; readonly details: { readonly name: string } };
 
-/** Connection error details. */
-export type ConnectionErrorDetail =
+export type ServerConnectionDetail =
     | { readonly kind: "Uninitialised" }
     | { readonly kind: "AlreadyConnected" };
 
-// =========================================================== //
-//  ServerError base class and subclasses                       //
-// =========================================================== //
-
 /**
- * Base class for all errors originating from the SurrealDB server.
- * Replaces the former `ResponseError` class.
- *
- * Server errors carry structured information:
- * - `kind` — the error category (e.g. `"NotAllowed"`, `"NotFound"`)
- * - `code` — legacy JSON-RPC numeric error code (0 when unavailable)
- * - `details` — kind-specific structured details from the server (`{ kind, details? }` format)
- * - `cause` — optional inner `ServerError` forming a recursive error chain
- *
- * The `cause` field mirrors Rust's `Option<Box<Error>>` — each error can
- * optionally wrap an inner error, creating a stack of structured errors.
- * It is set as the native `Error.cause` so that standard JS tooling
- * (Node.js, Chrome DevTools, debuggers) displays the full chain
- * automatically using the `[cause]:` format.
- *
- * Use `instanceof` on subclasses (e.g. `NotFoundError`, `NotAllowedError`)
- * for type-safe matching, or check the `kind` property directly.
+ * The detail of a kind for which 2.2.2 has no union: a thrown error and an internal one. It has
+ * the shape every detail has on the wire, and nothing more is known of it.
  */
-export class ServerError extends SurrealError {
-    override get name(): string {
-        return `ServerError [${this.kind}]`;
-    }
-
-    /** The structured error kind (e.g. "NotAllowed", "NotFound", "Internal") */
+export interface OpenDetail {
     readonly kind: string;
+    readonly details?: Readonly<Record<string, unknown>>;
+}
 
-    /** Legacy JSON-RPC error code. 0 when not available (e.g. query result errors). */
+/** The server rejected a sign-in, sign-up or token. Sent. */
+export class SurrealAuthenticationError extends Data.TaggedError("SurrealAuthenticationError")<{
+    /** Why, when the server said, as one of the kinds it uses. */
+    readonly details: AuthDetail | undefined;
+    readonly message: string;
+}> {}
+
+/** The server's answer did not fit the decoder. Sent, and the statement ran. */
+export class SurrealDecodeError extends Data.TaggedError("SurrealDecodeError")<{
+    readonly statement: number;
+    readonly cause: unknown;
+}> {}
+
+/**
+ * A live query ended. Events already buffered are delivered first. Its delivery is that of the
+ * `LIVE SELECT` that started the query, which the server answered: whatever ended the stream,
+ * an overflow of the local buffer included, came after.
+ */
+export class SurrealLiveClosedError extends Data.TaggedError("SurrealLiveClosedError")<{
+    readonly reason: "killed" | "disconnected" | "overflow" | "restart-failed";
+    readonly cause: unknown;
+}> {}
+
+/**
+ * The fields of the server's ten error kinds. All mean the request was received. In a query with
+ * several statements, statements before the failing one may have been applied.
+ */
+export interface ServerFields<Detail> {
     readonly code: number;
-
-    /**
-     * Kind-specific structured details using the `{ kind, details? }` wire format.
-     * `undefined` when not provided by the server. Subclasses narrow this type
-     * to their specific detail union (e.g. `NotAllowedErrorDetail`).
-     */
-    readonly details: ErrorDetail | undefined;
-
-    /**
-     * The inner server error that caused this one, if any.
-     * Forms a recursive chain matching Rust's `cause: Option<Box<Error>>`.
-     * Set as the native `Error.cause` for standard JS error chaining.
-     */
-    declare readonly cause: ServerError | undefined;
-
-    constructor(options: ServerErrorOptions) {
-        const innerCause = options.cause ?? undefined;
-        super(options.message, innerCause ? { cause: innerCause } : undefined);
-        this.kind = options.kind;
-        this.code = options.code ?? 0;
-        this.details = (options.details ?? undefined) as ErrorDetail | undefined;
-        markSymbol(this, SERVER_ERROR_SYMBOL);
-    }
+    readonly message: string;
+    readonly details: Detail | undefined;
+    readonly statement: number | undefined;
 }
 
+export class SurrealValidationError extends Data.TaggedError("SurrealValidationError")<
+    ServerFields<ValidationDetail>
+> {}
+
+export class SurrealConfigurationError extends Data.TaggedError("SurrealConfigurationError")<
+    ServerFields<ConfigurationDetail>
+> {}
+
+export class SurrealThrownError extends Data.TaggedError("SurrealThrownError")<
+    ServerFields<OpenDetail>
+> {}
+
+export class SurrealQueryError extends Data.TaggedError("SurrealQueryError")<
+    ServerFields<QueryDetail>
+> {}
+
+export class SurrealSerializationError extends Data.TaggedError("SurrealSerializationError")<
+    ServerFields<SerializationDetail>
+> {}
+
+export class SurrealNotAllowedError extends Data.TaggedError("SurrealNotAllowedError")<
+    ServerFields<NotAllowedDetail>
+> {}
+
+export class SurrealNotFoundError extends Data.TaggedError("SurrealNotFoundError")<
+    ServerFields<NotFoundDetail>
+> {}
+
+export class SurrealAlreadyExistsError extends Data.TaggedError("SurrealAlreadyExistsError")<
+    ServerFields<AlreadyExistsDetail>
+> {}
+
+export class SurrealServerConnectionError extends Data.TaggedError("SurrealServerConnectionError")<
+    ServerFields<ServerConnectionDetail>
+> {}
+
 /**
- * Server error: validation failure (parse error, invalid request/params, bad input).
+ * The server's internal error, and the error of any kind this version does not know. `kind` is
+ * the kind as the server sent it, which is open: a newer server can send one not listed here.
  */
-export class ValidationError extends ServerError {
-    override readonly kind = "Validation" as const;
-    declare readonly details: ValidationErrorDetail | undefined;
-    override get name() {
-        return "ValidationError";
-    }
+export class SurrealServerInternalError extends Data.TaggedError("SurrealServerInternalError")<
+    ServerFields<OpenDetail> & { readonly kind: string }
+> {}
 
-    /** True if this is a SurrealQL parse error. */
-    get isParseError(): boolean {
-        return this.details?.kind === "Parse";
-    }
-
-    /** The name of the invalid parameter, if applicable. */
-    get parameterName(): string | undefined {
-        if (this.details?.kind !== "InvalidParameter") return undefined;
-        return this.details.details?.name;
-    }
-}
+// ---------------------------------------------------------------------------------------------
+// Unions
+// ---------------------------------------------------------------------------------------------
 
 /**
- * Server error: feature or configuration not supported (live queries, GraphQL).
+ * What a transport can fail a call with. The timeout is two members, one for each value of
+ * `sent`, so that a check of `sent` narrows the error.
  */
-export class ConfigurationError extends ServerError {
-    override readonly kind = "Configuration" as const;
-    declare readonly details: ConfigurationErrorDetail | undefined;
-    override get name() {
-        return "ConfigurationError";
-    }
+export type TransportFailure =
+    | SurrealConnectionUnavailableError
+    | SurrealCallTerminatedError
+    | SurrealTimeoutError<true>
+    | SurrealTimeoutError<false>
+    | SurrealEncodeError
+    | SurrealProtocolError
+    | SurrealHttpError;
 
-    /** True if live queries are not supported by the server configuration. */
-    get isLiveQueryNotSupported(): boolean {
-        return this.details?.kind === "LiveQueryNotSupported";
-    }
-}
+/** The server's ten error kinds. */
+export type ServerFailure =
+    | SurrealValidationError
+    | SurrealConfigurationError
+    | SurrealThrownError
+    | SurrealQueryError
+    | SurrealSerializationError
+    | SurrealNotAllowedError
+    | SurrealNotFoundError
+    | SurrealAlreadyExistsError
+    | SurrealServerConnectionError
+    | SurrealServerInternalError;
 
-/**
- * Server error: user-thrown error via THROW in SurrealQL.
- */
-export class ThrownError extends ServerError {
-    override readonly kind = "Thrown" as const;
-    override get name() {
-        return "ThrownError";
-    }
-}
+/** What an ordinary call can fail with. */
+export type CallFailure = TransportFailure | ServerFailure | SurrealUsageError;
 
-/**
- * Server error: query execution failure (timeout, cancelled, not executed).
- */
-export class QueryError extends ServerError {
-    override readonly kind = "Query" as const;
-    declare readonly details: QueryErrorDetail | undefined;
-    override get name() {
-        return "QueryError";
-    }
+/** What a sign-in, a sign-up or a token check can fail with. The credentials are already in hand. */
+export type SignInFailure = CallFailure | SurrealAuthenticationError;
 
-    /** True if the query was not executed (e.g. due to a prior error in the batch). */
-    get isNotExecuted(): boolean {
-        return this.details?.kind === "NotExecuted";
-    }
+/** What opening a session can fail with. Its credentials may come from a provider. */
+export type SessionFailure =
+    | SignInFailure
+    | SurrealAuthResolverError
+    | SurrealUnsupportedFeatureError;
 
-    /** True if the query timed out. */
-    get isTimedOut(): boolean {
-        return this.details?.kind === "TimedOut";
-    }
+/** What building the client's layer can fail with. */
+export type StartupFailure =
+    | SurrealConnectError
+    | SurrealUnsupportedVersionError
+    | SurrealAuthenticationError
+    | SurrealAuthResolverError;
 
-    /** True if the query was cancelled. */
-    get isCancelled(): boolean {
-        return this.details?.kind === "Cancelled";
-    }
+/** Every error the client can fail with. */
+export type SurrealError =
+    | CallFailure
+    | SurrealConnectError
+    | SurrealUnsupportedVersionError
+    | SurrealUnsupportedFeatureError
+    | SurrealAuthResolverError
+    | SurrealAuthenticationError
+    | SurrealDecodeError
+    | SurrealTransactionOutcomeUnknownError
+    | SurrealLiveClosedError
+    | SurrealExpressionError;
 
-    /**
-     * True if the query failed due to a transaction conflict (a concurrent
-     * transaction wrote to the same data). Such errors are safe to retry.
-     */
-    get isTransactionConflict(): boolean {
-        return this.details?.kind === "TransactionConflict";
-    }
-
-    /**
-     * The timeout which was exceeded, if this is a timeout error, or `undefined` otherwise.
-     *
-     * This is always a `Duration`, whichever engine or protocol received the error, so it can
-     * be used as is, e.g. passed to `.timeout()` of a query builder.
-     */
-    get timeout(): Duration | undefined {
-        if (this.details?.kind !== "TimedOut") return undefined;
-
-        const duration = this.details.details?.duration;
-        if (!duration) return undefined;
-        if (duration instanceof Duration) return duration;
-
-        return new Duration([duration.secs, duration.nanos]);
-    }
-}
+// ---------------------------------------------------------------------------------------------
+// Delivery
+// ---------------------------------------------------------------------------------------------
 
 /**
- * Server error: serialization or deserialization failure.
- */
-export class SerializationError extends ServerError {
-    override readonly kind = "Serialization" as const;
-    declare readonly details: SerializationErrorDetail | undefined;
-    override get name() {
-        return "SerializationError";
-    }
-
-    /** True if this is a deserialization error (as opposed to serialization). */
-    get isDeserialization(): boolean {
-        return this.details?.kind === "Deserialization";
-    }
-}
-
-/**
- * Server error: permission denied, method not allowed, function/scripting blocked.
- */
-export class NotAllowedError extends ServerError {
-    override readonly kind = "NotAllowed" as const;
-    declare readonly details: NotAllowedErrorDetail | undefined;
-    override get name() {
-        return "NotAllowedError";
-    }
-
-    /** True if the auth token has expired. */
-    get isTokenExpired(): boolean {
-        return this.details?.kind === "Auth" && this.details.details?.kind === "TokenExpired";
-    }
-
-    /** True if authentication credentials are invalid. */
-    get isInvalidAuth(): boolean {
-        return this.details?.kind === "Auth" && this.details.details?.kind === "InvalidAuth";
-    }
-
-    /** True if scripting is blocked. */
-    get isScriptingBlocked(): boolean {
-        return this.details?.kind === "Scripting";
-    }
-
-    /** The method name that is not allowed, if applicable. */
-    get methodName(): string | undefined {
-        if (this.details?.kind !== "Method") return undefined;
-        return this.details.details?.name;
-    }
-
-    /** The function name that is not allowed, if applicable. */
-    get functionName(): string | undefined {
-        if (this.details?.kind !== "Function") return undefined;
-        return this.details.details?.name;
-    }
-}
-
-/**
- * Server error: resource not found (table, record, namespace, method, etc.).
- */
-export class NotFoundError extends ServerError {
-    override readonly kind = "NotFound" as const;
-    declare readonly details: NotFoundErrorDetail | undefined;
-    override get name() {
-        return "NotFoundError";
-    }
-
-    /** The table name that was not found, if applicable. */
-    get tableName(): string | undefined {
-        if (this.details?.kind !== "Table") return undefined;
-        return this.details.details?.name;
-    }
-
-    /** The record ID that was not found, if applicable. */
-    get recordId(): string | undefined {
-        if (this.details?.kind !== "Record") return undefined;
-        return this.details.details?.id;
-    }
-
-    /** The RPC method name that was not found, if applicable. */
-    get methodName(): string | undefined {
-        if (this.details?.kind !== "Method") return undefined;
-        return this.details.details?.name;
-    }
-
-    /** The namespace name that was not found, if applicable. */
-    get namespaceName(): string | undefined {
-        if (this.details?.kind !== "Namespace") return undefined;
-        return this.details.details?.name;
-    }
-
-    /** The database name that was not found, if applicable. */
-    get databaseName(): string | undefined {
-        if (this.details?.kind !== "Database") return undefined;
-        return this.details.details?.name;
-    }
-}
-
-/**
- * Server error: duplicate resource (record, table, namespace, etc.).
- */
-export class AlreadyExistsError extends ServerError {
-    override readonly kind = "AlreadyExists" as const;
-    declare readonly details: AlreadyExistsErrorDetail | undefined;
-    override get name() {
-        return "AlreadyExistsError";
-    }
-
-    /** The record ID that already exists, if applicable. */
-    get recordId(): string | undefined {
-        if (this.details?.kind !== "Record") return undefined;
-        return this.details.details?.id;
-    }
-
-    /** The table name that already exists, if applicable. */
-    get tableName(): string | undefined {
-        if (this.details?.kind !== "Table") return undefined;
-        return this.details.details?.name;
-    }
-}
-
-/**
- * Server error: unexpected or unknown internal error.
- * Also used as the fallback for unrecognized `kind` strings from newer servers.
- */
-export class InternalError extends ServerError {
-    override readonly kind = "Internal" as const;
-    override get name() {
-        return "InternalError";
-    }
-}
-
-/**
- * @deprecated Use `ServerError` instead. This alias exists for backward compatibility.
- */
-export const ResponseError = ServerError;
-
-/**
- * Thrown when authentication fails
- */
-export class AuthenticationError extends SurrealError {
-    override name = "AuthenticationError";
-    override message = "Authentication did not succeed";
-
-    constructor(cause: unknown) {
-        super();
-        this.cause = cause;
-    }
-}
-
-/**
- * Thrown when the `authentication` resolver provided to `connect()` throws, or returns
- * something which is not a token, authentication details, or `null`. The underlying
- * problem is available as the `cause`.
+ * Whether the request was carried out, and so whether sending it again is safe.
  *
- * The message deliberately does not repeat the cause, nor anything which was returned,
- * as either may contain credentials.
+ * - `never-sent`: the server did not carry it out. Either it was not written, or it was and the
+ *   server refused it before it ran anything: a server that does not stream refuses
+ *   `query_stream` so, and the transport then gives `SurrealUnsupportedFeatureError`. Sending it
+ *   again is safe.
+ * - `outcome-unknown`: it was written and no answer came, so it may have been carried out.
+ * - `answered`: the server answered.
+ */
+export type Delivery = "never-sent" | "outcome-unknown" | "answered";
+
+/** The tags whose delivery is one fixed answer: every tag but the timeout. */
+type FixedDelivery = {
+    readonly [Tag in Exclude<SurrealError["_tag"], "SurrealTimeoutError">]: Delivery;
+};
+
+/**
+ * The delivery of every tag. The `satisfies` clause rejects this table unless it has exactly one
+ * entry for every tag in `SurrealError`, each a delivery, and the timeout alone left to its
+ * `sent` field. The table is frozen, so a mutable view of it cannot change what `deliveryOf`
+ * answers.
+ */
+export const delivery = Object.freeze({
+    SurrealConnectError: "never-sent",
+    SurrealUnsupportedVersionError: "never-sent",
+    SurrealConnectionUnavailableError: "never-sent",
+    SurrealUnsupportedFeatureError: "never-sent",
+    SurrealUsageError: "never-sent",
+    SurrealEncodeError: "never-sent",
+    SurrealAuthResolverError: "never-sent",
+    SurrealExpressionError: "never-sent",
+    SurrealTimeoutError: "by-sent-field",
+    SurrealCallTerminatedError: "outcome-unknown",
+    SurrealTransactionOutcomeUnknownError: "outcome-unknown",
+    SurrealProtocolError: "outcome-unknown",
+    SurrealHttpError: "outcome-unknown",
+    SurrealAuthenticationError: "answered",
+    SurrealDecodeError: "answered",
+    SurrealLiveClosedError: "answered",
+    SurrealValidationError: "answered",
+    SurrealConfigurationError: "answered",
+    SurrealThrownError: "answered",
+    SurrealQueryError: "answered",
+    SurrealSerializationError: "answered",
+    SurrealNotAllowedError: "answered",
+    SurrealNotFoundError: "answered",
+    SurrealAlreadyExistsError: "answered",
+    SurrealServerConnectionError: "answered",
+    SurrealServerInternalError: "answered",
+} as const satisfies FixedDelivery & { readonly SurrealTimeoutError: "by-sent-field" });
+
+/**
+ * Whether the request behind this error reached the server. It also takes a timeout whose `sent`
+ * is not known to the compiler, which is a member of no union, and reads the field when it runs.
+ */
+export const deliveryOf = (error: SurrealError | SurrealTimeoutError): Delivery => {
+    if (error._tag === "SurrealTimeoutError") return error.sent ? "outcome-unknown" : "never-sent";
+    // A call of the client's start that failed is reported as `SurrealConnectError` with that
+    // call's error as its cause: the cause says whether it was written.
+    if (error._tag === "SurrealConnectError" && isSurrealError(error.cause)) {
+        return deliveryOf(error.cause);
+    }
+    return delivery[error._tag];
+};
+
+/** True for an error of this client: a value whose tag is in the delivery table. */
+const isSurrealError = (value: unknown): value is SurrealError | SurrealTimeoutError =>
+    typeof value === "object" &&
+    value !== null &&
+    "_tag" in value &&
+    typeof value._tag === "string" &&
+    Object.hasOwn(delivery, value._tag);
+
+/** A query error whose detail is a transaction conflict. */
+export type TransactionConflict = SurrealQueryError & {
+    readonly details: { readonly kind: "TransactionConflict" };
+};
+
+/**
+ * True when the server reports a transaction conflict: the transaction that failed was not
+ * applied. Any statement can raise it.
  *
- * When the resolver is evaluated for a request, the request is not sent and the state of
- * the session is left as it was.
+ * Trying again is safe for a call that is one transaction: the body of `withTransaction`, a
+ * `transaction([...])` batch, or a query of one statement. It is not for a query of several
+ * statements that are not one transaction: the statements before the failing one may have been
+ * applied, and trying again applies them twice. And the database undoes only its own writes: a
+ * body of `withTransaction` that does anything else, such as call another service, does it again
+ * when it is tried again.
  */
-export class AuthResolverError extends AuthenticationError {
-    override name = "AuthResolverError";
-    override message = "The authentication resolver did not provide usable credentials";
-}
-
-/**
- * Thrown when a live subscription fails to listen
- */
-export class LiveSubscriptionError extends SurrealError {
-    override name = "LiveSubscriptionError";
-
-    constructor(messageOrCause?: string | unknown) {
-        if (typeof messageOrCause === "string") {
-            super(messageOrCause);
-        } else {
-            super("Live subscription failed to listen");
-            this.cause = messageOrCause;
-        }
-    }
-}
-
-/**
- * Thrown when the version of the remote datastore is not supported
- */
-export class UnsupportedVersionError extends SurrealError {
-    override name = "UnsupportedVersionError";
-
-    readonly version: string;
-    readonly minimum: string;
-    readonly maximum: string;
-
-    constructor(version: string, minimum: string, maximum: string) {
-        super(
-            `The version "${version}" reported by the engine is not supported by this library, expected a version that satisfies >= ${minimum} < ${maximum}`,
-        );
-        this.version = version;
-        this.minimum = minimum;
-        this.maximum = maximum;
-    }
-}
-
-/**
- * Thrown when a SurrealQL expression fails to compute
- */
-export class ExpressionError extends SurrealError {
-    override name = "ExpressionError";
-
-    constructor(messageOrCause?: string | unknown) {
-        if (typeof messageOrCause === "string") {
-            super(messageOrCause);
-        } else {
-            super("Failed to parse invalid expression");
-            this.cause = messageOrCause;
-        }
-    }
-}
-
-/**
- * Thrown when one or more subscribers throw an error
- */
-export class PublishError extends SurrealError {
-    override name = "PublishError";
-    override message = "One or more subscribers threw an error:";
-
-    /**
-     * The errors thrown by the subscribers, as published. A subscriber that
-     * publishes to its own subscribers can contribute a nested `PublishError`.
-     */
-    readonly causes: unknown[];
-
-    /**
-     * The errors thrown by the subscribers, with nested `PublishError`s
-     * replaced by their own leaf causes.
-     */
-    readonly leafCauses: unknown[];
-
-    constructor(causes: unknown[]) {
-        super();
-        this.causes = causes;
-        this.leafCauses = causes.flatMap((cause) =>
-            cause instanceof PublishError ? cause.leafCauses : [cause],
-        );
-
-        for (const cause of this.leafCauses) {
-            this.message += `\n  - ${cause instanceof Error ? cause.message : cause}`;
-        }
-    }
-}
-
-/**
- * Thrown when a feature is not supported by the current engine
- */
-export class UnsupportedFeatureError extends SurrealError {
-    override name = "UnsupportedFeatureError";
-
-    readonly feature: Feature;
-
-    constructor(feature: Feature) {
-        super(`The configured engine does not support the feature: ${feature.name}`);
-        this.feature = feature;
-    }
-}
-
-/**
- * Thrown when a feature is not available in the used version of SurrealDB
- */
-export class UnavailableFeatureError extends SurrealError {
-    override name = "UnavailableFeatureError";
-
-    readonly feature: Feature;
-    readonly version: string;
-
-    constructor(feature: Feature, version: string) {
-        super(
-            `The version of SurrealDB (${version}) does not support the feature: ${feature.name} (>= ${feature.sinceVersion} < ${feature.untilVersion})`,
-        );
-        this.feature = feature;
-        this.version = version;
-    }
-}
-
-/**
- * Thrown when a session is invalid
- */
-export class InvalidSessionError extends SurrealError {
-    override name = "InvalidSessionError";
-    override message = "The provided session is invalid";
-
-    readonly session: Session;
-
-    constructor(session: Session) {
-        super(`Invalid session: ${session}`);
-        this.session = session;
-    }
-}
-
-/**
- * Thrown when a value did not match the schema it was checked against, which is a client side
- * check and happens before a request is sent (for arguments and request bodies), or after a
- * response was received (for results and response bodies). Use `instanceof` to tell it from the
- * `ValidationError` of the server.
- */
-export class SchemaValidationError extends SurrealError {
-    override name = "SchemaValidationError";
-
-    /** What was being validated, such as `arguments for fn::add`. */
-    readonly subject: string;
-    /** Every issue the schema reported, with the path of the failing value. */
-    readonly issues: ReadonlyArray<StandardSchemaV1.Issue>;
-
-    constructor(subject: string, issues: ReadonlyArray<StandardSchemaV1.Issue>) {
-        const lines = issues.map((issue) => {
-            const path = issue.path
-                ?.map((segment) => String(typeof segment === "object" ? segment.key : segment))
-                .join(".");
-
-            return `  - ${path ? `${path}: ` : ""}${issue.message}`;
-        });
-
-        super(
-            `Invalid ${subject}: ${issues.length} validation error${
-                issues.length === 1 ? "" : "s"
-            }\n${lines.join("\n")}`,
-        );
-        this.subject = subject;
-        this.issues = issues;
-    }
-}
-
-/**
- * Thrown when an API request was unsuccessful
- */
-export class UnsuccessfulApiError extends SurrealError {
-    override name = "UnsuccessfulApiError";
-
-    readonly path: string;
-    readonly method: string;
-    readonly response: ApiResponse<unknown>;
-
-    constructor(path: string, method: string, response: ApiResponse<unknown>) {
-        super(`The ${method.toUpperCase()} ${path} request failed with status ${response.status}`);
-        this.path = path;
-        this.method = method;
-        this.response = response;
-    }
-}
-
-/**
- * Thrown when an import was executed, but some of its statements did not apply.
- *
- * An import is not transactional: each statement is applied on its own, and the import carries on
- * past one which fails, so every statement which is not reported here was applied. Reported by
- * SurrealDB 3.1 and later over HTTP and WebSocket connections, which answer an import with the
- * statements which failed.
- */
-export class ImportError extends SurrealError {
-    override name = "ImportError";
-
-    /** The statements which failed, as server errors, up to the first hundred */
-    readonly failures: ServerError[];
-
-    /** How many statements failed */
-    readonly failed: number;
-
-    constructor(failures: ServerError[], failed: number) {
-        const count = `${failed} ${failed === 1 ? "statement" : "statements"}`;
-        const first = failures[0]?.message;
-
-        super(
-            first === undefined
-                ? `${count} of the import failed`
-                : `${count} of the import failed. The first failed with: ${first}`,
-            failures[0] ? { cause: failures[0] } : undefined,
-        );
-        this.failures = failures;
-        this.failed = failed;
-    }
-}
+export const isTransactionConflict = (error: unknown): error is TransactionConflict =>
+    error instanceof SurrealQueryError && error.details?.kind === "TransactionConflict";

@@ -12,7 +12,7 @@ export interface ReadOptions {
     /** Whether a datetime reads back as a native `Date`, the codec's `useNativeDates` */
     nativeDates?: boolean;
     /** The codec's `valueDecodeVisitor`, which the CBOR path runs from each tag handler */
-    visit?: (value: unknown) => unknown;
+    visit?: ((value: unknown) => unknown) | undefined;
 }
 
 /** The visitor a codec without one uses: every value is already what it should be */

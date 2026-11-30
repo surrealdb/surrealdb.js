@@ -38,6 +38,11 @@ class RecordId<
         super();
 
         if (!isValidTable(table)) throw new InvalidRecordIdError("Table part is not valid");
+        if ((typeof id === "number" || typeof id === "bigint") && !isValidIdPart(id)) {
+            throw new InvalidRecordIdError(
+                `${id} cannot be a record id key: a number key is an integer from -2^63 to 2^63-1`,
+            );
+        }
         if (!isValidIdPart(id)) throw new InvalidRecordIdError("ID part is not valid");
 
         this._table = typeof table === "string" ? new Table<Tb, T>(table) : table;
@@ -81,14 +86,31 @@ class RecordId<
     }
 }
 
+/**
+ * `never` for a number literal that no record id key can be, as its text has a fraction or an
+ * exponent: `1.5`, `1e21`. Any other key, a number that is not a literal among them, is
+ * `unknown`, so `RecordIdKey<I>` is `I` and the constructor takes it. A number known only at run
+ * time is checked there.
+ */
+type RecordIdKeyCheck<I> = I extends number
+    ? number extends I
+        ? unknown
+        : `${I}` extends `${bigint}`
+          ? unknown
+          : never
+    : unknown;
+
+/** `I` as a key, or `never` when it is a number literal that no key can be */
+type RecordIdKey<I> = I & RecordIdKeyCheck<I>;
+
 interface RecordIdConstructor {
     new <Tb extends string = string, I extends RecordIdValue = RecordIdValue, T = unknown>(
         table: Tb | Table<Tb, T>,
-        id: I,
+        id: RecordIdKey<I>,
     ): RecordId<Tb, WidenRecordIdValue<I>, T>;
-    new <R extends RecordId<string, RecordIdValue>>(
+    new <R extends RecordId<string, RecordIdValue>, K extends R["id"] = R["id"]>(
         table: R["table"]["name"],
-        id: R["id"],
+        id: RecordIdKey<K>,
     ): RecordId<R["table"]["name"], R["id"]>;
 }
 

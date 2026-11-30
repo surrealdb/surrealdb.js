@@ -1,0 +1,57 @@
+/**
+ * A SurrealDB server for the client's integration tests: the local `surreal` binary, in memory,
+ * on a free port, with a root user. The tests that need it are under `integration/`, which
+ * `bun run v3:unit`, which needs no server, does not run, and `bun run v3:integration` does.
+ */
+import { type Subprocess, sleep, spawn } from "bun";
+import getPort from "get-port";
+
+export interface Server {
+    readonly port: number;
+    readonly version: string;
+    readonly stop: () => Promise<void>;
+}
+
+const executable = import.meta.env.SURREAL_EXECUTABLE_PATH ?? "surreal";
+
+/** Starts a server and waits until its health endpoint answers. */
+export const start = async (): Promise<Server> => {
+    const port = await getPort();
+    const versionText = await new Response(spawn([executable, "version"]).stdout).text();
+    const process: Subprocess = spawn(
+        [
+            executable,
+            "start",
+            "memory",
+            "--bind",
+            `127.0.0.1:${port}`,
+            "--user",
+            "root",
+            "--pass",
+            "root",
+        ],
+        { stdout: "ignore", stderr: "ignore" },
+    );
+    const started = Date.now();
+    for (;;) {
+        try {
+            const response = await fetch(`http://127.0.0.1:${port}/health`);
+            if (response.ok) break;
+        } catch {
+            // Not listening yet.
+        }
+        if (Date.now() - started > 10_000) {
+            process.kill();
+            throw new Error("the server did not answer its health check within ten seconds");
+        }
+        await sleep(100);
+    }
+    return {
+        port,
+        version: versionText.trim(),
+        stop: async () => {
+            process.kill();
+            await process.exited;
+        },
+    };
+};

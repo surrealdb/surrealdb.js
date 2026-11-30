@@ -1,9 +1,8 @@
-import { isValidIdPart } from "../internal/validation.ts";
+import { InvalidRecordIdError } from "../errors.ts";
+import { isRecordIdNumber, isValidIdPart } from "../internal/validation.ts";
 import { Range, type RecordIdValue, Uuid } from "../value/index.ts";
 import type { Bound } from "./range.ts";
 import { toSurrealqlString } from "./to-surql-string.ts";
-
-const MAX_i64 = 9223372036854775807n;
 
 /**
  * Set of reserved keywords in SurrealQL that cannot be used as bare identifiers.
@@ -119,26 +118,57 @@ function delimitIdent(str: string): string {
 }
 
 /**
- * Escape a number to be used as a valid SurrealQL ident
+ * Write a number as a record id key: an integer of `i64`, in digits, as the server reads it.
  *
- * @param num - The number to escape
- * @returns Optionally escaped number
+ * No other number has a key's text. The server reads digits past `i64` as a string key, so they
+ * would name a different record, and it refuses a fraction, `NaN` and the infinities; a number
+ * of 1e21 or more would be written in exponent form, which it reads as an expression.
+ *
+ * @param num - The number to write
+ * @returns The number's digits
+ * @throws {InvalidRecordIdError} When the number is not an integer of `i64`
  */
 export function escapeNumber(num: number | bigint): string {
-    return num <= MAX_i64 ? num.toString() : `⟨${num}⟩`;
+    if (!isRecordIdNumber(num)) {
+        throw new InvalidRecordIdError(
+            `${num} cannot be a record id key: a number key is an integer from -2^63 to 2^63-1`,
+        );
+    }
+    return BigInt(num).toString();
 }
 
 /**
- * Escape a record id value part
+ * Whether the server writes a string record id key without delimiters, as SurrealDB 3.3.4 does:
+ * ASCII letters, digits and underscores with at least one letter, and not `NaN` or `Infinity`,
+ * which it would read as numbers. A key of digits and underscores alone is delimited, as `1_000`
+ * reads as a number.
+ */
+const SERVER_BARE_KEY = /^[0-9_]*[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * Write a string record id key. It is left bare only where both the server and `escapeIdent`
+ * leave it bare, so its text reads as this string key on every supported version. A keyword or a
+ * key that begins with a digit is still delimited, as 2.x servers may read those otherwise.
+ *
+ * @param key - The key to write
+ */
+function escapeStringKey(key: string): string {
+    const ident = escapeIdent(key);
+    return ident === key && !SERVER_BARE_KEY.test(key) ? delimitIdent(key) : ident;
+}
+
+/**
+ * Escape a record id value part, by the server's rule for a record id key
  *
  * @param id The record id value part
  * @returns The escaped record id value part
+ * @throws {InvalidRecordIdError} When the part is a number that cannot be a key
  */
 export function escapeIdPart(id: RecordIdValue): string {
     return id instanceof Uuid
         ? `u"${(id as unknown as Uuid).toString()}"`
         : typeof id === "string"
-          ? escapeIdent(id)
+          ? escapeStringKey(id)
           : typeof id === "bigint" || typeof id === "number"
             ? escapeNumber(id)
             : toSurrealqlString(id);

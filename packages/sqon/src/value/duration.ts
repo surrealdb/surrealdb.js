@@ -1,5 +1,11 @@
 import { JsonCodec } from "../codec/json/codec.ts";
 import { InvalidDurationError } from "../errors.ts";
+import {
+    MAX_DURATION_SECONDS,
+    type SubSecond,
+    splitDuration,
+    type UnsignedSeconds,
+} from "../internal/epoch.ts";
 import { escapeRegex } from "../internal/escape-regex.ts";
 import { DURATION_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
@@ -51,8 +57,9 @@ export class Duration extends Value {
         return hasSymbol(instance, DURATION_SYMBOL);
     }
 
-    private readonly _seconds: bigint;
-    private readonly _nanoseconds: bigint;
+    /** Never negative, and never past what the server holds */
+    private readonly _seconds: UnsignedSeconds;
+    private readonly _nanoseconds: SubSecond;
 
     /**
      * Constructs a new Duration by cloning an existing duration
@@ -83,17 +90,28 @@ export class Duration extends Value {
             this._seconds = input._seconds;
             this._nanoseconds = input._nanoseconds;
         } else if (typeof input === "string") {
-            const [s, ns] = Duration.parseString(input);
-            this._seconds = s;
-            this._nanoseconds = ns;
+            [this._seconds, this._nanoseconds] = Duration.#unsigned(...Duration.parseString(input));
         } else {
             const s = typeof input[0] === "bigint" ? input[0] : BigInt(Math.floor(input[0] ?? 0));
             const ns = typeof input[1] === "bigint" ? input[1] : BigInt(Math.floor(input[1] ?? 0));
-            const total = s * SECOND + ns;
-            this._seconds = total / SECOND;
-            this._nanoseconds = total % SECOND;
+            [this._seconds, this._nanoseconds] = Duration.#unsigned(s, ns);
         }
         markSymbol(this, DURATION_SYMBOL);
+    }
+
+    /**
+     * A duration's parts, or a refusal: a negative duration, which 2.x rendered and encoded as
+     * zero, and one longer than the server holds, which the wire would wrap
+     */
+    static #unsigned(seconds: bigint, nanoseconds: bigint): readonly [UnsignedSeconds, SubSecond] {
+        const parts = splitDuration(seconds, nanoseconds);
+        if (parts) return parts;
+        const total = seconds * SECOND + nanoseconds;
+        throw new InvalidDurationError(
+            total < 0n
+                ? `A duration is never negative, not ${total}ns`
+                : `A duration is at most ${MAX_DURATION_SECONDS}s and 999999999ns, not ${total}ns`,
+        );
     }
 
     equals(other: unknown): boolean {
@@ -112,7 +130,7 @@ export class Duration extends Value {
      * @returns Human readable duration string
      */
     toString(): string {
-        let remainingSeconds = this._seconds;
+        let remainingSeconds: bigint = this._seconds;
         let result = "";
 
         for (const [size, unit] of Array.from(UNITS_REVERSED).reverse()) {

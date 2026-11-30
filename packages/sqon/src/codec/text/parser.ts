@@ -597,7 +597,10 @@ export class TextParser {
             case "s":
                 return inner;
             case "d":
-                return this.#opts.useNativeDates ? new Date(inner) : new DateTime(inner);
+                // Read by the server's rule either way, which `new Date` is not
+                return this.#opts.useNativeDates
+                    ? new DateTime(inner).toDate()
+                    : new DateTime(inner);
             case "u":
                 return new Uuid(inner);
             case "b":

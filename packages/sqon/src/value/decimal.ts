@@ -6,6 +6,13 @@ import { Value } from "./value.ts";
 export type DecimalTuple = [bigint, bigint, number];
 
 /**
+ * The text of a decimal: a sign, digits with an optional point, and an optional exponent. No
+ * whitespace, no `NaN` and no `Infinity`. A digit comes first or straight after the point. The
+ * groups are the sign, the whole digits, the fraction's digits and the exponent.
+ */
+const DECIMAL_TEXT = /^([+-]?)(?=\.?\d)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
+
+/**
  * A SurrealQL decimal number value with support for parsing, formatting, arithmetic, and high precision.
  */
 export class Decimal extends Value {
@@ -67,29 +74,40 @@ export class Decimal extends Value {
             this._int = int;
             this._frac = frac;
             this._scale = scale;
-        } else if (typeof input === "string" && /e/i.test(input)) {
-            const dec = Decimal.fromScientificNotation(input);
-            this._int = dec._int;
-            this._frac = dec._frac;
-            this._scale = dec._scale;
         } else {
-            const str = input.toString().trim();
-            const isNegative = str.startsWith("-");
-            const clean = isNegative ? str.slice(1) : str;
-            const [intStrRaw, fracStrRaw = ""] = clean.split(".");
+            // A number is read through its shortest text, which is exact for every finite
+            // number and in scientific notation past 1e21 and below 1e-6
+            if (typeof input === "number" && !Number.isFinite(input)) {
+                throw new InvalidDecimalError(`A decimal is a finite number, not ${input}`);
+            }
 
-            const safeInt = /^\d+$/.test(intStrRaw) ? intStrRaw : "0";
-            const safeFrac = /^\d+$/.test(fracStrRaw) ? fracStrRaw : "0";
+            const text = typeof input === "number" ? String(input) : input;
+            const parts = DECIMAL_TEXT.exec(text);
 
-            const intStr = safeInt || "0";
-            const fracStr = safeFrac.padEnd(safeFrac.length || 1, "0");
+            // Text that is not a number is refused: it was read as zero before
+            if (!parts) {
+                throw new InvalidDecimalError(`Invalid decimal: ${JSON.stringify(text)}`);
+            }
 
-            const absInt = BigInt(intStr);
-            const absFrac = BigInt(fracStr);
+            const [, sign = "", whole = "", fraction = "", exponent] = parts;
 
-            this._int = isNegative ? -absInt : absInt;
-            this._frac = isNegative ? -absFrac : absFrac;
-            this._scale = safeFrac.length;
+            if (exponent !== undefined) {
+                const dec = Decimal.fromScientificNotation(
+                    `${sign}${whole || "0"}${fraction ? `.${fraction}` : ""}e${exponent}`,
+                );
+                this._int = dec._int;
+                this._frac = dec._frac;
+                this._scale = dec._scale;
+            } else {
+                const negative = sign === "-";
+                const absInt = BigInt(whole || "0");
+                const absFrac = BigInt(fraction || "0");
+
+                this._int = negative ? -absInt : absInt;
+                this._frac = negative ? -absFrac : absFrac;
+                // An integer keeps the one place 2.x gave it
+                this._scale = fraction.length || 1;
+            }
         }
         markSymbol(this, DECIMAL_SYMBOL);
     }
@@ -435,7 +453,9 @@ export class Decimal extends Value {
         while (start < raw.length && raw.charCodeAt(start) === 48) start++;
         const digits = raw.slice(start) || "0";
 
-        const pointIndex = intPart.length;
+        // The point's place among the digits that are kept: each leading zero dropped moves it
+        // one place to the left, or `0.5e1` would read as 50
+        const pointIndex = intPart.length - start;
         const newPointIndex = pointIndex + exp;
 
         let result: string;

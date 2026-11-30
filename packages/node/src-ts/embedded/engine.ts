@@ -1,0 +1,820 @@
+/**
+ * An embedded engine as a transport (decisions 15 and 30): the engine's own byte interface,
+ * adapted to the contract of `Transport.ts` once, for `@surrealdb/node` and `@surrealdb/wasm`.
+ *
+ * An engine is the database itself, in the process or in a worker. There is no socket to lose, so
+ * there is no machine, no reconnect and no handshake: a call is one `execute`, answered with its
+ * value or the server's error. What the engine can do beyond a call is a capability, and an engine
+ * names its four one by one (`Transport.EngineCapabilities`), so a capability added to the
+ * WebSocket transport later is not claimed for it.
+ *
+ * Its streams stay pull-based. A streamed query reads one frame from the engine for each frame
+ * the reader pulls, and nothing ahead of it: the engine holds one frame, so a reader that stops
+ * pulling stops the scan, and one that stops reading closes the engine's stream when the
+ * stream's scope closes. Notifications are pulled from the engine one at a time by one fiber,
+ * which the layer's scope owns, and staged for each live query until its reader takes them.
+ *
+ * The engine is acquired in the layer's scope and released when it closes: the notification
+ * fiber is interrupted first, then every live stream ends with `disconnected` after what it
+ * holds, then the engine is freed. A call made after that fails at once, as never sent.
+ *
+ * Shared by both engine packages; each gives `layer` the effect that opens its engine. It goes to
+ * the core when the core exports the codec and the reader of a server error it uses.
+ */
+import { CborCodec } from "@surrealdb/sqon";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import {
+    Capability,
+    type LiveQueryId,
+    type RpcMethod,
+    readServerError,
+    type ServerFailure,
+    type SessionId,
+    SurrealCallTerminatedError,
+    type SurrealConnectError,
+    SurrealConnectionUnavailableError,
+    SurrealEncodeError,
+    SurrealLiveClosedError,
+    SurrealProtocolError,
+    SurrealTimeoutError,
+    SurrealTransport,
+    SurrealUnsupportedFeatureError,
+    type SurrealUsageError,
+    type TransactionId,
+    Transport,
+    Uuid,
+    versionSupports,
+} from "surrealdb";
+
+// ---------------------------------------------------------------------------------------------
+// What an engine package gives: its engine, as bytes in and bytes out
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The engine rejected a call: it was closed, or failed inside. It never leaves this module: a
+ * call that met one fails with `SurrealCallTerminatedError`, because the engine had the call and
+ * whether it ran is not known.
+ */
+export class NativeRejection extends Data.TaggedError("NativeRejection")<{
+    readonly cause: unknown;
+}> {}
+
+/** The frames of one streamed query, read one at a time. */
+export interface NativeFrames {
+    /** The next frame, or `null` after the last. Reading is what moves the query on. */
+    readonly next: Effect.Effect<Uint8Array | null, NativeRejection>;
+    /** Abandons the query. Safe to call after the last frame and more than once. */
+    readonly close: Effect.Effect<void>;
+}
+
+/** An open engine. Every payload is one CBOR request; every answer is CBOR. */
+export interface NativeEngine {
+    /** The version of SurrealDB the engine embeds, as it reports it. */
+    readonly version: string;
+    readonly execute: (payload: Uint8Array) => Effect.Effect<Uint8Array, NativeRejection>;
+    /**
+     * Opens a streamed query. A failure before the query runs, such as an unknown transaction,
+     * is a rejection here; everything after travels in the frames.
+     */
+    readonly queryStream: (payload: Uint8Array) => Effect.Effect<NativeFrames, NativeRejection>;
+    /** The next live notification of the engine, or `null` once it sends no more. One reader. */
+    readonly notification: Effect.Effect<Uint8Array | null, NativeRejection>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The wire
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What a call to an engine can fail with. Exact: no HTTP and no socket. A call's own `timeout`
+ * is applied here, so a call can time out; one handed to the engine says `sent: true`. A subset
+ * of `Transport.RequestFailure`.
+ */
+export type EngineCallFailure =
+    | SurrealConnectionUnavailableError
+    | SurrealCallTerminatedError
+    | SurrealTimeoutError<true>
+    | SurrealTimeoutError<false>
+    | SurrealEncodeError
+    | SurrealProtocolError
+    | ServerFailure;
+
+/** What beginning a transaction can fail with: a call, or an engine older than 3.0. */
+export type EngineBeginFailure = EngineCallFailure | SurrealUnsupportedFeatureError;
+
+/**
+ * The codec of the engines' wire, `cbor` as 2.2.2 sends it to them. The value classes are
+ * recognised across copies of `@surrealdb/sqon`, so a `RecordId` of the core is encoded as one.
+ */
+const codec = new CborCodec({});
+
+type Fields = Readonly<Record<string, unknown>>;
+
+const isFields = (value: unknown): value is Fields =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The request as the engine reads it: the call's id beside the call's own fields. */
+const wire = (id: number, call: Transport.Call): Fields => ({
+    id,
+    method: call.method,
+    ...(call.params.length === 0 ? {} : { params: call.params }),
+    ...(call.session === undefined ? {} : { session: new Uuid(call.session) }),
+    ...(call.transaction === undefined ? {} : { txn: new Uuid(call.transaction) }),
+});
+
+const encode = (request: Fields): Effect.Effect<Uint8Array, SurrealEncodeError> =>
+    Effect.try({
+        try: () => codec.encode(request),
+        catch: (cause) => new SurrealEncodeError({ path: "", cause }),
+    });
+
+const decode = (bytes: Uint8Array): Effect.Effect<unknown, SurrealProtocolError> =>
+    Effect.try({
+        try: () => codec.decode<unknown>(bytes),
+        catch: (cause) => new SurrealProtocolError({ reason: "unreadable-frame", cause }),
+    });
+
+/**
+ * True when an engine's answer is its refusal. An engine answers with the value itself, not an
+ * envelope, so a refusal is told from a value by its shape: an object whose one key is `error`,
+ * holding the server's numeric `code` and its `message`. No answer of a method the client sends
+ * has that shape: a query answers a list, and a record carries its `id`.
+ */
+export const isRefusal = (answer: unknown): answer is { readonly error: Fields } => {
+    if (!isFields(answer)) return false;
+    const keys = Object.keys(answer);
+    if (keys.length !== 1 || keys[0] !== "error") return false;
+    const error = answer.error;
+    return isFields(error) && typeof error.code === "number" && typeof error.message === "string";
+};
+
+const answerOf = (
+    bytes: Uint8Array,
+): Effect.Effect<unknown, SurrealProtocolError | ServerFailure> =>
+    Effect.flatMap(
+        decode(bytes),
+        (answer): Effect.Effect<unknown, ServerFailure> =>
+            isRefusal(answer) ? Effect.fail(readServerError(answer.error)) : Effect.succeed(answer),
+    );
+
+// ---------------------------------------------------------------------------------------------
+// Streamed queries
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Reads the frames of one `query_stream` into the contract's chunks, as 2.2.2 does
+ * (`sdk/src/engine/stream.ts:56-160`): each `rows` frame is a batch of its statement; a `value`
+ * is held until its statement's `finished`, which gives it as the statement's single value, or
+ * ends the statement, or fails it with the server's error for that statement. A failure on the
+ * terminal `end` belongs to no statement, and fails the stream. A frame of another shape is one
+ * the client cannot read. Made once for each stream, since it counts the batches of each
+ * statement.
+ */
+const chunker = () => {
+    const open = new Map<number, { batch: number; value?: unknown }>();
+    const entryOf = (index: number) => {
+        const found = open.get(index);
+        if (found !== undefined) return found;
+        const made: { batch: number; value?: unknown } = { batch: 0 };
+        open.set(index, made);
+        return made;
+    };
+    const unreadable = (frame: unknown) =>
+        Stream.fail(new SurrealProtocolError({ reason: "unexpected-answer", cause: frame }));
+    return (
+        frame: unknown,
+    ): Stream.Stream<Transport.StreamChunk, SurrealProtocolError | ServerFailure> => {
+        if (!isFields(frame)) return unreadable(frame);
+        const index = frame.index;
+        switch (frame.stream) {
+            case "begin":
+                return Stream.empty;
+            case "end":
+                return isFields(frame.error)
+                    ? Stream.fail(readServerError(frame.error))
+                    : Stream.empty;
+        }
+        if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+            return unreadable(frame);
+        }
+        switch (frame.stream) {
+            case "rows": {
+                const entry = entryOf(index);
+                const rows = Array.isArray(frame.values) ? frame.values : [];
+                return Stream.make({ kind: "rows", statement: index, batch: entry.batch++, rows });
+            }
+            case "value":
+                entryOf(index).value = frame.value;
+                return Stream.empty;
+            case "finished": {
+                const entry = open.get(index);
+                open.delete(index);
+                const batch = entry?.batch ?? 0;
+                if (isFields(frame.error)) {
+                    const error = readServerError(
+                        { ...frame.error, result: frame.error.message },
+                        { statement: index },
+                    );
+                    return Stream.make({ kind: "failed", statement: index, batch, error });
+                }
+                return frame.single === true
+                    ? Stream.make({ kind: "single", statement: index, batch, value: entry?.value })
+                    : Stream.make({ kind: "finished", statement: index, batch });
+            }
+        }
+        return unreadable(frame);
+    };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Live notifications
+// ---------------------------------------------------------------------------------------------
+
+/** How many notifications one live query holds before its reader takes them (decision 13). */
+export const liveBuffer = 1024;
+/** How many live queries may hold notifications that nobody reads. The oldest goes first. */
+export const unreadQueries = 1024;
+
+type LiveQueue = Queue.Queue<Transport.LiveNotification, SurrealLiveClosedError | Cause.Done>;
+
+const actions = ["CREATE", "UPDATE", "DELETE"] as const;
+type Action = (typeof actions)[number];
+const isAction = (value: unknown): value is Action => actions.some((action) => action === value);
+
+/** One notification of the engine, read: the query it is for, and what it says. */
+type Routed =
+    | { readonly id: string; readonly notification: Transport.LiveNotification }
+    | { readonly id: string; readonly killed: true };
+
+/** Reads a notification. One that names no query cannot be routed, and is `undefined`. */
+export const routeOf = (payload: unknown): Routed | undefined => {
+    if (!isFields(payload)) return undefined;
+    const id = payload.id;
+    if (!(id instanceof Uuid) && typeof id !== "string") return undefined;
+    const key = id.toString();
+    const action = payload.action;
+    if (action === "KILLED") return { id: key, killed: true };
+    if (!isAction(action)) return undefined;
+    return { id: key, notification: { action, record: payload.record, value: payload.result } };
+};
+
+export interface Router {
+    readonly route: (routed: Routed) => Effect.Effect<void>;
+    readonly notifications: (
+        id: LiveQueryId,
+    ) => Stream.Stream<Transport.LiveNotification, SurrealLiveClosedError>;
+    /** Ends every live stream, after what each holds. */
+    readonly end: Effect.Effect<void>;
+    /** How many ids the router holds, staged or forgotten. Within `2 * unreadQueries` and the readers. */
+    readonly held: Effect.Effect<number>;
+}
+
+const closedWith = (reason: SurrealLiveClosedError["reason"], cause?: unknown) =>
+    Cause.fail(new SurrealLiveClosedError({ reason, cause }));
+
+/**
+ * Routes notifications by the id of their live query. A notification that arrives before its
+ * reader is staged, so none is lost between `LIVE SELECT` answering and the reader starting. A
+ * full buffer fails its stream with `overflow` after the notifications it holds, and so does a
+ * query whose unread notifications were let go because too many queries had some.
+ *
+ * What it holds is bounded, and each notification costs the same however many ids came before,
+ * as staging does in `packages/connection/src/live.ts`: at most `unreadQueries` ids are staged
+ * with nobody reading them, and when one more comes the one staged longest is forgotten. A
+ * forgotten id holds no queue and is not counted as unread; at most `unreadQueries` of them are
+ * remembered, the oldest let go first, so that a reader that comes for one is told `overflow`.
+ * A notification for a forgotten id is let go of: its reader is told it lost some.
+ */
+export const makeRouter = (): Router => {
+    /** Every id with a queue, read or not. */
+    const queues = new Map<string, LiveQueue>();
+    /** The ids of `queues` that nobody reads yet, in the order they were first heard of. */
+    const unread = new Set<string>();
+    /** Ids whose notifications were let go of, oldest first. Bounded by `unreadQueries`. */
+    const forgotten = new Set<string>();
+    let ended = false;
+
+    const forget = (id: string) => {
+        const queue = queues.get(id);
+        if (queue !== undefined) Queue.shutdownUnsafe(queue);
+        queues.delete(id);
+        unread.delete(id);
+        forgotten.add(id);
+        if (forgotten.size > unreadQueries) {
+            for (const oldest of forgotten) {
+                forgotten.delete(oldest);
+                break;
+            }
+        }
+    };
+
+    const makeQueue = Effect.gen(function* () {
+        const queue = yield* Queue.bounded<
+            Transport.LiveNotification,
+            SurrealLiveClosedError | Cause.Done
+        >(liveBuffer);
+        if (ended) Queue.failCauseUnsafe(queue, closedWith("disconnected"));
+        return queue;
+    });
+
+    const route = (routed: Routed): Effect.Effect<void> =>
+        Effect.gen(function* () {
+            if (forgotten.has(routed.id)) return;
+            let queue = queues.get(routed.id);
+            if (queue === undefined) {
+                queue = yield* makeQueue;
+                queues.set(routed.id, queue);
+                unread.add(routed.id);
+                if (unread.size > unreadQueries) {
+                    for (const oldest of unread) {
+                        // Let go of what nobody read, and say so to a reader that comes for it.
+                        forget(oldest);
+                        break;
+                    }
+                }
+            }
+            if ("killed" in routed) {
+                Queue.failCauseUnsafe(queue, closedWith("killed"));
+                return;
+            }
+            if (!Queue.offerUnsafe(queue, routed.notification)) {
+                Queue.failCauseUnsafe(queue, closedWith("overflow"));
+            }
+        });
+
+    const notifications = (
+        id: LiveQueryId,
+    ): Stream.Stream<Transport.LiveNotification, SurrealLiveClosedError> =>
+        Stream.unwrap(
+            Effect.gen(function* () {
+                if (forgotten.delete(id)) {
+                    return Stream.fail(
+                        new SurrealLiveClosedError({ reason: "overflow", cause: undefined }),
+                    );
+                }
+                const found = queues.get(id);
+                const queue = found ?? (yield* makeQueue);
+                if (found === undefined) queues.set(id, queue);
+                unread.delete(id);
+                return Stream.ensuring(
+                    Stream.fromQueue(queue),
+                    Effect.sync(() => {
+                        if (queues.get(id) === queue) queues.delete(id);
+                    }),
+                );
+            }),
+        );
+
+    const end = Effect.sync(() => {
+        ended = true;
+        for (const queue of queues.values()) {
+            Queue.failCauseUnsafe(queue, closedWith("disconnected"));
+        }
+    });
+
+    const held = Effect.sync(() => queues.size + forgotten.size);
+
+    return { route, notifications, end, held };
+};
+
+// ---------------------------------------------------------------------------------------------
+// The layer
+// ---------------------------------------------------------------------------------------------
+
+/** What an engine's layer provides: its transport and its four capabilities, named one by one. */
+export interface EngineShapes {
+    readonly transport: Transport.TransportShape & {
+        readonly request: {
+            (
+                call: Transport.CheckedCall,
+            ): Effect.Effect<unknown, EngineCallFailure | SurrealUsageError>;
+            (call: Transport.Call): Effect.Effect<unknown, EngineCallFailure>;
+        };
+    };
+    readonly live: Transport.LiveShape;
+    readonly sessions: Transport.SessionsShape & {
+        readonly attach: Effect.Effect<SessionId, EngineCallFailure>;
+        readonly detach: (session: SessionId) => Effect.Effect<void, EngineCallFailure>;
+    };
+    readonly transactions: Transport.TransactionsShape & {
+        readonly begin: {
+            (
+                session: SessionId | undefined,
+                options: Transport.CheckedBeginOptions,
+            ): Effect.Effect<TransactionId, EngineBeginFailure | SurrealUsageError>;
+            (
+                session: SessionId | undefined,
+                options?: Transport.BeginOptions,
+            ): Effect.Effect<TransactionId, EngineBeginFailure>;
+        };
+        readonly commit: (
+            transaction: TransactionId,
+            session: SessionId | undefined,
+        ) => Effect.Effect<void, EngineCallFailure>;
+        readonly cancel: (
+            transaction: TransactionId,
+            session: SessionId | undefined,
+        ) => Effect.Effect<void, EngineCallFailure>;
+    };
+    readonly streaming: Transport.StreamingShape & {
+        readonly stream: {
+            (
+                call: Transport.CheckedCall,
+            ): Stream.Stream<Transport.StreamChunk, EngineCallFailure | SurrealUsageError>;
+            (call: Transport.Call): Stream.Stream<Transport.StreamChunk, EngineCallFailure>;
+        };
+    };
+}
+
+/** What a call that ran out of time fails with. */
+type TimedOut = SurrealTimeoutError<true> | SurrealTimeoutError<false>;
+
+/** Whether a call was handed to the engine, for the `sent` of its timeout. */
+interface Attempt {
+    handed: boolean;
+}
+
+/** A call's own deadline, in milliseconds: none when it gives none, or one that is no length. */
+const deadlineOf = (call: Transport.Call): number | undefined =>
+    call.timeout === undefined
+        ? undefined
+        : Option.getOrUndefined(Option.map(Duration.fromInput(call.timeout), Duration.toMillis));
+
+/**
+ * Builds the transport and the capabilities of an open engine, in the scope that owns it. The
+ * scope's closing ends them: see the module's comment for the order.
+ */
+export const shapesOf = (native: NativeEngine): Effect.Effect<EngineShapes, never, Scope.Scope> =>
+    Effect.gen(function* () {
+        const connection = Transport.connection();
+        // The layer's scope: work that outlives one call, as the close of an abandoned stream.
+        const layerScope = yield* Effect.scope;
+        const status = yield* SubscriptionRef.make<Transport.ConnectionStatus>("connected");
+        const router = makeRouter();
+        let open = true;
+        let calls = 0;
+
+        // Done when the layer starts to close: every call still waiting on the engine ends then
+        // as `closed`, instead of waiting for the engine to finish it. The engine's own release
+        // follows in the scope that opened it, and is waited for there.
+        const closing = yield* Deferred.make<void>();
+
+        yield* Effect.addFinalizer(() =>
+            Effect.andThen(
+                Effect.sync(() => {
+                    open = false;
+                }),
+                Effect.andThen(
+                    Deferred.succeed(closing, undefined),
+                    Effect.andThen(router.end, SubscriptionRef.set(status, "closed")),
+                ),
+            ),
+        );
+
+        /** A step that waits on the engine, ended as `closed` when the layer starts to close. */
+        const untilClosed =
+            (method: RpcMethod) =>
+            <A, E>(step: Effect.Effect<A, E>): Effect.Effect<A, E | SurrealCallTerminatedError> =>
+                Effect.raceFirst(
+                    step,
+                    Effect.andThen(
+                        Deferred.await(closing),
+                        Effect.fail(new SurrealCallTerminatedError({ method, reason: "closed" })),
+                    ),
+                );
+
+        /** The engine had the call; whether it ran is not known. */
+        const lost =
+            (method: RpcMethod) =>
+            (rejection: NativeRejection): Effect.Effect<never, SurrealCallTerminatedError> =>
+                Effect.andThen(
+                    Effect.logDebug("the embedded engine rejected a call", rejection.cause),
+                    Effect.fail(
+                        new SurrealCallTerminatedError({
+                            method,
+                            reason: open ? "disconnected" : "closed",
+                        }),
+                    ),
+                );
+
+        const unavailable = new SurrealConnectionUnavailableError({ reason: "closed" });
+
+        /**
+         * The bytes of a call, made only while the engine is open, and only when the check the
+         * call carries lets it go: the engine is handed the call in this same turn, so this is
+         * the moment it is written (decision 33). A call the check refuses is never handed over.
+         */
+        const payloadOf = <W>(
+            call: Transport.Call,
+            recheck: (() => W | undefined) | undefined,
+        ): Effect.Effect<Uint8Array, SurrealConnectionUnavailableError | SurrealEncodeError | W> =>
+            Effect.suspend(
+                (): Effect.Effect<
+                    Uint8Array,
+                    SurrealConnectionUnavailableError | SurrealEncodeError | W
+                > => {
+                    if (!open) return Effect.fail(unavailable);
+                    const refused = recheck?.();
+                    if (refused !== undefined) return Effect.fail(refused);
+                    calls += 1;
+                    return encode(wire(calls, call));
+                },
+            );
+
+        /**
+         * Bounds one step of a call by what is left of its deadline, which began at `started`:
+         * one deadline for the whole call, however many steps it takes. At the deadline the call
+         * fails, as sent once it was handed to the engine. No deadline bounds nothing.
+         */
+        const within =
+            (deadline: number | undefined, started: number, attempt: Attempt) =>
+            <A, E>(step: Effect.Effect<A, E>): Effect.Effect<A, E | TimedOut> =>
+                deadline === undefined
+                    ? step
+                    : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                          Effect.timeoutOrElse(step, {
+                              duration: Duration.millis(Math.max(0, deadline - (now - started))),
+                              orElse: () =>
+                                  Effect.fail(
+                                      attempt.handed
+                                          ? new SurrealTimeoutError({ sent: true })
+                                          : new SurrealTimeoutError({ sent: false }),
+                                  ),
+                          }),
+                      );
+
+        const send = <W = never>(
+            call: Transport.Call,
+            recheck?: () => W | undefined,
+        ): Effect.Effect<unknown, EngineCallFailure | W> =>
+            Effect.flatMap(Clock.currentTimeMillis, (started) => {
+                const attempt: Attempt = { handed: false };
+                return within(
+                    deadlineOf(call),
+                    started,
+                    attempt,
+                )(
+                    payloadOf(call, recheck).pipe(
+                        Effect.flatMap((payload) => {
+                            attempt.handed = true;
+                            return untilClosed(call.method)(
+                                Effect.catchTag(
+                                    native.execute(payload),
+                                    "NativeRejection",
+                                    lost(call.method),
+                                ),
+                            );
+                        }),
+                        Effect.flatMap(answerOf),
+                    ),
+                );
+            });
+
+        function request(
+            call: Transport.CheckedCall,
+        ): Effect.Effect<unknown, EngineCallFailure | SurrealUsageError>;
+        function request(call: Transport.Call): Effect.Effect<unknown, EngineCallFailure>;
+        function request(
+            call: Transport.Call | Transport.CheckedCall,
+        ): Effect.Effect<unknown, EngineCallFailure | SurrealUsageError> {
+            return "recheck" in call ? send(call, call.recheck) : send(call);
+        }
+
+        function stream(
+            call: Transport.CheckedCall,
+        ): Stream.Stream<Transport.StreamChunk, EngineCallFailure | SurrealUsageError>;
+        function stream(
+            call: Transport.Call,
+        ): Stream.Stream<Transport.StreamChunk, EngineCallFailure>;
+        function stream(
+            call: Transport.Call | Transport.CheckedCall,
+        ): Stream.Stream<Transport.StreamChunk, EngineCallFailure | SurrealUsageError> {
+            return Stream.flatMap(
+                "recheck" in call ? frames(call, call.recheck) : frames(call),
+                chunker(),
+            );
+        }
+
+        const frames = <W = never>(
+            call: Transport.Call,
+            recheck?: () => W | undefined,
+        ): Stream.Stream<unknown, EngineCallFailure | W> =>
+            Stream.unwrap(
+                Effect.gen(function* () {
+                    // One deadline covers the stream: its opening and every pull of a frame. The
+                    // engine runs a statement as it is pulled, so its time is the reader's too.
+                    const started = yield* Clock.currentTimeMillis;
+                    const attempt: Attempt = { handed: false };
+                    const bounded = within(deadlineOf(call), started, attempt);
+                    // A `query` asked for as a stream is the engine's `query_stream`.
+                    const payload = yield* payloadOf(
+                        call.method === "query" ? { ...call, method: "query_stream" } : call,
+                        recheck,
+                    );
+                    attempt.handed = true;
+                    const frames = yield* Effect.acquireRelease(
+                        bounded(
+                            untilClosed(call.method)(
+                                Effect.catchTag(
+                                    native.queryStream(payload),
+                                    "NativeRejection",
+                                    lost(call.method),
+                                ),
+                            ),
+                        ),
+                        // The engine's close of a stream waits for the statement it runs to
+                        // finish, so a reader that stops early would wait for it too. The close is
+                        // forked into the layer's scope: the reader goes at once, the engine is
+                        // told, and closing the layer ends a close still waiting.
+                        (opened) => Effect.asVoid(Effect.forkIn(opened.close, layerScope)),
+                    );
+                    return Stream.unfold(undefined, () =>
+                        bounded(
+                            untilClosed(call.method)(
+                                Effect.catchTag(frames.next, "NativeRejection", lost(call.method)),
+                            ),
+                        ).pipe(
+                            Effect.flatMap((bytes) =>
+                                bytes === null
+                                    ? Effect.succeed(undefined)
+                                    : Effect.map(
+                                          decode(bytes),
+                                          (frame) => [frame, undefined] as const,
+                                      ),
+                            ),
+                        ),
+                    );
+                }),
+            );
+
+        // One fiber pulls the engine's notifications, in the layer's scope. When the engine sends
+        // no more, or fails, every live stream ends with `disconnected` after what it holds.
+        yield* Effect.forkScoped(
+            Effect.gen(function* () {
+                for (;;) {
+                    const bytes = yield* native.notification;
+                    if (bytes === null) return;
+                    const payload = yield* Effect.option(decode(bytes));
+                    const routed = payload._tag === "Some" ? routeOf(payload.value) : undefined;
+                    if (routed === undefined) {
+                        yield* Effect.logDebug("an engine notification names no live query");
+                        continue;
+                    }
+                    yield* router.route(routed);
+                }
+            }).pipe(
+                Effect.catchTag("NativeRejection", (rejection) =>
+                    Effect.logDebug(
+                        "the embedded engine stopped its notifications",
+                        rejection.cause,
+                    ),
+                ),
+                Effect.ensuring(router.end),
+            ),
+        );
+
+        const unsupported = (feature: "transactions") =>
+            new SurrealUnsupportedFeatureError({ feature, version: native.version });
+
+        /**
+         * The transaction id of `begin`'s answer, made only from a UUID: the answer, or text that
+         * reads as one. Anything else is an answer the client cannot use, and fails here, so a
+         * later `new Uuid` of the id, in `commit` or in a call's `txn`, cannot throw.
+         */
+        const transactionOf = (
+            answer: unknown,
+        ): Effect.Effect<TransactionId, SurrealProtocolError> => {
+            const unexpected = new SurrealProtocolError({
+                reason: "unexpected-answer",
+                cause: answer,
+            });
+            if (!(answer instanceof Uuid) && typeof answer !== "string") {
+                return Effect.fail(unexpected);
+            }
+            return Effect.try({
+                try: () => {
+                    const uuid = answer instanceof Uuid ? answer : new Uuid(answer);
+                    // type assertion: the one place an engine's transaction id is made, from a UUID.
+                    return uuid.toString() as TransactionId;
+                },
+                catch: () => unexpected,
+            });
+        };
+
+        const transport: EngineShapes["transport"] = {
+            connection,
+            request,
+            copy: (value) => codec.decode<unknown>(codec.encode(value)),
+            supports: (feature) => versionSupports(native.version, feature),
+            status: {
+                current: SubscriptionRef.get(status),
+                changes: SubscriptionRef.changes(status),
+            },
+        };
+
+        const live: EngineShapes["live"] = {
+            capability: "live",
+            connection,
+            notifications: router.notifications,
+        };
+
+        const sessions: EngineShapes["sessions"] = {
+            capability: "sessions",
+            connection,
+            attach: Effect.suspend(() => {
+                // type assertion: the one place an engine's session id is made, from a new UUID.
+                const session = Uuid.v4().toString() as SessionId;
+                return Effect.as(request({ method: "attach", params: [], session }), session);
+            }),
+            detach: (session) => Effect.asVoid(request({ method: "detach", params: [], session })),
+        };
+
+        const sessionOf = (session: SessionId | undefined) =>
+            session === undefined ? {} : { session };
+
+        function begin(
+            session: SessionId | undefined,
+            options: Transport.CheckedBeginOptions,
+        ): Effect.Effect<TransactionId, EngineBeginFailure | SurrealUsageError>;
+        function begin(
+            session: SessionId | undefined,
+            options?: Transport.BeginOptions,
+        ): Effect.Effect<TransactionId, EngineBeginFailure>;
+        function begin(
+            session: SessionId | undefined,
+            options: Transport.BeginOptions | Transport.CheckedBeginOptions = {},
+        ): Effect.Effect<TransactionId, EngineBeginFailure | SurrealUsageError> {
+            if (!versionSupports(native.version, "transactions")) {
+                return Effect.fail(unsupported("transactions"));
+            }
+            const call: Transport.Call = {
+                method: "begin",
+                params: [],
+                ...sessionOf(session),
+                ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+            };
+            return Effect.flatMap(
+                "recheck" in options ? send(call, options.recheck) : send(call),
+                transactionOf,
+            );
+        }
+
+        const transactions: EngineShapes["transactions"] = {
+            capability: "transactions",
+            connection,
+            begin,
+            commit: (transaction, session) =>
+                Effect.asVoid(
+                    request({
+                        method: "commit",
+                        params: [new Uuid(transaction)],
+                        ...sessionOf(session),
+                    }),
+                ),
+            cancel: (transaction, session) =>
+                Effect.asVoid(
+                    request({
+                        method: "cancel",
+                        params: [new Uuid(transaction)],
+                        ...sessionOf(session),
+                    }),
+                ),
+        };
+
+        const streaming: EngineShapes["streaming"] = {
+            capability: "streaming",
+            connection,
+            stream,
+        };
+
+        return { transport, live, sessions, transactions, streaming };
+    });
+
+/**
+ * The layer of an engine: `open` acquires the engine in the layer's scope, and releases it when
+ * the scope closes. Its channels are exactly `Transport.EngineTransportLayer`'s, which
+ * `typecheck/engines/layers.ts` asserts on the implementation before any signature widens it.
+ */
+export const layer = (open: Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope>) =>
+    Layer.unwrap(
+        Effect.map(Effect.flatMap(open, shapesOf), (shapes) =>
+            Layer.mergeAll(
+                Layer.succeed(SurrealTransport, shapes.transport),
+                Layer.succeed(Capability.Live, shapes.live),
+                Layer.succeed(Capability.Sessions, shapes.sessions),
+                Layer.succeed(Capability.Transactions, shapes.transactions),
+                Layer.succeed(Capability.Streaming, shapes.streaming),
+            ),
+        ),
+    );

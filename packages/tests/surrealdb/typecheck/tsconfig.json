@@ -1,9 +1,28 @@
 {
-    "extends": "../../../../tsconfig.json",
+    // The type tests of the 3.0 code, checked against the source. A line marked
+    // `@ts-expect-error` must fail to compile: if it compiles, this check fails.
     "compilerOptions": {
+        "strict": true,
+        "exactOptionalPropertyTypes": true,
+        "noEmit": true,
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "target": "es2022",
+        "lib": ["es2023", "dom"],
+        "allowImportingTsExtensions": true,
+        "verbatimModuleSyntax": true,
+        "skipLibCheck": true,
+        "types": [],
+        // Every entry of the 3.0 packages, by the name a consumer imports it by.
         "paths": {
-            "surrealdb": ["../../../../sdk/dist/surrealdb.d.ts"]
+            "surrealdb/testing": ["../../../sdk/src/testing/index.ts"],
+            "surrealdb/promise": ["../../../sdk/src/promise/index.ts"],
+            "surrealdb/schema": ["../../../sdk/src/schema/index.ts"],
+            "surrealdb": ["../../../sdk/src/index.ts"],
+            "@surrealdb/node": ["../../../node/src-ts/index.ts"],
+            "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
+            "@surrealdb/connection": ["../../../connection/src/index.ts"]
         }
     },
-    "include": ["*.ts"]
+    "include": ["**/*.ts"]
 }

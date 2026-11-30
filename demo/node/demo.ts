@@ -1,33 +1,19 @@
-import { createNodeEngines } from "@surrealdb/node";
-import { RecordId, Surreal, Table } from "surrealdb";
+import { NodeEngine } from "@surrealdb/node";
+import { Effect, Layer } from "effect";
+import { Database, Namespace, RecordId, Surreal } from "surrealdb";
 
-const surreal = new Surreal({
-    engines: createNodeEngines(),
-});
+// The client over the embedded engine, in memory. The engine's layer provides the transport and
+// its capabilities; `provideMerge` keeps them in the client's layer.
+const Live = Surreal.layer({ namespace: Namespace("test"), database: Database("test") }).pipe(
+    Layer.provideMerge(NodeEngine.layer({ storage: "memory" })),
+);
 
-await surreal.connect("surrealkv+versioned://test.db");
-
-await surreal.use({
-    namespace: "test",
-    database: "test",
-});
-
-const live = await surreal.live(new Table("test"));
-
-live.subscribe((message) => {
-    console.log("Live notification:", message);
-});
-
-try {
-    const res = await surreal.upsert(new RecordId("test", 1)).content({
-        name: "John",
-        value: Math.random(),
+const program = Effect.gen(function* () {
+    const db = yield* Surreal;
+    const result = yield* db.upsert(new RecordId("test", 1), {
+        content: { name: "John", value: Math.random() },
     });
+    console.log("Result =", result);
+});
 
-    console.log("Result =", res);
-} catch {
-    console.log("uh oh error");
-}
-
-await Bun.sleep(500);
-await surreal.close();
+await Effect.runPromise(program.pipe(Effect.provide(Live)));

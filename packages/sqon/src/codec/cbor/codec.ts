@@ -1,5 +1,10 @@
-import { decode, Encoded, encode, POW_2_53, type Replacer, Tagged } from "@surrealdb/cbor";
-import { InvalidNumberError, ShapedFrameError, UnsupportedValueError } from "../../errors.ts";
+import { Encoded, encode, POW_2_53, type Replacer, Tagged } from "@surrealdb/cbor";
+import {
+    InvalidNumberError,
+    ShapedFrameError,
+    UnsupportedValueError,
+    WireValueError,
+} from "../../errors.ts";
 import { NANOS_PER_SECOND, SECONDS_PER_DAY } from "../../internal/calendar.ts";
 import type { CodecOptions, ValueCodec } from "../../types/codec.ts";
 import { BoundExcluded, BoundIncluded } from "../../utils/range.ts";
@@ -71,22 +76,30 @@ import {
     Uuid,
 } from "../../value/index.ts";
 import { f16Bits, f16round } from "../../value/sized.ts";
+import { guarded, strict } from "../wire.ts";
+import {
+    compactDatetime,
+    compactDuration,
+    datetimeInRange,
+    pair,
+    point,
+    wireDecimal,
+} from "./checks.ts";
+import { decodeStrict } from "./decode.ts";
 import { StrictReader } from "./reader.ts";
 import { cborToRange, rangeToCbor } from "./utils.ts";
 
 // Tags from the spec - https://www.iana.org/assignments/cbor-tags/cbor-tags.xhtml
-const TAG_SPEC_DATETIME = 0;
 const TAG_SPEC_UUID = 37;
 
-// Custom tags
+// Custom tags. Tags 0, 9 and 13, the text forms of a datetime, a uuid and a duration, are not
+// read: see `tagged`
 const TAG_NONE = 6;
 const TAG_TABLE = 7;
 const TAG_RECORDID = 8;
-const TAG_STRING_UUID = 9;
 const TAG_STRING_DECIMAL = 10;
 // const TAG_BINARY_DECIMAL = 11;
 const TAG_CUSTOM_DATETIME = 12;
-const TAG_STRING_DURATION = 13;
 const TAG_CUSTOM_DURATION = 14;
 const TAG_FUTURE = 15;
 
@@ -175,6 +188,26 @@ function uint64<T>(value: T): T | Encoded {
     return new Encoded(buf);
 }
 
+/** A datetime as tag 12, when the server can hold it */
+function datetime(value: DateTime): Tagged {
+    const compact = value.toCompact();
+    if (!datetimeInRange(compact[0])) {
+        throw new WireValueError("out-of-range", [], value.toISOString());
+    }
+    return new Tagged(TAG_CUSTOM_DATETIME, compact);
+}
+
+/**
+ * A record id key as the server holds it. A key is never a float, so an integral number past
+ * 2^53, which is written as a float anywhere else, goes as the integer it is, and so does -0,
+ * which is written as the float -0.0 anywhere else and would make the server refuse the request.
+ */
+function recordKey(key: RecordIdValue): unknown {
+    if (typeof key !== "number") return key;
+    if (Object.is(key, -0)) return 0;
+    return Number.isInteger(key) && !Number.isSafeInteger(key) ? BigInt(key) : key;
+}
+
 /**
  * A float in the narrowest IEEE 754 width which holds it exactly, as the server writes them.
  */
@@ -222,11 +255,20 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         return this.#options.version ?? 1;
     }
 
+    /**
+     * `data` as CBOR. What the wire cannot carry is refused before anything is returned, with
+     * a `WireValueError` that gives the path to it.
+     */
     encode<T>(data: T): Uint8Array {
-        return encode(data, {
-            replacer: this.replacer,
-            partial: false,
-        });
+        return this.guard(data, () => encode(data, { replacer: this.replacer, partial: false }));
+    }
+
+    /**
+     * The result of `run`, which encodes `root`, with a failure of the strict wire check given
+     * the path to the value that failed it. Only a failure pays for finding the path.
+     */
+    protected guard<A>(root: unknown, run: () => A): A {
+        return guarded(root, this.replacer, run);
     }
 
     decode<T>(data: Uint8Array): T {
@@ -235,9 +277,9 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         this.#reader = reader;
 
         try {
-            return decode(reader, {
-                tagged: this.tagged,
-            });
+            // A type assertion at a boundary: 2.x lets the caller name what the bytes hold, and
+            // nothing here checks it
+            return decodeStrict(reader, this.tagged) as T;
         } finally {
             this.#reader = outer;
         }
@@ -285,12 +327,8 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         }
         if (value && hasSymbol(value, REGEX_SYMBOL)) return this.#encodeRegex(value as Regex);
 
-        if (value instanceof Date) {
-            return new Tagged(TAG_CUSTOM_DATETIME, new DateTime(value).toCompact());
-        }
-        if (value && hasSymbol(value, DATETIME_SYMBOL)) {
-            return new Tagged(TAG_CUSTOM_DATETIME, (value as DateTime).toCompact());
-        }
+        if (value instanceof Date) return datetime(new DateTime(value));
+        if (value && hasSymbol(value, DATETIME_SYMBOL)) return datetime(value as DateTime);
         if (value === undefined) return new Tagged(TAG_NONE, null);
         if (value && hasSymbol(value, UUID_SYMBOL)) {
             return new Tagged(TAG_SPEC_UUID, (value as Uuid).toBuffer());
@@ -305,7 +343,7 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         if (value && hasSymbol(value, RECORD_ID_SYMBOL)) {
             return new Tagged(TAG_RECORDID, [
                 (value as RecordId).table.name,
-                (value as RecordId).id,
+                recordKey((value as RecordId).id),
             ]);
         }
         if (value && hasSymbol(value, STRING_RECORD_ID_SYMBOL)) {
@@ -367,29 +405,48 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         if (value && hasSymbol(value, GEOMETRY_COLLECTION_SYMBOL)) {
             return new Tagged(TAG_GEOMETRY_COLLECTION, (value as GeometryCollection).collection);
         }
-        return value;
+        // What is left is written as it is, so it is what the wire must be able to carry
+        return strict(value);
     };
 
+    /**
+     * What reads each tag the protocol has. A tag that is not here is refused. The text forms
+     * of a datetime, a uuid and a duration, tags 0, 9 and 13, are not here: no server this SDK
+     * supports writes them, and 4.0 refuses them.
+     */
     protected tagged: Record<number, Replacer> = {
-        [TAG_SPEC_DATETIME]: (v) => this.#decodeValue(this.#resolveSpecDate(v)),
-        [TAG_CUSTOM_DATETIME]: (v) => this.#decodeValue(this.#resolveCustomDate(v)),
+        [TAG_CUSTOM_DATETIME]: (v) =>
+            this.#decodeValue(this.#resolveCustomDate(compactDatetime(v))),
         [TAG_SPEC_UUID]: (v) => this.#decodeValue(new Uuid(v)),
-        [TAG_STRING_UUID]: (v) => this.#decodeValue(new Uuid(v)),
-        [TAG_NONE]: (_v) => this.#decodeValue(undefined),
-        [TAG_STRING_DECIMAL]: (v) => this.#decodeValue(new Decimal(v)),
-        [TAG_STRING_DURATION]: (v) => this.#decodeValue(new Duration(v)),
-        [TAG_CUSTOM_DURATION]: (v) => this.#decodeValue(new Duration(v)),
+        [TAG_NONE]: (v) => {
+            if (v !== null) throw new UnsupportedValueError("CBOR tag 6 (NONE) must hold null");
+            return this.#decodeValue(undefined);
+        },
+        [TAG_STRING_DECIMAL]: (v) => this.#decodeValue(new Decimal(wireDecimal(v))),
+        [TAG_CUSTOM_DURATION]: (v) => this.#decodeValue(new Duration(compactDuration(v))),
         [TAG_TABLE]: (v) => this.#decodeValue(new Table(v)),
-        [TAG_FUTURE]: (v) => this.#decodeValue(new Future(v)),
-        [TAG_RANGE]: (v) => this.#decodeValue(new Range(...cborToRange(v))),
+        // Futures left SurrealDB in 3.0, and 4.0, the only server to speak cbor.2, refuses tag
+        // 15; a 2.x server still writes them on plain cbor
+        [TAG_FUTURE]: (v) => {
+            if (this.version === 2) {
+                throw new UnsupportedValueError("CBOR tag 15 (future) is not a tag of cbor.2");
+            }
+            return this.#decodeValue(new Future(v));
+        },
+        [TAG_RANGE]: (v) => this.#decodeValue(new Range(...cborToRange(pair(TAG_RANGE, v) && v))),
         [TAG_BOUND_INCLUDED]: (v) => this.#decodeValue(new BoundIncluded(v)),
         [TAG_BOUND_EXCLUDED]: (v) => this.#decodeValue(new BoundExcluded(v)),
         [TAG_RECORDID]: (v) => {
             if (typeof v === "string") {
                 return this.#decodeValue(new StringRecordId(v));
             }
+            pair(TAG_RECORDID, v);
             if (hasSymbol(v[1], RANGE_SYMBOL)) {
                 return this.#decodeValue(new RecordIdRange(v[0], v[1].begin, v[1].end));
+            }
+            // The key was the item read last, so the reader still knows whether it was a float
+            if (typeof v[1] === "number" && this.#reader?.isFloat) {
+                throw new InvalidNumberError("A record id key cannot be a float");
             }
             return this.#decodeValue(new RecordId(v[0], this.#recordIdKey(v[1])));
         },
@@ -401,9 +458,14 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         [TAG_SHAPED_BLOCK]: () => {
             throw new ShapedFrameError("a shaped block outside the shaped format");
         },
-        [TAG_GEOMETRY_POINT]: (v) => this.#decodeValue(new GeometryPoint(v)),
+        [TAG_GEOMETRY_POINT]: (v) => this.#decodeValue(new GeometryPoint(point(v))),
         [TAG_GEOMETRY_LINE]: (v) => this.#decodeValue(new GeometryLine(v)),
-        [TAG_GEOMETRY_POLYGON]: (v) => this.#decodeValue(new GeometryPolygon(v)),
+        [TAG_GEOMETRY_POLYGON]: (v) => {
+            if (!Array.isArray(v) || v.length === 0) {
+                throw new UnsupportedValueError("A polygon must hold at least one ring");
+            }
+            return this.#decodeValue(new GeometryPolygon(v as never));
+        },
         [TAG_GEOMETRY_MULTIPOINT]: (v) => this.#decodeValue(new GeometryMultiPoint(v)),
         [TAG_GEOMETRY_MULTILINE]: (v) => this.#decodeValue(new GeometryMultiLine(v)),
         [TAG_GEOMETRY_MULTIPOLYGON]: (v) => this.#decodeValue(new GeometryMultiPolygon(v)),
@@ -573,10 +635,6 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         }
 
         return key.value;
-    }
-
-    #resolveSpecDate(v: string): unknown {
-        return this.#options.useNativeDates ? new Date(v) : new DateTime(v);
     }
 
     #resolveCustomDate(v: DateTimeTuple): unknown {

@@ -1,0 +1,217 @@
+/**
+ * Tests of the toolchain floors and of how the packages are wired (decisions 5 and 7). These are
+ * facts about manifests and workflows, so the proof is a test that reads them.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const root = resolve(import.meta.dir, "../../../../..");
+const text = (path: string): string => readFileSync(resolve(root, path), "utf8");
+
+interface Manifest {
+    readonly packageManager?: string;
+    readonly engines?: { readonly node?: string };
+    readonly dependencies?: Readonly<Record<string, string>>;
+    readonly devDependencies?: Readonly<Record<string, string>>;
+    readonly scripts?: Readonly<Record<string, string>>;
+    readonly peerDependencies?: Readonly<Record<string, string>>;
+    readonly exports?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+}
+// A manifest is JSON that this repository wrote. Its fields are read as optional, so the type
+// assertion only names what the tests read.
+const manifest = (path: string): Manifest => JSON.parse(text(path)) as Manifest;
+
+describe("decision 7: the workspace's toolchain", () => {
+    test("Bun is pinned to 1.4.5 in the manifest and in every workflow", () => {
+        expect(manifest("package.json").packageManager).toBe("bun@1.4.5");
+        const workflows = [...new Bun.Glob("*.yml").scanSync(resolve(root, ".github/workflows"))];
+        expect(workflows.length).toBeGreaterThan(0);
+        for (const workflow of workflows) {
+            const pins = [
+                ...text(`.github/workflows/${workflow}`).matchAll(/bun-version:\s*(\S+)/g),
+            ];
+            expect(pins.length).toBeGreaterThan(0);
+            expect([...new Set(pins.map((pin) => pin[1]))]).toEqual(["1.4.5"]);
+        }
+    });
+
+    test("type-checking uses TypeScript 7.1.0-beta, and the parser of the import check is declared", () => {
+        const { devDependencies = {} } = manifest("package.json");
+        expect(devDependencies["typescript-native"]).toBe("npm:typescript@7.1.0-beta");
+        expect(devDependencies.typescript).toBeDefined();
+    });
+
+    test("each package of the port records the Node floor", () => {
+        for (const name of ["connection", "sqon", "sdk", "node", "wasm"]) {
+            expect(manifest(`packages/${name}/package.json`).engines?.node).toBe(">=22.19.0");
+        }
+    });
+});
+
+describe("decision 5: effect is a peer, never bundled", () => {
+    test("the workspace pins one exact Effect, and the client asks for it as a peer", () => {
+        expect(manifest("package.json").devDependencies?.effect).toBe("4.1.7");
+        const sdk = manifest("packages/sdk/package.json");
+        expect(sdk.peerDependencies?.effect).toBe("^4.1.7");
+        expect(sdk.dependencies?.effect).toBeUndefined();
+    });
+
+    test("no package that must stay free of Effect names it", () => {
+        for (const name of ["connection", "sqon"]) {
+            const {
+                dependencies = {},
+                devDependencies = {},
+                peerDependencies = {},
+            } = manifest(`packages/${name}/package.json`);
+            expect(
+                { ...dependencies, ...devDependencies, ...peerDependencies }.effect,
+            ).toBeUndefined();
+        }
+    });
+
+    test("the build keeps effect out of every bundle of the client", () => {
+        // The core is bundled in build.ts, every other entry in build-guard.ts. Both bundles of
+        // the 3.0 client are made with effect external.
+        const build = text("packages/sdk/build.ts");
+        const guard = text("packages/sdk/build-guard.ts");
+        for (const file of [build, guard]) {
+            expect(file).toContain("const effect = /^effect(\\/|$)/;");
+            expect(file.match(/external: \[effect\]/g)?.length).toBe(1);
+        }
+        expect(build).toContain('rolldown({ input: "./src/index.ts", external: [effect] })');
+        expect(build).toContain("await bundleEntry(input,");
+    });
+});
+
+describe("decision 7: a CommonJS program can load the 3.0 entries", () => {
+    test("each 3.0 entry has a default condition, which require of an ES module needs", () => {
+        const sdk = manifest("packages/sdk/package.json").exports ?? {};
+        for (const entry of [".", "./schema", "./promise", "./testing"]) {
+            expect(Object.keys(sdk[entry] ?? {})).toEqual(["types", "default"]);
+        }
+        const connection = manifest("packages/connection/package.json").exports ?? {};
+        expect(Object.keys(connection["."] ?? {})).toEqual(["types", "default"]);
+    });
+});
+
+describe("decision 2: CI checks the branch", () => {
+    /** The workflow, parsed. Its shape is read only as far as the tests below need. */
+    interface Workflow {
+        readonly on: { readonly push: { readonly branches: ReadonlyArray<string> } };
+        readonly jobs: Readonly<
+            Record<
+                string,
+                {
+                    readonly strategy?: {
+                        readonly matrix?: {
+                            readonly typescript?: ReadonlyArray<string>;
+                            readonly surrealdb?: ReadonlyArray<string>;
+                        };
+                    };
+                    readonly steps: ReadonlyArray<{ readonly run?: string }>;
+                }
+            >
+        >;
+    }
+    // A workflow is YAML that this repository wrote, so the type assertion only names what the
+    // tests read.
+    const check = Bun.YAML.parse(text(".github/workflows/check.yml")) as Workflow;
+
+    test("the test job runs the 3.0 integration suite on the server versions 2.x was tested on", () => {
+        const versions = (job: string) => check.jobs[job]?.strategy?.matrix?.surrealdb;
+        expect(versions("test")).toEqual([
+            "v2.2.7",
+            "v2.3.7",
+            "latest-v2",
+            "v3.0.0",
+            "latest-v3.3",
+            "v4.0.0",
+            "nightly",
+        ]);
+        const steps = check.jobs.test?.steps.map((step) => step.run ?? "") ?? [];
+        expect(steps.some((run) => run.trim().startsWith("bun run v3:integration "))).toBe(true);
+    });
+    const runs = Object.values(check.jobs).flatMap((job) =>
+        job.steps.map((step) => step.run ?? ""),
+    );
+    // Each command a step runs, as a whole line, so that one gate is not found inside another.
+    const lines = runs.flatMap((run) => run.split("\n").map((line) => line.trim()));
+
+    test("the Check workflow runs on pushes to v3-effect", () => {
+        expect(check.on.push.branches).toContain("v3-effect");
+    });
+
+    test("it runs every gate of the port that needs no network", () => {
+        // v3:link installs from the pushed branch with pnpm, so it runs where the branch is
+        // reachable, not on every push: v3/GOAL.md, check 9.
+        // v3:size measures the 3.0 programs and keeps the 2.2.2 figures of the committed
+        // v3/SIZE.md, so it runs on every push again.
+        const gates = Object.keys(manifest("package.json").scripts ?? {}).filter(
+            (name) => name.startsWith("v3:") && name !== "v3:link",
+        );
+        expect(gates.length).toBeGreaterThan(5);
+        for (const gate of gates) {
+            // A gate may be given arguments, such as a reporter, after its name.
+            const runsGate = (line: string) =>
+                line === `bun run ${gate}` || line.startsWith(`bun run ${gate} `);
+            expect(lines.some(runsGate)).toBe(true);
+        }
+    });
+
+    test("the 3.0 declarations are type-checked from the consumer's floor, TypeScript 5.9, up", () => {
+        const versions = check.jobs.typecheck?.strategy?.matrix?.typescript ?? [];
+        expect(versions).toContain("~5.9.0");
+        expect(
+            runs.some((run) =>
+                run.includes("packages/tests/surrealdb/typecheck/tsconfig.built.json"),
+            ),
+        ).toBe(true);
+    });
+});
+
+describe("decision 3: every package installs from git", () => {
+    const published = ["sqon", "connection", "sdk", "node", "wasm", "memory"];
+
+    test("each published package has the prepare script that builds it from a git checkout", () => {
+        for (const name of published) {
+            expect(manifest(`packages/${name}/package.json`).scripts?.prepare).toBe(
+                "bun ../../scripts/prepare.ts",
+            );
+        }
+    });
+
+    test("no published package has a workspace dependency, which pnpm would fetch from git", () => {
+        for (const name of published) {
+            const { dependencies = {} } = manifest(`packages/${name}/package.json`);
+            for (const range of Object.values(dependencies)) {
+                expect(range.startsWith("workspace:")).toBe(false);
+            }
+        }
+    });
+
+    test("the SDK builds sqon in, so sqon is a development dependency only", () => {
+        const sdk = manifest("packages/sdk/package.json");
+        expect(sdk.dependencies?.["@surrealdb/sqon"]).toBeUndefined();
+        expect(sdk.devDependencies?.["@surrealdb/sqon"]).toBe("workspace:^");
+    });
+});
+
+describe("decision 2: the job that runs v3:parity has the history it reads", () => {
+    test("its checkout fetches every commit", () => {
+        const job = Bun.YAML.parse(text(".github/workflows/check.yml")) as {
+            readonly jobs: {
+                readonly v3: {
+                    readonly steps: ReadonlyArray<{
+                        readonly uses?: string;
+                        readonly with?: { readonly "fetch-depth"?: number };
+                    }>;
+                };
+            };
+        }; // type assertion: YAML this repository wrote, read only as far as this test needs
+        const checkout = job.jobs.v3.steps.find((step) =>
+            step.uses?.startsWith("actions/checkout"),
+        );
+        expect(checkout?.with?.["fetch-depth"]).toBe(0);
+    });
+});

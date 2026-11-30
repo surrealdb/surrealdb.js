@@ -1,0 +1,14 @@
+{
+    "extends": "../../tsconfig.json",
+    "compilerOptions": {
+        "isolatedDeclarations": false,
+        "exactOptionalPropertyTypes": true,
+        "types": [],
+        // `@surrealdb/sqon` resolves to its built declarations, not to its source as the root's
+        // paths map it: this package reads sqon's types only, and its own declarations import
+        // them from the package.
+        "paths": {},
+        "preserveSymlinks": true
+    },
+    "include": ["src"]
+}

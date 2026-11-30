@@ -83,6 +83,65 @@ export function parseDate(text: string): number {
 }
 
 /**
+ * A datetime as the server reads one in `d"..."`, checked against SurrealDB 3.3.4:
+ *
+ * ```text
+ * datetime = year "-" MM "-" DD [ ( "T" | "t" | " " ) HH ":" MM ":" SS [ "." 1*9DIGIT ] zone ]
+ * year     = [ "+" | "-" ] 4*7DIGIT
+ * zone     = "Z" | "z" | ( "+" | "-" ) HH ":" MM
+ * ```
+ *
+ * Hours run to 23, minutes and seconds to 59, the hours of an offset to 23. A date alone is
+ * midnight UTC. A time with no zone is refused, as the server refuses it, rather than read in
+ * the machine's own zone. The server's range of years is not applied here: the wire check refuses
+ * a datetime outside it, however it was made.
+ */
+const DATETIME_TEXT =
+    /^([+-]?)(\d{4,7})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:([Zz])|([+-])(\d{2}):(\d{2})))?$/;
+
+/**
+ * The seconds since 1970 and the nanoseconds after them of a datetime's text, or `undefined`
+ * when the text is not a datetime: a form the server does not read, or fields that name no
+ * moment, such as `2023-02-29` or `24:00:00`.
+ */
+export function parseDateTime(text: string): readonly [bigint, bigint] | undefined {
+    const match = DATETIME_TEXT.exec(text);
+    if (!match) return undefined;
+    const [, sign, digits, mm, dd, hh, mi, ss, fraction, utc, offsetSign, oh, om] = match;
+
+    const year = sign === "-" ? -Number(digits) : Number(digits);
+    const month = Number(mm);
+    const day = Number(dd);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+
+    // A day past its month's end would roll into the next month: it names no date
+    const days = daysFromCivil(year, month, day);
+    const [y, m, d] = civilFromDays(days);
+    if (y !== year || m !== month || d !== day) return undefined;
+
+    // A date alone: the time and the zone are both absent, which the pattern ensures together
+    if (hh === undefined) return [BigInt(days) * BigInt(SECONDS_PER_DAY), 0n];
+
+    const hours = Number(hh);
+    const minutes = Number(mi);
+    const seconds = Number(ss);
+    if (hours > 23 || minutes > 59 || seconds > 59) return undefined;
+
+    let offset = 0;
+    if (utc === undefined) {
+        const offsetHours = Number(oh);
+        const offsetMinutes = Number(om);
+        if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+        offset = (offsetSign === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60;
+    }
+
+    const whole =
+        BigInt(days) * BigInt(SECONDS_PER_DAY) +
+        BigInt((hours * 60 + minutes) * 60 + seconds - offset);
+    return [whole, fraction === undefined ? 0n : BigInt(fraction.padEnd(9, "0"))];
+}
+
+/**
  * A time of day as the server displays one: `HH:MM:SS`, with a fraction of 3, 6 or 9 digits
  * when it has one.
  */

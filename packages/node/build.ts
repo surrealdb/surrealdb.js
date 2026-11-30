@@ -3,8 +3,12 @@
  *
  * There is nothing to compile here: the native addon is published separately as
  * `@surrealdb/node-native`, built from the engine it embeds in the SurrealDB
- * repository. This package is the `SurrealEngine` implementation that wraps it,
- * so the build is a bundle and a declaration file.
+ * repository. This package is the engine's transport layer that wraps it, so the
+ * build is a bundle and a declaration file. ES modules only.
+ *
+ * `surrealdb` and `effect` are peers and stay external, so the application has one copy of each;
+ * the addon resolves its own binary. `@surrealdb/sqon` is built in, as the core builds it in: the
+ * core does not export its codec.
  */
 
 import { rolldown } from "rolldown";
@@ -13,19 +17,12 @@ console.log("🔨 Generating the package bundle");
 
 const bundle = await rolldown({
     input: "./src-ts/index.ts",
-    // Both stay external: `surrealdb` is a peer dependency, and the addon
-    // resolves its own platform binary at runtime.
-    external: ["surrealdb", "@surrealdb/node-native"],
+    external: ["surrealdb", "@surrealdb/node-native", /^effect(\/|$)/],
 });
 
-// ESModule only (we require top level await)
-await bundle.write({
-    format: "esm",
-    file: "./dist/surrealdb-node.mjs",
-});
+await bundle.write({ format: "esm", file: "./dist/index.mjs" });
 
-// TS Declaration
-const task = Bun.spawn(
+const types = Bun.spawn(
     [
         "bunx",
         "dts-bundle-generator",
@@ -36,16 +33,10 @@ const task = Bun.spawn(
         "--export-referenced-types",
         "false",
         "-o",
-        "./dist/surrealdb-node.d.ts",
+        "./dist/index.d.ts",
         "./src-ts/index.ts",
     ],
-    {
-        stdout: "inherit",
-        stderr: "inherit",
-        async onExit(_, exitCode) {
-            if (exitCode !== 0) process.exit(exitCode);
-        },
-    },
+    { stdout: "inherit", stderr: "inherit" },
 );
 
-await task.exited;
+if ((await types.exited) !== 0) process.exit(1);

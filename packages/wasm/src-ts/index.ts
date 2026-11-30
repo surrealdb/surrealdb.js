@@ -1,61 +1,67 @@
+/**
+ * The 3.0 entry of `@surrealdb/wasm`: SurrealDB compiled to WebAssembly, as a transport layer
+ * (decision 15), in this thread or in a Web Worker.
+ *
+ * ```ts
+ * const Live = Surreal.layer().pipe(Layer.provideMerge(WasmEngine.layerLocal({ storage: "memory" })));
+ * ```
+ *
+ * The engine opens when the layer is built and closes when its scope closes. Each layer provides
+ * the transport and the four capabilities an engine has, named one by one, and fails only with
+ * `SurrealConnectError`. Both have the type `Transport.EngineShape` declares.
+ */
 import type { ConnectionOptions } from "@surrealdb/wasm-native";
-import type { DriverContext, Engines } from "surrealdb";
-import { WebAssemblyEngine } from "./engine";
-import { LocalEngineBroker } from "./local/local-broker";
-import { type WasmWorkerOptions, WorkerEngineBroker } from "./worker/worker-broker";
+import type { Transport } from "surrealdb";
+import { layer as engineLayer } from "../../node/src-ts/embedded/engine.ts";
+import { openLocal } from "./local.ts";
+import { openWorker } from "./remote.ts";
 
 /**
- * Configure the `mem` and `indxdb` WebAssembly engines for the JavaScript SDK.
- *
- * @param options Optional connection options to configure the WebAssembly engines.
- * @example
- * ```ts
- * import { Surreal, createRemoteEngines } from "surrealdb";
- * import { createWasmEngines } from "@surrealdb/wasm";
- *
- * const db = new Surreal({
- *     engines: {
- *         ...createRemoteEngines(),
- *         ...createWasmEngines(),
- *     },
- * });
- * ```
+ * Where the WebAssembly engine keeps its data: in memory, or in the browser's IndexedDB under a
+ * name. SurrealDB 4.0 names the browser's store `surrealkv://name` and still accepts the 3.x
+ * form `indxdb://name`; an engine of 3.x knows only `indxdb://`, and refuses the other when it
+ * starts.
  */
-export const createWasmEngines = (options?: ConnectionOptions): Engines => {
-    const createEngine = (ctx: DriverContext) =>
-        new WebAssemblyEngine(new LocalEngineBroker(), ctx, options);
+export type WasmStorage = Transport.EngineStorage | `surrealkv://${string}`;
 
-    return {
-        mem: createEngine,
-        indxdb: createEngine,
-    };
-};
+export interface WasmEngineOptions {
+    /** In memory, or in the browser's IndexedDB under a name: see `WasmStorage`. */
+    readonly storage: WasmStorage;
+    /** The engine's own options: its capabilities, timeouts and the defaults it creates. */
+    readonly engine?: ConnectionOptions;
+}
 
-/**
- * Configure the `mem` and `indxdb` WebAssembly WebWorker engines for the JavaScript SDK.
- *
- * @param options Optional connection options to configure the WebAssembly engines.
- * @example
- * ```ts
- * import { Surreal, createRemoteEngines } from "surrealdb";
- * import { createWasmWorkerEngines } from "@surrealdb/wasm";
- *
- * const db = new Surreal({
- *     engines: {
- *         ...createRemoteEngines(),
- *         ...createWasmWorkerEngines(),
- *     },
- * });
- * ```
- */
-export const createWasmWorkerEngines = (options?: WasmWorkerOptions): Engines => {
-    const createEngine = (ctx: DriverContext) =>
-        new WebAssemblyEngine(new WorkerEngineBroker(), ctx, options);
+export interface WasmWorkerOptions extends WasmEngineOptions {
+    /**
+     * Makes the worker. By default, a module worker of the script this package builds beside
+     * its entry, `worker-agent.mjs`. A bundler that moves the script needs this.
+     */
+    readonly createWorker?: () => Worker;
+}
 
-    return {
-        mem: createEngine,
-        indxdb: createEngine,
-    };
-};
+/** The address the engine opens. `memory` is its `mem://`. */
+const endpointOf = (storage: WasmStorage): string => (storage === "memory" ? "mem://" : storage);
 
-export * from "./engine";
+const defaultWorker = (): Worker =>
+    new Worker(new URL(/* @vite-ignore */ "./worker-agent.mjs", import.meta.url), {
+        type: "module",
+    });
+
+/** What `WasmEngine` offers: `Transport.EngineShape`, with the engine's own options. */
+export interface WasmEngineShape extends Transport.EngineShape {
+    readonly layerLocal: (options: WasmEngineOptions) => Transport.EngineTransportLayer;
+    readonly layerWorker: (options: WasmWorkerOptions) => Transport.EngineTransportLayer;
+}
+
+export const WasmEngine: WasmEngineShape = Object.freeze({
+    layerLocal: (options: WasmEngineOptions) =>
+        engineLayer(openLocal(endpointOf(options.storage), options.engine)),
+    layerWorker: (options: WasmWorkerOptions) =>
+        engineLayer(
+            openWorker(
+                options.createWorker ?? defaultWorker,
+                endpointOf(options.storage),
+                options.engine,
+            ),
+        ),
+});
