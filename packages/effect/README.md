@@ -166,8 +166,8 @@ const program = SurrealClient.request((db) => db.select(new Table("person"))).pi
 
 | `reason._tag` | Description | Retryable |
 | --- | --- | --- |
-| `ServerError` | The server answered with an error. `kind` is its kind, or `HTTP <status>` when an HTTP endpoint refused the request | For a transaction conflict |
-| `AuthenticationError` | A credential was refused, the layer's `auth` failed, or renewing the session failed | No |
+| `ServerError` | The server answered with an error. `kind` is its kind (most are `Internal` on SurrealDB 2.x), or `HTTP <status>` when an HTTP endpoint refused the request | For a transaction conflict |
+| `AuthenticationError` | A credential was refused (SurrealDB 3.0 and later), the layer's `auth` failed, or renewing the session failed | No |
 | `ConnectionError` | The connection failed. `delivery` says whether the request was sent | When it was never sent |
 | `TimeoutError` | A `.requestTimeout()` ran out | When it was never sent |
 | `ProtocolError` | The server answered with something the protocol does not allow | No |
@@ -273,7 +273,7 @@ const asUser = SurrealClient.withSession(
 );
 ```
 
-`signin`, `signup`, `authenticate`, `invalidate`, `use`, `set`, and `unset` change the current session. A refused credential fails with an `AuthenticationError`.
+`signin`, `signup`, `authenticate`, `invalidate`, `use`, `set`, and `unset` change the current session. A refused credential fails with an `AuthenticationError`. SurrealDB 2.x does not say that an error is a refused credential, so there it fails with the `ServerError` the server reported.
 
 To follow the connection, read `status`, a `Stream` of its status, or `events`, a `Stream` of the session's `auth` and `using` events and of the connection's errors. A failure to renew the session arrives only there.
 

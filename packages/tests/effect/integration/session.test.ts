@@ -56,12 +56,12 @@ describe.skipIf(!is3x)("withSession", () => {
 describe("authentication", () => {
     test("a refused credential is reason AuthenticationError", async () => {
         const exit = await runWith(
-            SurrealClient.withSession(
-                SurrealClient.signin({ username: SURREAL_USER, password: "wrong" }),
-            ).pipe(Effect.exit),
+            SurrealClient.signin({ username: SURREAL_USER, password: "wrong" }).pipe(Effect.exit),
         );
 
-        expect(outcome(exit)).toBe("AuthenticationError");
+        // SurrealDB 3.0 and later say an error is a refused credential; 2.x does not, so there it
+        // is the ServerError the server reported
+        expect(outcome(exit)).toBe(is3x ? "AuthenticationError" : "ServerError");
     });
 
     test.skipIf(!is3x)("events delivers the session's auth and using events", async () => {

@@ -411,7 +411,10 @@ const sessionCall = <A>(
         );
     });
 
-/** Signs the current session in. A refused credential is reason `AuthenticationError` */
+/**
+ * Signs the current session in. A refused credential is reason `AuthenticationError` on SurrealDB
+ * 3.0 and later; 2.x does not say an error is one, so there it is the `ServerError` it reported.
+ */
 export const signin = (auth: Sdk.AnyAuth): Effect.Effect<Sdk.Tokens, SurrealError, SurrealClient> =>
     sessionCall("signin", (s) => s.signin(auth), { auth: true });
 
