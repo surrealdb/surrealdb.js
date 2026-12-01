@@ -972,6 +972,8 @@ They present the credential of the connection like every other request, includin
 
 Over HTTP they can also be run as someone else, like a query, with `.as()`. See [running a call as someone else](#running-a-call-as-someone-else).
 
+`exportModel()` is deprecated, because SurrealDB 4.0 removed SurrealML. It works only against a server on SurrealDB 3.x or earlier, and it will be removed in the next major version.
+
 #### Failed import statements
 
 An import is not transactional: each statement applies on its own, and one which fails does not stop the rest. Over HTTP and WebSocket, SurrealDB 3.1 and later answer an import with the statements which failed, and `import()` rejects with an `ImportError` listing them:
