@@ -12,6 +12,7 @@
  * with `SurrealConnectError`, whose `cause` is that call's error.
  */
 import * as Clock from "effect/Clock";
+import type * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -22,6 +23,7 @@ import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { Database, Namespace } from "./Brand.ts";
 import * as Capability from "./Capability.ts";
 import {
     type CallFailure,
@@ -45,6 +47,8 @@ import { partsOn } from "./parts.ts";
 import { CurrentRequestTimeout, limitOf, withRequestTimeout } from "./RequestTimeout.ts";
 import { admitted, type Route, type StartWait, sameConnection, send } from "./Route.ts";
 import {
+    Auth,
+    type Credentials,
     type NewSession,
     type RestoreFailure,
     renewalSignIn,
@@ -205,6 +209,54 @@ export interface LayerConfig extends Omit<SurrealConfig, "reconnect"> {
     readonly reconnect?: never;
 }
 
+/**
+ * A system user that `layerConfig` signs in as: its name and its password, `Redacted`, which
+ * `Config.Redacted` reads; and, for a user of a namespace or a database, or one that signs in
+ * through an access method, where it is defined, as `signin` takes them.
+ */
+export type ConfigUser = Extract<Credentials, { readonly username: string }>;
+
+/**
+ * What `layerConfig` reads from Effect `Config`: the server's address, whose scheme picks the
+ * transport; the namespace and the database to select; and the system user to sign in as,
+ * through a credentials provider, so that a session is signed in again as it after a reconnect
+ * and before its token expires.
+ *
+ * `Url` is the address's type, and decides the layer's capabilities: a `Config<WebSocketUrl>`
+ * gives the WebSocket's, a `Config<HttpUrl>` HTTP's, and a `Config<string>` what both have.
+ */
+export interface ConnectionConfig<Url extends string = string> {
+    readonly url: Url;
+    readonly namespace?: Namespace;
+    readonly database?: Database;
+    readonly user?: ConfigUser;
+}
+
+/**
+ * What `layerConfig` takes beside what it reads: the configuration both transports take, and what
+ * only one takes, used when the address is that transport's. A reconnect schedule means nothing
+ * over HTTP (decision 34), so it is the WebSocket's alone.
+ */
+export interface ConfigLayerOptions
+    extends Omit<SurrealConfig, "namespace" | "database" | "auth" | "reconnect"> {
+    /** The WebSocket's reconnect schedule and its transport's options, for a `ws` address. */
+    readonly webSocket?: Pick<WebSocketConfig, "reconnect" | "transport">;
+    /** The HTTP transport's options, for an `http` address. */
+    readonly http?: Pick<HttpConfig, "transport">;
+}
+
+/**
+ * A value read from Effect `Config`: the whole from one `Config`, or each field from its own,
+ * one level deep. A field that may be absent takes a `Config` that may give `undefined`, so a
+ * system user is read whole, with `Config.all` over its name and its `Config.Redacted` password.
+ */
+export type ConfigOf<A> =
+    | Config.Config<A>
+    | { readonly [Field in keyof A]: Config.Config<A[Field]> };
+
+/** What starting a layer of `layerConfig` can fail with: a start's failure, or a `Config`'s. */
+export type ConfigLayerFailure = StartupFailure | Config.ConfigError;
+
 /** The layers of the client. `Surreal` has them as static members. */
 export interface SurrealLayers {
     /** The client over any transport. Merge the transport's layer to keep its capabilities. */
@@ -221,6 +273,29 @@ export interface SurrealLayers {
         url: HttpUrl,
         config?: HttpConfig,
     ) => Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, StartupFailure>;
+    /**
+     * `layerWebSocket` or `layerHttp`, by the scheme of an address read from Effect `Config`,
+     * with the namespace, database and system user read beside it (`ConnectionConfig`). An address
+     * of neither scheme fails the layer with `SurrealConnectError`, as one that cannot be read
+     * does; a `Config` that cannot be read fails it with its `ConfigError`.
+     *
+     * The address's type decides the capabilities: a `Config<WebSocketUrl>` gives the four of
+     * the WebSocket, a `Config<HttpUrl>` HTTP's, and a `Config<string>` the two both have.
+     */
+    readonly layerConfig: {
+        (
+            config: ConfigOf<ConnectionConfig<WebSocketUrl>>,
+            options?: ConfigLayerOptions,
+        ): Layer.Layer<Surreal | Capability.All, ConfigLayerFailure>;
+        (
+            config: ConfigOf<ConnectionConfig<HttpUrl>>,
+            options?: ConfigLayerOptions,
+        ): Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, ConfigLayerFailure>;
+        (
+            config: ConfigOf<ConnectionConfig>,
+            options?: ConfigLayerOptions,
+        ): Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, ConfigLayerFailure>;
+    };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -869,6 +944,90 @@ const layerHttp: SurrealLayers["layerHttp"] = (url, config = {}) =>
         ),
     );
 
+/** A `Config` that may be absent, read as `undefined` when it is. */
+const optionally = <A>(
+    config: Config.Config<A> | undefined,
+): Effect.Effect<A | undefined, Config.ConfigError> => config ?? Effect.succeed(undefined);
+
+/**
+ * What `layerConfig` reads: the whole from one `Config`, or each field from its own. A `Config`
+ * is an Effect, so it is read where it is yielded, from the `ConfigProvider` of the context, and
+ * the client imports no module of `Config`, which would load Effect's schema modules (decision 10).
+ */
+const readConnection = (
+    config: ConfigOf<ConnectionConfig>,
+): Effect.Effect<ConnectionConfig, Config.ConfigError> =>
+    Effect.isEffect(config)
+        ? config
+        : Effect.gen(function* () {
+              const url = yield* config.url;
+              const namespace = yield* optionally(config.namespace);
+              const database = yield* optionally(config.database);
+              const user = yield* optionally(config.user);
+              return {
+                  url,
+                  ...(namespace === undefined ? {} : { namespace }),
+                  ...(database === undefined ? {} : { database }),
+                  ...(user === undefined ? {} : { user }),
+              };
+          });
+
+/**
+ * The first overload holds because a `WebSocketUrl` has the scheme `ws://` or `wss://`, so the
+ * address it reads builds `layerWebSocket`, and the second because an `HttpUrl` builds
+ * `layerHttp`; the third claims only what both give.
+ */
+function layerConfig(
+    config: ConfigOf<ConnectionConfig<WebSocketUrl>>,
+    options?: ConfigLayerOptions,
+): Layer.Layer<Surreal | Capability.All, ConfigLayerFailure>;
+function layerConfig(
+    config: ConfigOf<ConnectionConfig<HttpUrl>>,
+    options?: ConfigLayerOptions,
+): Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, ConfigLayerFailure>;
+function layerConfig(
+    config: ConfigOf<ConnectionConfig>,
+    options?: ConfigLayerOptions,
+): Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, ConfigLayerFailure>;
+function layerConfig(
+    config: ConfigOf<ConnectionConfig>,
+    options: ConfigLayerOptions = {},
+): Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, ConfigLayerFailure> {
+    const { webSocket, http, ...shared } = options;
+    return Layer.unwrap(
+        Effect.flatMap(
+            readConnection(config),
+            ({
+                url,
+                namespace,
+                database,
+                user,
+            }): Effect.Effect<
+                Layer.Layer<Surreal | Capability.Endpoints | Capability.Transfer, StartupFailure>,
+                SurrealConnectError
+            > => {
+                const settings = {
+                    ...shared,
+                    ...(namespace === undefined ? {} : { namespace }),
+                    ...(database === undefined ? {} : { database }),
+                    ...(user === undefined ? {} : { auth: Auth.provider(Effect.succeed(user)) }),
+                };
+                if (isWebSocketUrl(url)) {
+                    return Effect.succeed(layerWebSocket(url, { ...settings, ...webSocket }));
+                }
+                if (isHttpUrl(url)) return Effect.succeed(layerHttp(url, { ...settings, ...http }));
+                // As an address the layers cannot read: nothing is dialled
+                return Effect.fail(
+                    new SurrealConnectError({
+                        attempts: 0,
+                        cause: `not a WebSocket or HTTP URL: ${url}`,
+                    }),
+                );
+            },
+        ),
+    );
+}
+
 /** The client. */
 export class Surreal extends Context.Service<Surreal, Connection>()("surrealdb/Surreal") {
     /** The client over any transport. Merge the transport's layer to keep its capabilities. */
@@ -877,6 +1036,11 @@ export class Surreal extends Context.Service<Surreal, Connection>()("surrealdb/S
     static readonly layerWebSocket: SurrealLayers["layerWebSocket"] = layerWebSocket;
     /** Transport and client in one layer. HTTP has none of the four capabilities. */
     static readonly layerHttp: SurrealLayers["layerHttp"] = layerHttp;
+    /**
+     * `layerWebSocket` or `layerHttp` by the scheme of an address read from Effect `Config`,
+     * with the namespace, database and system user read beside it.
+     */
+    static readonly layerConfig: SurrealLayers["layerConfig"] = layerConfig;
     /**
      * Replaces the configured `requestTimeout` for every call inside the effect it is piped to,
      * with a duration or `"none"`; `Effect.timeout` still shortens (`RequestTimeout.ts`).

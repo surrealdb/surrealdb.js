@@ -65,6 +65,26 @@ const layer = Surreal.layerWebSocket("ws://127.0.0.1:8000/rpc", {
 
 `Surreal.layerHttp(url, config)` builds the client over HTTP, and `Surreal.layer(config)` builds it over any transport layer in the context. An address is typed by its scheme: a `string` from configuration goes through `isWebSocketUrl` or `isHttpUrl` first. Give the address with its `/rpc` path. What a transport cannot do, such as live queries over HTTP, is a capability in the requirements of the operation, so a program that needs it does not compile over a transport without it.
 
+### From Effect `Config`
+
+`Surreal.layerConfig` reads the address, the namespace, the database and a system user from Effect `Config`, and builds `layerWebSocket` or `layerHttp` by the address's scheme. Each field is a `Config` of its own, or the whole is one. The password is read with `Config.Redacted`, so it never prints, and the user signs in through a credentials provider, so a session is signed in again after a reconnect.
+
+```ts
+import * as Config from "effect/Config";
+
+const layer = Surreal.layerConfig({
+    url: Config.String("SURREAL_URL"),
+    namespace: Config.String("SURREAL_NAMESPACE").pipe(Config.map(Namespace)),
+    database: Config.String("SURREAL_DATABASE").pipe(Config.map(Database)),
+    user: Config.all({
+        username: Config.String("SURREAL_USER"),
+        password: Config.Redacted("SURREAL_PASS"),
+    }),
+});
+```
+
+The values come from the context's `ConfigProvider`, the environment by default. A `Config` that cannot be read fails the layer with its `ConfigError`, and an address of neither scheme with `SurrealConnectError`. The address's type decides the layer's capabilities: an address read as text may be either transport's, so the layer has the two both have, `Capability.Endpoints` and `Capability.Transfer`. For live queries, sessions, interactive transactions and streamed rows, read it as a WebSocket address, for example with `Config.schema(Schema.TemplateLiteral(["wss://", Schema.String]), "SURREAL_URL")`. The second argument takes the configuration both transports take, such as `requestTimeout`, and each transport's own under `webSocket` (`reconnect`, `transport`) and `http` (`transport`).
+
 ## Queries and records
 
 ```ts

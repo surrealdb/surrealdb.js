@@ -32,6 +32,7 @@ import {
     AccessName,
     AccessToken,
     type Capability,
+    CborCodec,
     type Connection,
     type Credentials,
     Database,
@@ -454,21 +455,48 @@ const closeAll = Effect.suspend(() => {
 // The ops
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The codecs of the wire format a scenario pins (protocol 0.15.0's `format`), or the client's
+ * own when none is named. Plain `cbor` is a client with no other codec. `cbor.2` cannot be
+ * insisted on: the client offers `cbor` beside it, and a server before 4.0 picks `cbor`, so the
+ * driver answers `Unsupported` and the runner skips the scenario, as the protocol says.
+ */
+const transportOf = (
+    args: Args,
+): Effect.Effect<{ readonly codecs?: { readonly cbor: CborCodec } }, DriverFailure> => {
+    switch (args.format) {
+        case undefined:
+            return Effect.succeed({});
+        case "cbor":
+            return Effect.succeed({ codecs: { cbor: new CborCodec({}) } });
+        case "cbor.2":
+            return Effect.fail(unsupported("way to insist on cbor.2: it offers cbor beside it"));
+    }
+    return Effect.fail(malformed(`a format that is not one: ${JSON.stringify(args.format)}`));
+};
+
 const connectWith = (layers: SurrealLayers, args: Args): Effect.Effect<Json, Failure> =>
     Effect.gen(function* () {
         yield* closeAll;
         const url = yield* textArg(args, "url");
+        const transport = yield* transportOf(args);
         const scope = yield* Scope.make();
         if (args.transport === "http") {
             if (!isHttpUrl(url))
                 return yield* Effect.fail(malformed(`an HTTP address that is not one: ${url}`));
-            const context = yield* Layer.buildWithScope(layers.layerHttp(url), scope);
+            const context = yield* Layer.buildWithScope(
+                layers.layerHttp(url, { transport }),
+                scope,
+            );
             state.connected = { transport: "http", scope, context };
             return null;
         }
         if (!isWebSocketUrl(url))
             return yield* Effect.fail(malformed(`a WebSocket address that is not one: ${url}`));
-        const context = yield* Layer.buildWithScope(layers.layerWebSocket(url), scope);
+        const context = yield* Layer.buildWithScope(
+            layers.layerWebSocket(url, { transport }),
+            scope,
+        );
         state.connected = { transport: "ws", scope, context };
         return null;
     });
@@ -964,7 +992,7 @@ export const answer = (
     if (op === "hello")
         return Effect.succeed({
             ok: true,
-            result: { name: "surrealdb.js", version: "3.0.0-alpha.4", ops: [...implemented] },
+            result: { name: "surrealdb.js", version: "3.0.0-alpha.5", ops: [...implemented] },
         });
     if (!isOpName(op)) return Effect.succeed({ ok: false, error: unsupported(`op ${op}`).info });
     return Effect.matchEffect(ops[op](args), {

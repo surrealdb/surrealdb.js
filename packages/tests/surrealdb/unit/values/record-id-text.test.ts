@@ -103,10 +103,18 @@ const serverKeys: readonly ServerKey[] = [
     { key: "inf", sdk: "person:inf", server: "person:inf" },
     { key: "café", sdk: "person:⟨café⟩", server: "person:`café`" },
     { key: "a-b", sdk: "person:⟨a-b⟩", server: "person:`a-b`" },
-    // The server leaves these bare in a key; the SDK delimits them, as an ident
-    { key: "select", sdk: "person:⟨select⟩", server: "person:select" },
-    { key: "1e3", sdk: "person:⟨1e3⟩", server: "person:1e3" },
+    // A keyword or a key that begins with a digit is bare, by the server's key rule
+    { key: "select", sdk: "person:select", server: "person:select" },
+    { key: "1e3", sdk: "person:1e3", server: "person:1e3" },
+    {
+        key: "8pkgf59qqokxbqjtured",
+        sdk: "person:8pkgf59qqokxbqjtured",
+        server: "person:8pkgf59qqokxbqjtured",
+    },
+    // But for a `d`, `s`, `u` or `r`, alone or after digits, which 2.x servers misread inside
+    // `r"…"`
     { key: "1d", sdk: "person:⟨1d⟩", server: "person:1d" },
+    { key: "d", sdk: "person:⟨d⟩", server: "person:d" },
     { key: -1, sdk: "person:-1", server: "person:-1" },
     { key: -0, sdk: "person:0", server: "person:0" },
     { key: MAX_I64, sdk: "person:9223372036854775807", server: "person:9223372036854775807" },
@@ -136,6 +144,12 @@ const noKey: readonly { readonly key: number | bigint; readonly wrote: string }[
 /** Whether the server leaves a string key bare, as 3.3.4 does */
 const serverBare = (key: string) =>
     /^[A-Za-z0-9_]+$/.test(key) && /[A-Za-z]/.test(key) && key !== "NaN" && key !== "Infinity";
+
+/**
+ * Whether 2.x servers misread the key's bare text inside `r"…"`, as `toSurqlString` writes a
+ * record id: a `d`, `s`, `u` or `r`, alone or after digits (`integration/ported/escape.test.ts`)
+ */
+const misreadInRString = (key: string) => /^(?:[0-9][0-9_]*)?[dsur]$/.test(key);
 
 /** The string a delimited key holds, or undefined when the text is not one delimited key */
 function undelimit(text: string): string | undefined {
@@ -199,7 +213,7 @@ describe("D30: a record id key is written by the server's rule", () => {
         }
     });
 
-    test("a string key is bare only where the server leaves it bare, and else holds the key", () => {
+    test("a string key is bare by the server's key rule, but for what 2.x misreads in an r-string, and else holds the key", () => {
         fc.assert(
             fc.property(
                 fc.oneof(
@@ -214,17 +228,19 @@ describe("D30: a record id key is written by the server's rule", () => {
                         "NaN",
                         "Infinity",
                         "select",
+                        "1e10",
+                        "8pkgf59qqokxbqjtured",
+                        "1d",
+                        "1_0s",
                         "⟩",
                         "\\",
                     ),
+                    fc.stringMatching(/^(?:[0-9][0-9_]{0,3})?[dsurDSUR]$/),
                 ),
                 (key) => {
                     const text = escapeIdPart(key);
-                    if (text === key) {
-                        expect(serverBare(key)).toBe(true);
-                    } else {
-                        expect(undelimit(text)).toBe(key);
-                    }
+                    expect(text === key, key).toBe(serverBare(key) && !misreadInRString(key));
+                    if (text !== key) expect(undelimit(text)).toBe(key);
                 },
             ),
             { numRuns: 20_000 },

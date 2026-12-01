@@ -451,17 +451,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The latest-* entries resolve the newest stable release of their line at run time, so new
-        # releases are tested without a matrix bump. Nightly is the line after 4.0.
+        # The latest-* entries resolve the newest stable release of their line at run time, and
+        # latest the newest stable release of all, so new releases are tested without a matrix
+        # bump: latest-v2 is 2.7.0, the last of 2.x, latest-v3.3 is 3.3.5, latest is 4.0.1. Nightly
+        # is the line after 4.0.
         # The harness runs every target itself: WebSocket, HTTP and the embedded engines in memory,
         # whose native addons come from their npm packages, so no engine is built here.
-        surrealdb: ["v2.2.7", "v2.3.7", "latest-v2", "v3.0.0", "latest-v3.3", "v4.0.0", "nightly"]
+        surrealdb:
+          ["v2.2.7", "v2.3.7", "latest-v2", "v3.0.0", "latest-v3.3", "v4.0.0", "latest", "nightly"]
     steps:
       - name: Install SurrealDB ${{ matrix.surrealdb }}
         run: |
           case "${{ matrix.surrealdb }}" in
             nightly)
               curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --nightly
+              ;;
+            latest)
+              version=$(curl --proto '=https' --tlsv1.2 -sSf https://download.surrealdb.com/latest.txt)
+              if ! echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                echo "::error::Could not resolve the latest SurrealDB release: ${version}"
+                exit 1
+              fi
+              echo "Resolved latest to $version"
+              curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version "$version"
               ;;
             latest-v*)
               line="${{ matrix.surrealdb }}"
@@ -589,7 +601,7 @@ jobs:
       fail-fast: false
       matrix:
         runtime: [node, bun, deno, chromium, workerd]
-        surrealdb: [v3.3.4]
+        surrealdb: [v3.3.5]
         # The oldest server CI tests, on Node too (decision 8).
         include:
           - runtime: node
@@ -636,7 +648,7 @@ jobs:
   # The suites of check 6, unchanged, under Node 22.19 (v3/GOAL.md, check 11): vitest, at the
   # version scripts/v3-runtime-node-suites.ts pins and fetched by bunx, runs the bun:test files
   # through the adapters of packages/tests/surrealdb/runtime/suites. The tests that hold only
-  # under Bun are listed there with their reasons. The server is the newest release the
+  # under Bun are listed there with their reasons. The server is the newest 3.3 release the
   # integration job tests. Both sets gate: a test that fails, or a failure outside any test,
   # fails the job.
   node-suites:
@@ -648,10 +660,10 @@ jobs:
       matrix:
         set: [unit, integration]
     steps:
-      - name: Install SurrealDB v3.3.4
+      - name: Install SurrealDB v3.3.5
         if: matrix.set == 'integration'
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.5
           surreal version
 
       - name: Install Bun
@@ -700,7 +712,7 @@ jobs:
       matrix:
         # The expected failures name each failure's step and message as SurrealDB 3.3 gives them,
         # so the suite runs on that line.
-        surrealdb: ["v3.3.4"]
+        surrealdb: ["v3.3.5"]
     steps:
       - name: Install SurrealDB ${{ matrix.surrealdb }}
         run: |
@@ -841,7 +853,7 @@ jobs:
   # scripts/v3-runtime-chromium-suites.ts, with vitest's expect at the version it pins, installed
   # into a temporary folder. The browser is the runner's Google Chrome. The unit set is the unit
   # and fault suites. The integration set is the files of integration/ whose only need of Node or
-  # Bun is the harness's host: the script starts the server, the newest release the integration
+  # Bun is the harness's host: the script starts the server, the newest 3.3 release the integration
   # job tests, and gives the page its addresses; the targets over ws and over http run there.
   chromium-suites:
     name: Suites in Chromium (${{ matrix.set }})
@@ -856,10 +868,10 @@ jobs:
       matrix:
         set: [unit, integration]
     steps:
-      - name: Install SurrealDB v3.3.4
+      - name: Install SurrealDB v3.3.5
         if: matrix.set == 'integration'
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.5
           surreal version
 
       - name: Install Bun
@@ -885,7 +897,7 @@ jobs:
   # Check 14 of v3/GOAL.md (decision 11): packages/tests/surrealdb/mapper imports a .surql file
   # through effect-surrealkit's content mapper, is type-checked with tsc --runExternalCode, the
   # one program of this repository that runs a package's code while it is checked, and runs the
-  # statement with execute against the newest release the integration job tests.
+  # statement with execute against the newest 3.3 release the integration job tests.
   # effect-surrealkit's JavaScript is not published, so it is built here from surrealkit's tag
   # v1.0.0-rc.2, checked to be the commit recorded below, outside the checkout, and copied into
   # the fixture's node_modules: it is no dependency of the workspace, and bun.lock is not touched.
@@ -900,9 +912,9 @@ jobs:
       SURREALKIT_TAG: v1.0.0-rc.2
       SURREALKIT_COMMIT: 7f79b10092b64d6b04d2e354513d9af73f320dd5
     steps:
-      - name: Install SurrealDB v3.3.4
+      - name: Install SurrealDB v3.3.5
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.4
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.5
           surreal version
 
       - name: Install Bun

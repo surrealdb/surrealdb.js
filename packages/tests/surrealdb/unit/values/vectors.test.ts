@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+    BigDecimal,
     BoundExcluded,
     BoundIncluded,
     CborCodec,
@@ -34,12 +35,17 @@ import {
     I8,
     I16,
     I32,
+    Interval,
+    PlainDate,
+    PlainTime,
     Range,
     RecordId,
     RecordIdRange,
+    Regex,
     SizedNumber,
     StringRecordId,
     Table,
+    Timestamp,
     U8,
     U16,
     U32,
@@ -158,6 +164,11 @@ const TYPED = new Set<string>([
     "$file",
     "$geometry",
     "$regex",
+    "$date",
+    "$time",
+    "$timestamp",
+    "$interval",
+    "$bigdecimal",
     "$u64",
     ...Object.keys(SIZED),
 ]);
@@ -181,6 +192,12 @@ const integer = (json: Json): bigint =>
 function durationNanos(json: Json): bigint {
     const [seconds = null, nanos = null] = list(json);
     return integer(seconds) * 1_000_000_000n + integer(nanos);
+}
+
+/** A typed JSON interval: months, days and microseconds, as the server holds them */
+function intervalOf(json: Json): Interval {
+    const [months = null, days = null, micros = null] = list(json);
+    return new Interval([Number(integer(months)), Number(integer(days)), integer(micros)]);
 }
 
 function sizedOf(key: string, arg: Json): SizedNumber | undefined {
@@ -260,6 +277,18 @@ function fromJson(json: Json): unknown {
             return new FileRef(text(field(arg, "bucket")), text(field(arg, "key")));
         case "$geometry":
             return geometryOf(arg);
+        case "$date":
+            return new PlainDate(text(arg));
+        case "$time":
+            return new PlainTime(text(arg));
+        case "$timestamp":
+            return new Timestamp(text(arg));
+        case "$interval":
+            return intervalOf(arg);
+        case "$bigdecimal":
+            return new BigDecimal(text(arg));
+        case "$regex":
+            return new Regex(text(arg));
     }
     return broken(`no value for ${key}`);
 }
@@ -417,6 +446,20 @@ function matches(expected: Json, actual: unknown): boolean {
             );
         case "$geometry":
             return actual instanceof Geometry && matchesGeoJson(arg, actual.toJSON());
+        case "$date":
+            return actual instanceof PlainDate && actual.equals(new PlainDate(text(arg)));
+        case "$time":
+            return actual instanceof PlainTime && actual.equals(new PlainTime(text(arg)));
+        case "$timestamp":
+            return actual instanceof Timestamp && actual.equals(new Timestamp(text(arg)));
+        case "$interval":
+            // The parts as written: the server keeps them so on the wire
+            return actual instanceof Interval && actual.identical(intervalOf(arg));
+        case "$bigdecimal":
+            // Positional, with the scale as written
+            return actual instanceof BigDecimal && actual.toString() === text(arg);
+        case "$regex":
+            return actual instanceof Regex && actual.pattern === text(arg);
     }
     return false;
 }

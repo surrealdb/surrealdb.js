@@ -90,6 +90,8 @@ await Effect.runPromise(
 );
 ```
 
+`Surreal.layerConfig` builds the same layer from Effect `Config`: the address, the namespace, the database and a system user, its password read with `Config.Redacted`, the transport chosen by the address's scheme.
+
 **The Promise facade** (`surrealdb/promise`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
 
 ```ts

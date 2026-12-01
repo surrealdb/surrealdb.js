@@ -123,8 +123,9 @@ describe("decision 2: CI checks the branch", () => {
     // tests read.
     const check = Bun.YAML.parse(text(".github/workflows/check.yml")) as Workflow;
 
-    test("the test job runs the 3.0 integration suite on the server versions 2.x was tested on", () => {
+    test("the test job runs the 3.0 integration suite on 2.x's server versions and the latest release", () => {
         const versions = (job: string) => check.jobs[job]?.strategy?.matrix?.surrealdb;
+        // The versions 2.x was tested on, and, from alpha.5, the newest stable release
         expect(versions("test")).toEqual([
             "v2.2.7",
             "v2.3.7",
@@ -132,6 +133,7 @@ describe("decision 2: CI checks the branch", () => {
             "v3.0.0",
             "latest-v3.3",
             "v4.0.0",
+            "latest",
             "nightly",
         ]);
         const steps = check.jobs.test?.steps.map((step) => step.run ?? "") ?? [];

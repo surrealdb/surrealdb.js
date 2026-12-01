@@ -1,5 +1,7 @@
 import { Encoded, encode, POW_2_53, type Replacer, Tagged } from "@surrealdb/cbor";
 import {
+    InvalidDateError,
+    InvalidDecimalError,
     InvalidNumberError,
     ShapedFrameError,
     UnsupportedValueError,
@@ -474,13 +476,24 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         [TAG_TIME]: (v) => this.#decodeValue(new PlainTime(this.#v2Integer(TAG_TIME, v))),
         [TAG_TIMESTAMP]: (v) => {
             const [seconds, nanos] = this.#v2Tuple(TAG_TIMESTAMP, v, 2);
+            // A leap second has no place on the wire: the server refuses one
+            if (Number(nanos) >= NANOS_PER_SECOND) {
+                throw new InvalidDateError(`A timestamp's nanoseconds must be below a billion`);
+            }
             return this.#decodeValue(new Timestamp([seconds as bigint, nanos as bigint]));
         },
         [TAG_INTERVAL]: (v) => {
             const [months, days, micros] = this.#v2Tuple(TAG_INTERVAL, v, 3);
             return this.#decodeValue(new Interval([Number(months), Number(days), micros]));
         },
-        [TAG_BIGDECIMAL]: (v) => this.#decodeValue(new BigDecimal(this.#v2Text(TAG_BIGDECIMAL, v))),
+        [TAG_BIGDECIMAL]: (v) => {
+            const text = this.#v2Text(TAG_BIGDECIMAL, v);
+            // The constructor trims what a caller writes; the server reads no whitespace
+            if (text.trim() !== text) {
+                throw new InvalidDecimalError(`Invalid bigdecimal: ${JSON.stringify(text)}`);
+            }
+            return this.#decodeValue(new BigDecimal(text));
+        },
         [TAG_REGEX]: (v) => this.#decodeValue(new Regex(this.#v2Text(TAG_REGEX, v))),
         ...Object.fromEntries(
             Object.entries(TAG_SIZED).map(([kind, tag]) => [

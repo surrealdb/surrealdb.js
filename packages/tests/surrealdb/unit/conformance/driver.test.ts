@@ -159,6 +159,23 @@ describe("conformance driver: the runner's contract", () => {
         }
     });
 
+    test("connect reads the runner's format: cbor.2 alone is Unsupported, nothing is dialled", async () => {
+        // The runner of protocol 0.15.0 passes a scenario's `format` to `connect`
+        expect(runnerProtocol()).toContain('connect: ["url", "transport", "format"]');
+        const url = "ws://127.0.0.1:9/rpc";
+        const cbor2 = await Effect.runPromise(
+            answer("connect", { url, transport: "ws", format: "cbor.2" }),
+        );
+        expect(cbor2.ok ? undefined : cbor2.error.kind).toBe("Unsupported");
+        const json = await Effect.runPromise(
+            answer("connect", { url, transport: "ws", format: "json" }),
+        );
+        expect(json.ok ? undefined : json.error).toMatchObject({
+            kind: "Internal",
+            message: 'the runner sent a format that is not one: "json"',
+        });
+    });
+
     test("hello names the driver and the ops it implements", async () => {
         const reply = await Effect.runPromise(answer("hello", {}));
         expect(reply.ok).toBe(true);

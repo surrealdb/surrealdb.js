@@ -12,7 +12,7 @@ describe("jsonify()", () => {
         expect(jsonify(mockValue())).toEqual({
             rid: "⟨some:thing⟩:under_score",
             id_looks_like_number: "⟨some:thing⟩:⟨123⟩",
-            id_almost_a_number: "⟨some:thing⟩:⟨1e23⟩",
+            id_almost_a_number: "⟨some:thing⟩:1e23",
             id_is_a_number: "⟨some:thing⟩:123",
             str_rid: "⟨some:thing⟩:under_score",
             rng_rid: "bla:a..z",

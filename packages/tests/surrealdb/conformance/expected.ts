@@ -3,6 +3,11 @@
  * that owes the fix. `run.ts` reads this list: a failure that is not here fails the gate, and so
  * does a scenario here that passes, so the list says what is true and nothing stays on it after
  * its feature is built.
+ *
+ * Checked against `@surrealdb/protocol` 0.15.0 on SurrealDB 3.3.4 and 3.3.5, the line CI runs
+ * it on: no result changed from 0.14.0. What 0.15.0 changed of the scenarios is a wire format a
+ * scenario may pin on `connect`, which the driver reads; the one scenario that pins it, plain
+ * `cbor` for the sized numbers, runs only from SurrealDB 4.0.0.
  */
 
 export type ConformanceTransport = "ws" | "http";

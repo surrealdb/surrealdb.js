@@ -11,7 +11,9 @@ import {
     AccessToken,
     type CallFailure,
     type Capability,
+    type ConfigLayerOptions,
     type Connection,
+    type ConnectionConfig,
     type HttpConfig,
     type LiveHandle,
     type LiveQueryId,
@@ -571,7 +573,24 @@ export const sameAsTarget: {
         | "transport"
         | "variables"
     >;
-    readonly layers: Types.Equals<keyof SurrealLayers, "layer" | "layerWebSocket" | "layerHttp">;
+    readonly layers: Types.Equals<
+        keyof SurrealLayers,
+        "layer" | "layerWebSocket" | "layerHttp" | "layerConfig"
+    >;
+    readonly connectionConfig: Types.Equals<
+        Members<ConnectionConfig>,
+        "url" | "namespace" | "database" | "user"
+    >;
+    readonly configLayerOptions: Types.Equals<
+        Members<ConfigLayerOptions>,
+        | "expiryMargin"
+        | "http"
+        | "invalidateOnExpiry"
+        | "requestTimeout"
+        | "startup"
+        | "variables"
+        | "webSocket"
+    >;
 } = {
     connection: true,
     session: true,
@@ -580,4 +599,6 @@ export const sameAsTarget: {
     config: true,
     httpConfig: true,
     layers: true,
+    connectionConfig: true,
+    configLayerOptions: true,
 };

@@ -17,8 +17,16 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Cause.pretty`
 - `Clock.Clock`
 - `Clock.currentTimeMillis`
+- `Config.Config`
+- `Config.ConfigError`
 - `Config.Redacted`
 - `Config.String`
+- `Config.all`
+- `Config.map`
+- `Config.schema`
+- `ConfigProvider.ConfigProvider`
+- `ConfigProvider.fromEnvRecord`
+- `ConfigProvider.layer`
 - `Context.Context`
 - `Context.Key`
 - `Context.Reference`
@@ -178,6 +186,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Option.getOrUndefined`
 - `Option.isSome`
 - `Option.map`
+- `Option.none`
 - `PubSub.publish`
 - `PubSub.publishUnsafe`
 - `PubSub.shutdown`
@@ -224,6 +233,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Schema.SchemaError`
 - `Schema.String`
 - `Schema.Struct`
+- `Schema.TemplateLiteral`
 - `Schema.Top`
 - `Schema.Tuple`
 - `Schema.Unknown`

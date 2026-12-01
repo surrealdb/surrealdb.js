@@ -3,6 +3,7 @@
  * under the heading it has there, so that the guide cannot show code that does not compile.
  * Nothing here runs.
  */
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -54,6 +55,21 @@ const promiseConnect = async () => {
 
 const fromConfig = (address: string) =>
     isWebSocketUrl(address) ? SurrealClient.connect(address) : undefined;
+
+const configured = Surreal.layerConfig({
+    url: Config.String("SURREAL_URL"),
+    namespace: Config.String("SURREAL_NAMESPACE").pipe(Config.map(Namespace)),
+    database: Config.String("SURREAL_DATABASE").pipe(Config.map(Database)),
+    user: Config.all({
+        username: Config.String("SURREAL_USER"),
+        password: Config.Redacted("SURREAL_PASS"),
+    }),
+});
+
+const promiseConfigured = async () => {
+    await using db = await SurrealClient.connect(configured);
+    return db.version();
+};
 
 const withHeartbeat = SurrealClient.connect(
     Layer.provideMerge(
@@ -279,6 +295,8 @@ export const examples: ReadonlyArray<unknown> = [
     effectConnect,
     promiseConnect,
     fromConfig,
+    configured,
+    promiseConfigured,
     withHeartbeat,
     effectRecords,
     promiseRecords,

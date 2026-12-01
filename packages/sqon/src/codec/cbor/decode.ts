@@ -8,6 +8,7 @@
  * - a map key that is not text, and a key that appears twice;
  * - text that is not UTF-8, and an indefinite text whose chunk splits a code point;
  * - a tag the codec does not know, and a simple value that is not false, true, null or undefined;
+ * - a float in the array of a tag that holds integers, which reads as the same number;
  * - bytes left over after the item.
  *
  * A map is read into an object whose `__proto__` key, if it has one, is a key like any other.
@@ -38,6 +39,13 @@ const WIDE_TAGS: ReadonlyMap<number, Wide> = new Map([
     [14, Wide.First],
 ]);
 
+/**
+ * The tags whose content is an array of integers, read where a float in it would read as the
+ * same number: a timestamp, `[seconds, nanoseconds]`, and an interval, `[months, days,
+ * microseconds]`, of cbor.2. The server refuses a float in either.
+ */
+const INTEGER_ARRAY_TAGS: ReadonlySet<number> = new Set([190, 191]);
+
 const I64_MAX = 2n ** 63n - 1n;
 
 const BREAK = 0xff;
@@ -54,7 +62,7 @@ export function decodeStrict(reader: StrictReader, tags: TagReaders): unknown {
     return value;
 }
 
-function item(r: StrictReader, tags: TagReaders, wide: Wide): unknown {
+function item(r: StrictReader, tags: TagReaders, wide: Wide, integers = false): unknown {
     const [major, info] = r.readMajor();
 
     switch (major) {
@@ -87,23 +95,24 @@ function item(r: StrictReader, tags: TagReaders, wide: Wide): unknown {
             return info === 31 ? text(r) : decodeText(r.readBytes(Number(r.readMajorLength(info))));
         case 4: {
             const out: unknown[] = [];
-            if (info === 31) {
-                while (r.peekUint8() !== BREAK) {
-                    out.push(
-                        item(
-                            r,
-                            tags,
-                            out.length === 0 && wide === Wide.First ? Wide.Item : Wide.No,
-                        ),
-                    );
+            const element = () => {
+                const value = item(
+                    r,
+                    tags,
+                    out.length === 0 && wide === Wide.First ? Wide.Item : Wide.No,
+                );
+                if (integers && r.isFloat) {
+                    throw new InvalidNumberError("A float where the CBOR tag holds integers");
                 }
+                out.push(value);
+            };
+            if (info === 31) {
+                while (r.peekUint8() !== BREAK) element();
                 r.skip();
                 return out;
             }
             const length = Number(r.readMajorLength(info));
-            for (let i = 0; i < length; i++) {
-                out.push(item(r, tags, i === 0 && wide === Wide.First ? Wide.Item : Wide.No));
-            }
+            for (let i = 0; i < length; i++) element();
             return out;
         }
         case 5: {
@@ -123,7 +132,7 @@ function item(r: StrictReader, tags: TagReaders, wide: Wide): unknown {
             if (read === undefined) {
                 throw new UnsupportedValueError(`CBOR tag ${tag} is not a tag of the protocol`);
             }
-            return read(item(r, tags, WIDE_TAGS.get(tag) ?? Wide.No));
+            return read(item(r, tags, WIDE_TAGS.get(tag) ?? Wide.No, INTEGER_ARRAY_TAGS.has(tag)));
         }
         case 7:
             return simple(r, info);

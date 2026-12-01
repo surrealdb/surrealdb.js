@@ -138,27 +138,55 @@ export function escapeNumber(num: number | bigint): string {
 }
 
 /**
- * Whether the server writes a string record id key without delimiters, as SurrealDB 3.3.4 does:
- * ASCII letters, digits and underscores with at least one letter, and not `NaN` or `Infinity`,
- * which it would read as numbers. A key of digits and underscores alone is delimited, as `1_000`
- * reads as a number.
+ * A key that 2.x servers misread inside `r"…"`: one lower-case `d`, `s`, `u` or `r`, alone or
+ * after a run of digits and underscores that begins with a digit. SurrealDB 2.2.7, 2.3.7 and
+ * 2.7.0 lex the text of `r"t:1d"` with the rest of the query, and take the letter and the closing
+ * quote for the prefix of a datetime, a string, a UUID or a record id: `r"t:d"` and `r"t:1d"` are
+ * refused, and `r"t:1s"` reads as `t:1`. `toSurqlString` writes a record id as `r"…"`, so such a
+ * key stays delimited. Bare, outside a string, every supported version reads it as the string key.
  */
-const SERVER_BARE_KEY = /^[0-9_]*[A-Za-z][A-Za-z0-9_]*$/;
+const MISREAD_IN_R_STRING = /^(?:[0-9][0-9_]*)?[dsur]$/;
 
 /**
- * Write a string record id key. It is left bare only where both the server and `escapeIdent`
- * leave it bare, so its text reads as this string key on every supported version. A keyword or a
- * key that begins with a digit is still delimited, as 2.x servers may read those otherwise.
+ * Escape a string record id key, the part after the `:`.
  *
- * @param key - The key to write
+ * A key follows the server's `EscapeRidKey` rule, which is looser than the table name rule in
+ * {@link escapeIdent}. A key may start with a digit or be a reserved keyword: the server reads
+ * `t:8pkgf59qqokxbqjtured`, `t:1e10` and `t:select` as string keys, and shows them bare. About a
+ * quarter of the ids the server generates start with a digit.
+ *
+ * A key is delimited only when it is empty, has a character outside `[A-Za-z0-9_]`, has only
+ * digits and underscores (`123` reads as a number), or is exactly `NaN` or `Infinity` (these read
+ * as float constants); and, beyond the server's rule, when it is one of the keys of
+ * {@link MISREAD_IN_R_STRING}, which 2.x servers misread inside `r"…"`.
+ *
+ * @param str - The key to escape
+ * @returns Optionally escaped key
  */
-function escapeStringKey(key: string): string {
-    const ident = escapeIdent(key);
-    return ident === key && !SERVER_BARE_KEY.test(key) ? delimitIdent(key) : ident;
+function escapeRidKey(str: string): string {
+    if (str === "" || str === "NaN" || str === "Infinity") {
+        return delimitIdent(str);
+    }
+
+    let hasLetter = false;
+
+    for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        if ((code > 64 && code < 91) || (code > 96 && code < 123)) {
+            hasLetter = true;
+        } else if (!(code > 47 && code < 58) && code !== 95) {
+            return delimitIdent(str);
+        }
+    }
+
+    return hasLetter && !MISREAD_IN_R_STRING.test(str) ? str : delimitIdent(str);
 }
 
 /**
  * Escape a record id value part, by the server's rule for a record id key
+ *
+ * A string key follows the server's record id key rule, not the table name rule of
+ * {@link escapeIdent}, so `8pkgf59qqokxbqjtured` and `select` stay bare and `_1` is delimited.
  *
  * @param id The record id value part
  * @returns The escaped record id value part
@@ -168,7 +196,7 @@ export function escapeIdPart(id: RecordIdValue): string {
     return id instanceof Uuid
         ? `u"${(id as unknown as Uuid).toString()}"`
         : typeof id === "string"
-          ? escapeStringKey(id)
+          ? escapeRidKey(id)
           : typeof id === "bigint" || typeof id === "number"
             ? escapeNumber(id)
             : toSurrealqlString(id);

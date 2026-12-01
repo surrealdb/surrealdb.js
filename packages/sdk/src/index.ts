@@ -128,7 +128,12 @@ export {
 } from "./Statement.ts";
 export type { QueryType, StatementResult } from "./StatementResult.ts";
 export {
+    type ConfigLayerFailure,
+    type ConfigLayerOptions,
+    type ConfigOf,
+    type ConfigUser,
     type Connection,
+    type ConnectionConfig,
     type HttpConfig,
     type HttpTransportOptions,
     type LayerConfig,
