@@ -117,8 +117,13 @@ export interface Using {
 export type Auth =
     | { readonly _tag: "Token"; readonly token: AccessToken }
     /**
-     * Asked for the session's first sign-in, and again after a reconnect when the session's token
-     * is no longer valid. Nothing renews a token before it expires. It must be safe to repeat.
+     * Asked for the session's first sign-in, again after a reconnect when the session's token is
+     * no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by
+     * default, which renews it (`SurrealConfig.expiryMargin`, `internal/renewal.ts`). Over HTTP,
+     * and for a request to an endpoint, it is also asked when the server refuses the token with
+     * 401. It is never asked for a request otherwise, and only for a session it signed in: one
+     * the caller signed in itself since is not signed in as the provider. It must be safe to
+     * repeat.
      */
     | {
           readonly _tag: "Provider";

@@ -48,7 +48,10 @@ export type Delivered =
     | { readonly kind: "refused" }
     | { readonly kind: "unknown" };
 
-/** The application's credentials provider. Asked again after every reconnect. */
+/**
+ * The application's credentials provider. Asked again at a restore after a reconnect, when the
+ * session's token is no longer valid, and by the client's renewal before the token expires.
+ */
 export type Provider = Effect.Effect<ProvidedAuth, SurrealAuthResolverError>;
 
 /**

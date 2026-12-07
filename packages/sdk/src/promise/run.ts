@@ -25,40 +25,7 @@ import type * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
-import {
-    type RequestTimeoutLimit,
-    Surreal,
-    SurrealAlreadyExistsError,
-    SurrealAuthenticationError,
-    SurrealAuthResolverError,
-    SurrealCallTerminatedError,
-    SurrealConfigurationError,
-    SurrealConnectError,
-    SurrealConnectionUnavailableError,
-    SurrealDecodeError,
-    SurrealEncodeError,
-    SurrealEndpointTerminatedError,
-    type SurrealError,
-    SurrealExpressionError,
-    SurrealHttpError,
-    SurrealImportError,
-    SurrealLiveClosedError,
-    SurrealNotAllowedError,
-    SurrealNotFoundError,
-    SurrealProtocolError,
-    SurrealQueryError,
-    SurrealSerializationError,
-    SurrealServerConnectionError,
-    SurrealServerInternalError,
-    SurrealThrownError,
-    SurrealTimeoutError,
-    SurrealTransactionOutcomeUnknownError,
-    SurrealUnsuccessfulApiError,
-    SurrealUnsupportedFeatureError,
-    SurrealUnsupportedVersionError,
-    SurrealUsageError,
-    SurrealValidationError,
-} from "surrealdb";
+import { type RequestTimeoutLimit, Surreal, SurrealConnectionUnavailableError } from "surrealdb";
 
 /** What every method of the facade takes beside its own options. */
 export interface CallOptions {
@@ -92,7 +59,7 @@ declare const FailuresTypeId: unique symbol;
  * `E` is exactly the error union of the client's operation, so `Failures<typeof p>` can be
  * handled with an exhaustive `switch` on `_tag`. A Promise can still reject with an abort's
  * reason, a timeout's `DOMException`, or a defect, which no type can name; `catch` sees
- * `unknown`, and `isSurrealError` narrows it.
+ * `unknown`, and the core's `isSurrealError`, which this entry exports too, narrows it.
  */
 export interface SurrealPromise<out A, out E> extends Promise<A>, Fallible<E> {}
 
@@ -104,60 +71,10 @@ export interface Fallible<out E> {
 /** The typed failures a Promise or an iterable of the facade can reject with. */
 export type Failures<P> = P extends Fallible<infer E> ? E : never;
 
-/** The tag of every error. The `satisfies` clause rejects the table unless it names each tag once. */
-const errorClasses = {
-    SurrealConnectError,
-    SurrealUnsupportedVersionError,
-    SurrealConnectionUnavailableError,
-    SurrealUnsupportedFeatureError,
-    SurrealUsageError,
-    SurrealEncodeError,
-    SurrealAuthResolverError,
-    SurrealTimeoutError,
-    SurrealCallTerminatedError,
-    SurrealEndpointTerminatedError,
-    SurrealImportError,
-    SurrealTransactionOutcomeUnknownError,
-    SurrealProtocolError,
-    SurrealHttpError,
-    SurrealAuthenticationError,
-    SurrealDecodeError,
-    SurrealLiveClosedError,
-    SurrealUnsuccessfulApiError,
-    SurrealValidationError,
-    SurrealConfigurationError,
-    SurrealThrownError,
-    SurrealQueryError,
-    SurrealSerializationError,
-    SurrealNotAllowedError,
-    SurrealNotFoundError,
-    SurrealAlreadyExistsError,
-    SurrealServerConnectionError,
-    SurrealServerInternalError,
-    SurrealExpressionError,
-} as const satisfies {
-    readonly [Tag in SurrealError["_tag"]]: abstract new (
-        ...args: never
-    ) => { readonly _tag: Tag };
-};
-
 /**
- * One of the client's errors, as run time knows it: a timeout's `sent` is a `boolean` here, and
- * `deliveryOf` reads it.
+ * A rejection of the caller's own Promise that is not an object, carried through the client's
+ * error channel. An object the caller rejected with is the failure as it is, the same value.
  */
-export type AnySurrealError = SurrealError | SurrealTimeoutError;
-
-const classes: ReadonlyArray<abstract new (...args: never) => AnySurrealError> =
-    Object.values(errorClasses);
-
-/**
- * True when a value is one of the client's errors: an instance of a class the core exports. A
- * look-alike object with a `_tag` is not one.
- */
-export const isSurrealError = (value: unknown): value is AnySurrealError =>
-    classes.some((errorClass) => value instanceof errorClass);
-
-/** A rejection of the caller's own Promise, carried through the client's error channel. */
 export class Thrown {
     constructor(readonly thrown: unknown) {}
 }

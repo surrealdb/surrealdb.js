@@ -85,6 +85,14 @@ export interface TransactionHandle<in out Region> extends Queryable<Transaction<
  * only a unit it made atomic, and only when the server reports the conflict for the transaction,
  * so that it was not applied. Work of the body outside the database is not rolled back and runs
  * again: set this only for a body that is safe to run twice.
+ *
+ * In `withTransaction`, the conflict of a call on the handle repeats the body whatever error that
+ * call failed with: a statement whose `classify` gives the conflict an error of its own is
+ * repeated as one that leaves it alone. The schedule is given the server's conflict either way,
+ * and when it gives up the failure is the call's own, what `classify` gave. The body must end
+ * with the failure of that call, the same value: an error the body makes from it, with
+ * `Effect.mapError` or by catching it and failing with another, is the body's, and is not
+ * repeated. Repeat that one around the transaction, with `Effect.retry`.
  */
 export interface TransactionOptions {
     readonly retryConflicts?: Schedule.Schedule<unknown, TransactionConflict>;
@@ -205,12 +213,18 @@ type Settled<A, E> =
  * then. Call it only around a unit that is one transaction from end to end, so that a conflict
  * means nothing of it was applied: a batch inside `BEGIN` and `COMMIT`, or a whole interactive
  * transaction. A commit whose outcome is unknown is not a conflict and is never repeated. When
- * the schedule gives up, the last conflict is the failure.
+ * the schedule gives up, the last attempt's failure is the failure.
  *
  * `ours` says which conflicts the unit itself raised. Only those are repeated: a conflict that the
  * attempt made up, or that came from a call outside the unit, says nothing about the unit, and is
  * the failure as it is. By default every conflict is the unit's, as for a batch, whose one call is
  * the only thing that can fail.
+ *
+ * `behind` gives the conflict the server reported behind a failure that is not one itself, or
+ * `undefined`: a call of the unit whose conflict a statement's `classify` gave another error.
+ * Such a failure is repeated as its conflict is. The schedule is given the conflict, and the
+ * caller the attempt's own failure, so the error a caller sees is the one it saw without a
+ * schedule. By default no failure has one.
  *
  * The schedule takes conflicts, and the attempt can fail with more. So the failures that are not
  * repeated are kept aside as values while the schedule runs, and given back after.
@@ -219,21 +233,40 @@ export const retryingConflicts = <A, E, R>(
     attempt: Effect.Effect<A, E, R>,
     schedule: Schedule.Schedule<unknown, TransactionConflict> | undefined,
     ours: (conflict: TransactionConflict) => boolean = () => true,
+    behind: (failure: E) => TransactionConflict | undefined = () => undefined,
 ): Effect.Effect<A, E | TransactionConflict, R> => {
     if (schedule === undefined) return attempt;
-    const kept = Effect.matchEffect(attempt, {
-        onFailure: (error): Effect.Effect<Settled<A, E>, TransactionConflict> =>
-            isTransactionConflict(error) && ours(error)
-                ? Effect.fail(error)
-                : Effect.succeed({ ok: false, error }),
-        onSuccess: (value): Effect.Effect<Settled<A, E>, TransactionConflict> =>
-            Effect.succeed({ ok: true, value }),
+    return Effect.suspend(() => {
+        // The failure of the attempt that is being repeated for the conflict behind it: what the
+        // caller is given if the schedule gives up on that conflict.
+        let own: { readonly error: E } | undefined;
+        const kept = Effect.matchEffect(attempt, {
+            onFailure: (error): Effect.Effect<Settled<A, E>, TransactionConflict> => {
+                own = undefined;
+                if (isTransactionConflict(error)) {
+                    return ours(error) ? Effect.fail(error) : Effect.succeed({ ok: false, error });
+                }
+                const conflict = behind(error);
+                if (conflict === undefined) return Effect.succeed({ ok: false, error });
+                own = { error };
+                return Effect.fail(conflict);
+            },
+            onSuccess: (value): Effect.Effect<Settled<A, E>, TransactionConflict> =>
+                Effect.succeed({ ok: true, value }),
+        });
+        const settled = Effect.catch(
+            Effect.retry(kept, schedule),
+            (conflict): Effect.Effect<Settled<A, E>, TransactionConflict> =>
+                own === undefined
+                    ? Effect.fail(conflict)
+                    : Effect.succeed({ ok: false, error: own.error }),
+        );
+        return Effect.flatMap(
+            settled,
+            (last): Effect.Effect<A, E> =>
+                last.ok ? Effect.succeed(last.value) : Effect.fail(last.error),
+        );
     });
-    return Effect.flatMap(
-        Effect.retry(kept, schedule),
-        (settled): Effect.Effect<A, E> =>
-            settled.ok ? Effect.succeed(settled.value) : Effect.fail(settled.error),
-    );
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -529,7 +562,11 @@ const unacknowledged = (error: RequestFailure): OutcomeUnknownCause | undefined 
  * that a call on the handle or the commit raised runs the whole of it again, body and all: a
  * conflict of the transaction means the server applied none of it (decision 37). A conflict the
  * body made itself, one of a call on the session rather than the handle, and one that the
- * caller's decoder or hook made after the server answered success, are not repeated.
+ * caller's decoder or hook made after the server answered success, are not repeated. A call on
+ * the handle that fails with another error while the server reports a conflict for it, as a
+ * statement's does when its `classify` gives the conflict an error of its own, is the
+ * transaction's conflict too: the body runs again, and if the schedule gives up the failure is
+ * that call's own.
  *
  * An operation refuses a `Capability.Transactions` of another connection than its client's, with
  * `SurrealUsageError` of reason `other-connection`, before anything is sent (decision 30).
@@ -548,25 +585,36 @@ export const withTransactionOn =
             // these are repeated (decision 37). One the body made, or one of a call outside the
             // transaction, is not the transaction's, and is the failure as it is.
             const raised = new WeakSet<TransactionConflict>();
-            // How many conflicts the server has reported: the transport's failure of a call, a
-            // failed statement of a query's answer, read before any decoder or hook of the
-            // caller's has run, the commit, or a streamed query's failure.
+            // The conflict the server reported behind a failure of a call on the handle that is
+            // not a conflict itself, by the failure's identity: a statement's `classify` gave
+            // the conflict another error. Those of one attempt only, as a caller's error, unlike
+            // a conflict the client made, may be one object for every failure.
+            let behind = new WeakMap<object, TransactionConflict>();
+            // How many conflicts the server has reported, and the last of them: the transport's
+            // failure of a call, a failed statement of a query's answer, read before any decoder
+            // or hook of the caller's has run, the commit, or a streamed query's failure.
             let reports = 0;
+            let reported: TransactionConflict | undefined;
             const report = (error: unknown): Effect.Effect<void> =>
                 Effect.sync(() => {
-                    if (isTransactionConflict(error)) reports += 1;
+                    if (!isTransactionConflict(error)) return;
+                    reports += 1;
+                    reported = error;
                 });
-            // A conflict a call on the handle fails with is the transaction's only when the
-            // server reported one while that call ran. A conflict that a hook made after the
-            // server answered success is not, even when the body caught one the server reported
-            // earlier in the same attempt: the server reported none for this call.
+            // A failure of a call on the handle is the transaction's conflict only when the
+            // server reported one while that call ran: the conflict itself, or the error a hook
+            // gave in its place. A conflict that a hook made after the server answered success
+            // is not, even when the body caught one the server reported earlier in the same
+            // attempt: the server reported none for this call.
             const observe = <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
                 Effect.suspend(() => {
                     const before = reports;
                     return Effect.tapError(call, (error) =>
                         Effect.sync(() => {
-                            if (isTransactionConflict(error) && reports > before) {
-                                raised.add(error);
+                            if (reports === before || reported === undefined) return;
+                            if (isTransactionConflict(error)) raised.add(error);
+                            else if (typeof error === "object" && error !== null) {
+                                behind.set(error, reported);
                             }
                         }),
                     );
@@ -575,6 +623,7 @@ export const withTransactionOn =
                 Effect.sync(() => {
                     if (!isTransactionConflict(error)) return;
                     reports += 1;
+                    reported = error;
                     raised.add(error);
                 });
             const answered = (call: Call, raw: unknown): Effect.Effect<void> =>
@@ -619,6 +668,7 @@ export const withTransactionOn =
                 );
             const once = Effect.uninterruptibleMask((restore) =>
                 Effect.gen(function* () {
+                    behind = new WeakMap();
                     // A detached session begins nothing. Waiting for the session's start, and for
                     // a connection, can be interrupted: only the begin itself cannot.
                     const began = yield* Clock.currentTimeMillis;
@@ -697,7 +747,13 @@ export const withTransactionOn =
                     return exit.value;
                 }),
             );
-            return yield* retryingConflicts(once, options?.retryConflicts, (conflict) =>
-                raised.has(conflict),
+            return yield* retryingConflicts(
+                once,
+                options?.retryConflicts,
+                (conflict) => raised.has(conflict),
+                (failure) =>
+                    typeof failure === "object" && failure !== null
+                        ? behind.get(failure)
+                        : undefined,
             );
         })();

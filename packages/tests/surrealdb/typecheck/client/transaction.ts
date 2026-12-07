@@ -6,13 +6,15 @@
  * must be exactly the type `Session` declares, with its exact error union, and it must not be
  * built from a plain string where the transport and the session belong.
  */
-import { type Effect, Schedule, type Types } from "effect";
+import { Effect, Schedule, type Types } from "effect";
 import type { SessionId } from "../../../../sdk/src/Brand.ts";
-import type {
-    CallFailure,
-    SurrealNotFoundError,
-    SurrealUsageError,
-    TransactionConflict,
+import type * as Capability from "../../../../sdk/src/Capability.ts";
+import {
+    type CallFailure,
+    isTransactionConflict,
+    type SurrealNotFoundError,
+    type SurrealUsageError,
+    type TransactionConflict,
 } from "../../../../sdk/src/errors.ts";
 import type { Route } from "../../../../sdk/src/Route.ts";
 import type { Session } from "../../../../sdk/src/Session.ts";
@@ -22,6 +24,7 @@ import {
     retryingConflicts,
     type SessionRoute,
     type TransactionCalls,
+    type TransactionFailure,
     type TransactionHandle,
     transactionOn,
     type WithTransaction,
@@ -82,6 +85,32 @@ export const repeatedFailure: Types.Equals<
 export const repeatedNeeds: Types.Equals<Effect.Services<typeof repeated>, "needs"> = true;
 export const repeatedAnswer: Types.Equals<Effect.Success<typeof repeated>, number> = true;
 
+// A failure with the server's conflict behind it, as a call whose statement's `classify` gave the
+// conflict another error, is repeated too, and changes nothing a caller sees: the failures are
+// the attempt's own and the conflict, as without it.
+declare const refused: { readonly _tag: "Refused"; readonly conflict: TransactionConflict };
+declare const classifying: Effect.Effect<number, typeof refused, "needs">;
+const lookedBehind = retryingConflicts(
+    classifying,
+    Schedule.recurs(1),
+    () => true,
+    (failure) => failure.conflict,
+);
+export const lookedBehindFailure: Types.Equals<
+    Effect.Error<typeof lookedBehind>,
+    typeof refused | TransactionConflict
+> = true;
+export const lookedBehindNeeds: Types.Equals<Effect.Services<typeof lookedBehind>, "needs"> = true;
+export const lookedBehindAnswer: Types.Equals<Effect.Success<typeof lookedBehind>, number> = true;
+
+export const behindIsAConflict = retryingConflicts(
+    classifying,
+    Schedule.recurs(1),
+    () => true,
+    // @ts-expect-error what is behind a failure is the server's conflict or nothing: the schedule is given conflicts alone
+    (failure) => failure._tag,
+);
+
 // ---------------------------------------------------------------------------------------------
 // withTransaction is the type the session declares, and its handle is built for any region
 // ---------------------------------------------------------------------------------------------
@@ -92,6 +121,28 @@ export const interactiveIsTheSessionsShape: Types.Equals<
     Session["withTransaction"]
 > = true;
 export const interactiveFits: Session["withTransaction"] = withTransactionOn(route, handleOf);
+
+// An error the body makes from a call's failure is the body's own, which `retryConflicts` does
+// not repeat: it is repeated around the transaction, as the README shows.
+class Conflict {
+    readonly _tag = "Conflict";
+}
+class Failed {
+    readonly _tag = "Failed";
+    constructor(readonly cause: unknown) {}
+}
+const toDomainError = (error: unknown) =>
+    isTransactionConflict(error) ? new Conflict() : new Failed(error);
+export const repeatedAround: Effect.Effect<
+    ReadonlyArray<unknown>,
+    Conflict | Failed | TransactionFailure,
+    Capability.Transactions
+> = withTransactionOn(
+    route,
+    handleOf,
+)((tx) => tx.query("UPDATE a").pipe(Effect.mapError(toDomainError))).pipe(
+    Effect.retry({ while: (error) => error._tag === "Conflict", times: 3 }),
+);
 
 // A handle is built generic in the region, which only the body can see: a builder of the handle
 // of one region it chose is not a builder of the handle of every region.

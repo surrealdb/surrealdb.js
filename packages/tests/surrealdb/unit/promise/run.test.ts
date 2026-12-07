@@ -5,8 +5,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
+import * as Core from "surrealdb";
 import { SurrealConnectionUnavailableError, SurrealQueryError, SurrealUsageError } from "surrealdb";
-import { isSurrealError } from "../../../../sdk/src/promise/run.ts";
+import { isSurrealError } from "../../../../sdk/src/promise/index.ts";
 import { makeRunner, queryError, reason } from "./support.ts";
 
 describe("decision 14: a typed failure rejects with the same error instance", () => {
@@ -38,6 +39,10 @@ describe("decision 14: a typed failure rejects with the same error instance", ()
         expect(isSurrealError({ _tag: "SurrealQueryError" })).toBe(false);
         expect(isSurrealError(new SurrealUsageError({ reason: "session-closed" }))).toBe(true);
         expect(isSurrealError(queryError("no"))).toBe(true);
+    });
+
+    test("the facade's guard is the core's own, so both entries answer alike", () => {
+        expect(isSurrealError).toBe(Core.isSurrealError);
     });
 });
 

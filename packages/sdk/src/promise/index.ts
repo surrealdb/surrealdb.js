@@ -8,10 +8,12 @@
  */
 
 export {
+    type AnySurrealError,
     type CallFailure,
     type Delivery,
     delivery,
     deliveryOf,
+    isSurrealError,
     isTransactionConflict,
     LIVE_ACTIONS,
     type LiveAction,
@@ -60,14 +62,7 @@ export {
     type WebSocketConnectOptions,
 } from "./client.ts";
 export type { SurrealIterable } from "./iterate.ts";
-export {
-    type AnySurrealError,
-    type CallOptions,
-    type Failures,
-    type Fallible,
-    isSurrealError,
-    type SurrealPromise,
-} from "./run.ts";
+export type { CallOptions, Failures, Fallible, SurrealPromise } from "./run.ts";
 export type {
     CredentialsProvider,
     Form,

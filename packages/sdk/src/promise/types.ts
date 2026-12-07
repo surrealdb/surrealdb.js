@@ -209,9 +209,11 @@ export interface Write<S, What, Fields, Options> {
 
 /**
  * The application's credentials, as a function: credentials, an access token, or `undefined` for
- * no authentication (2.2.2's `ProvidedAuth`). It is asked again after every reconnect and
- * before a token expires, so it must be safe to call more than once. A throw or a rejection fails
- * the sign-in with `SurrealAuthResolverError`, which holds what was thrown as its `cause`.
+ * no authentication (2.2.2's `ProvidedAuth`). It is asked for the session's first sign-in, again
+ * after a reconnect when the session's token is no longer valid, and again `expiryMargin` before
+ * its access token expires, 60 seconds by default, so it must be safe to call more than once. A
+ * throw or a rejection fails the sign-in with `SurrealAuthResolverError`, which holds what was
+ * thrown as its `cause`.
  */
 export type CredentialsProvider = () => ProvidedAuth | PromiseLike<ProvidedAuth>;
 

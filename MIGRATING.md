@@ -117,7 +117,7 @@ SurrealClient.connect(
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
 | `ConnectOptions.namespace`, `ConnectOptions.database` | `namespace: Namespace(...)`, `database: Database(...)` in the layer's config | The same, in `connect`'s options | done |
-| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked when the session is made and again when its token is refused or no longer valid, so it must be safe to repeat | `auth`, which also takes a function that returns credentials or a Promise of them | done |
+| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked when the session is made, again after a reconnect when its token is no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by default, which renews it; over HTTP also when the server refuses the token with 401. So it must be safe to repeat | `auth`, which also takes a function that returns credentials or a Promise of them | done |
 | `ConnectOptions.reconnect`, `ReconnectOptions.enabled` | `reconnect`, a `Schedule`. `Schedule.recurs(0)` does not reconnect. HTTP has no reconnect, and the option does not compile there | The same, in `connect`'s options | done |
 | `ConnectOptions.reconnect` under `Surreal.layer` | `Surreal.layer(config)` takes no `reconnect`: the transport's layer reconnects, so give the schedule to `WebSocketTransport.layer(url, { reconnect })`, or use `Surreal.layerWebSocket` | `connect` of a layer built so | done |
 | `ReconnectOptions.attempts` | `Schedule.recurs(n)` | The same | done |
@@ -176,6 +176,27 @@ Effect.scoped(
 await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b") });
 await other.set("tenant", "b");
 await other.query("RETURN $tenant");
+```
+
+Code written against `Surreal` runs on a session through `Surreal.withSession(session)`, a pipeable: inside it `Surreal` is that session, and what only the connection has (`newSession`, `status`, `version`, `health` and the transfers) is the connection's. So one connection carries a session for each namespace, database and principal, and a library that knows only `Surreal` runs on whichever it is handed. In the Promise API it is `session.runEffect(program)`.
+
+```ts
+// Effect
+const tenantOf = Effect.flatMap(Effect.service(Surreal), (surreal) => surreal.query("RETURN $tenant"));
+
+Effect.scoped(
+    Effect.gen(function* () {
+        const db = yield* Surreal;
+        const other = yield* db.newSession({ namespace: Namespace("app"), database: Database("b") });
+        yield* other.set("tenant", "b");
+        return yield* tenantOf.pipe(Surreal.withSession(other));
+    }),
+);
+
+// Promise
+await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b") });
+await other.set("tenant", "b");
+await other.runEffect(tenantOf);
 ```
 
 ## Queries and records
@@ -311,7 +332,7 @@ await db.withTransaction(
 );
 ```
 
-With `retryConflicts`, the body runs again in a new transaction. Set it only for a body that is safe to run twice (decision 37).
+With `retryConflicts`, the body runs again in a new transaction. Set it only for a body that is safe to run twice (decision 37). A conflict the server reports for a call on the handle repeats the body whatever error that call fails with, so a statement whose `classify` gives the conflict another error is repeated too, in both APIs; an error the body itself makes from the call's failure is not, and is repeated around the transaction, with `Effect.retry` or a loop.
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
@@ -382,7 +403,7 @@ try {
 }
 ```
 
-Each error says whether the request reached the server: `deliveryOf(error)` is `never-sent`, `outcome-unknown` or `answered`.
+Each error says whether the request reached the server: `deliveryOf(error)` is `never-sent`, `outcome-unknown` or `answered`. `isSurrealError(value)`, exported by both entries, narrows a value caught or kept as `unknown` to the client's errors, so `deliveryOf` can be asked of it.
 
 | 2.x | 3.0, in both APIs | Status |
 | --- | --- | --- |
@@ -566,7 +587,7 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `ProvidedAuth` | `ProvidedAuth`, what `Auth.provider`'s effect gives: `Credentials`, an `AccessToken`, or `undefined` for 2.2.2's `null` | done |
 | `AuthCallable` | `Auth.provider(effect)`, an `Effect` of a `ProvidedAuth`; it is given no session. In the facade, `auth: () => credentials` | done |
 | `AuthCache` | Removed: a call carries no credentials of its own (`Call`; decision 30, as ruled at the second milestone review). 2.2.2 offered `.as()` only over HTTP; 3.0's HTTP layer has no sessions (decision 30), so there another identity is a client of its own, `Surreal.layerHttp` with that identity's `auth`. Over WebSocket it is `newSession` or `fork`, then `signin` | removed |
-| `AuthResolverOnConnect` | `Auth.provider(effect)`: asked when the session is made, and after a reconnect only when its token is no longer valid | done |
+| `AuthResolverOnConnect` | `Auth.provider(effect)`: asked when the session is made, after a reconnect only when its token is no longer valid, and `expiryMargin` before its access token expires | done |
 | `AuthResolverOnRequest` | Removed: a call carries no credentials of its own (`Call`; decision 30, as ruled at the second milestone review). 2.2.2 offered `.as()` only over HTTP; 3.0's HTTP layer has no sessions (decision 30), so there another identity is a client of its own, `Surreal.layerHttp` with that identity's `auth`. Over WebSocket it is `newSession` or `fork`, then `signin` | removed |
 | `AuthResolver` | `Auth`: `Auth.provider(effect)` or `Auth.token(token)` | done |
 | `AuthProvider` | `Auth` | done |
@@ -714,7 +735,7 @@ const tenant = <S>(db: PromiseSession<S>) => db.query("RETURN $tenant");
 
 A program in the Effect API runs with the client's services through `db.runEffect(program)`. It may need `Surreal` and what the layer provided, and nothing else.
 
-A session has the same `runEffect`, and its program's `Surreal` is that session. So a library whose core is Effect, with a Promise API for its own users, runs its programs on whatever client or session its user passes in, with the same `signal`, `timeout` and `requestTimeout` as any other call:
+A session has the same `runEffect`, and its program's `Surreal` is that session, as inside the core's `Surreal.withSession(session)`. So a library whose core is Effect, with a Promise API for its own users, runs its programs on whatever client or session its user passes in, with the same `signal`, `timeout` and `requestTimeout` as any other call:
 
 ```ts
 const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>

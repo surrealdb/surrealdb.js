@@ -596,19 +596,87 @@ export const deliveryOf = (error: SurrealError | SurrealTimeoutError): Delivery 
     if (error._tag === "SurrealTimeoutError") return error.sent ? "outcome-unknown" : "never-sent";
     // A call of the client's start that failed is reported as `SurrealConnectError` with that
     // call's error as its cause: the cause says whether it was written.
-    if (error._tag === "SurrealConnectError" && isSurrealError(error.cause)) {
+    if (error._tag === "SurrealConnectError" && hasDelivery(error.cause)) {
         return deliveryOf(error.cause);
     }
     return delivery[error._tag];
 };
 
-/** True for an error of this client: a value whose tag is in the delivery table. */
-const isSurrealError = (value: unknown): value is SurrealError | SurrealTimeoutError =>
+/**
+ * True for a value whose tag is in the delivery table: what `deliveryOf` reads the cause of a
+ * failed start by. It reads the tag alone, so it is not the guard a caller narrows with, which
+ * is `isSurrealError` below.
+ */
+const hasDelivery = (value: unknown): value is SurrealError | SurrealTimeoutError =>
     typeof value === "object" &&
     value !== null &&
     "_tag" in value &&
     typeof value._tag === "string" &&
     Object.hasOwn(delivery, value._tag);
+
+/**
+ * One of the client's errors, as run time knows it: a timeout's `sent` is a `boolean` here, and
+ * `deliveryOf` reads it.
+ */
+export type AnySurrealError = SurrealError | SurrealTimeoutError;
+
+/** The class of every tag. The `satisfies` clause rejects the table unless it names each tag once. */
+const errorClasses = {
+    SurrealConnectError,
+    SurrealUnsupportedVersionError,
+    SurrealConnectionUnavailableError,
+    SurrealUnsupportedFeatureError,
+    SurrealUsageError,
+    SurrealEncodeError,
+    SurrealAuthResolverError,
+    SurrealTimeoutError,
+    SurrealCallTerminatedError,
+    SurrealEndpointTerminatedError,
+    SurrealImportError,
+    SurrealTransactionOutcomeUnknownError,
+    SurrealProtocolError,
+    SurrealHttpError,
+    SurrealAuthenticationError,
+    SurrealDecodeError,
+    SurrealLiveClosedError,
+    SurrealUnsuccessfulApiError,
+    SurrealValidationError,
+    SurrealConfigurationError,
+    SurrealThrownError,
+    SurrealQueryError,
+    SurrealSerializationError,
+    SurrealNotAllowedError,
+    SurrealNotFoundError,
+    SurrealAlreadyExistsError,
+    SurrealServerConnectionError,
+    SurrealServerInternalError,
+    SurrealExpressionError,
+} as const satisfies {
+    readonly [Tag in SurrealError["_tag"]]: abstract new (
+        ...args: never
+    ) => { readonly _tag: Tag };
+};
+
+const classes: ReadonlyArray<abstract new (...args: never) => AnySurrealError> =
+    Object.values(errorClasses);
+
+/**
+ * True when a value is one of the client's errors: an instance of a class this entry exports. A
+ * look-alike object with a `_tag` is not one.
+ *
+ * Code that holds a failure as `unknown`, as a library does that wraps the client's failure in an
+ * error of its own, narrows it here and then reads `deliveryOf`, so it keeps whether the request
+ * reached the server without naming every class:
+ *
+ * ```ts
+ * const delivery = isSurrealError(cause) ? deliveryOf(cause) : undefined;
+ * ```
+ *
+ * A value that is not the client's has no delivery: nothing says whether a request was sent for
+ * it, so `deliveryOf` does not take one (decision 32).
+ */
+export const isSurrealError = (value: unknown): value is AnySurrealError =>
+    classes.some((errorClass) => value instanceof errorClass);
 
 /** A query error whose detail is a transaction conflict. */
 export type TransactionConflict = SurrealQueryError & {

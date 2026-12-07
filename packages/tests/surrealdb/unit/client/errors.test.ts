@@ -1,7 +1,7 @@
 /**
  * Run-time tests of the errors. The unions, the completeness of the delivery table and the
  * honesty of the cause types are proved in `typecheck/client/errors.ts`. These tests cover what a type
- * cannot: that each class carries the tag of its own name, and what the two functions return.
+ * cannot: that each class carries the tag of its own name, and what the functions return.
  */
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
@@ -10,6 +10,7 @@ import {
     Duration,
     delivery,
     deliveryOf,
+    isSurrealError,
     isTransactionConflict,
     SurrealCallTerminatedError,
     SurrealConnectError,
@@ -109,6 +110,64 @@ describe("a failed call of the start is read through its cause (F32)", () => {
                 new SurrealConnectError({ attempts: 1, cause: { _tag: "NotOurs", sent: true } }),
             ),
         ).toBe("never-sent");
+    });
+});
+
+describe("decision 32: isSurrealError narrows a value to the client's errors", () => {
+    /** An error of a library built on the client: its own tag, and the client's failure inside. */
+    class RequestError extends Error {
+        readonly _tag = "RequestError";
+        constructor(override readonly cause: unknown) {
+            super("the request failed");
+        }
+    }
+
+    test("is true for an instance of every error class the entry exports", () => {
+        const classes = Object.entries(Client).filter(
+            ([name]) => name.startsWith("Surreal") && name.endsWith("Error"),
+        );
+        expect(classes.length).toBe(Object.keys(delivery).length);
+        for (const [name, Class] of classes) {
+            if (typeof Class !== "function") throw new Error(`${name} is not a class`);
+            // Only the class is read here, so one empty object stands for every class's fields,
+            // and a type assertion says so to the compiler.
+            const error: unknown = Reflect.construct(Class as new (args: object) => unknown, [{}]);
+            expect([name, isSurrealError(error)]).toEqual([name, true]);
+        }
+    });
+
+    test("is false for a look-alike with a tag, another library's error and any other value", () => {
+        expect(isSurrealError({ _tag: "SurrealQueryError" })).toBe(false);
+        expect(isSurrealError({ _tag: "SurrealTimeoutError", sent: true })).toBe(false);
+        expect(isSurrealError(new RequestError(conflict))).toBe(false);
+        expect(isSurrealError(new Error("boom"))).toBe(false);
+        expect(isSurrealError("SurrealQueryError")).toBe(false);
+        expect(isSurrealError(undefined)).toBe(false);
+        expect(isSurrealError(null)).toBe(false);
+    });
+
+    test("a failure kept as an unknown cause gives its delivery once narrowed, and none otherwise", () => {
+        const deliveryIn = (error: RequestError) =>
+            isSurrealError(error.cause) ? deliveryOf(error.cause) : undefined;
+        expect(
+            deliveryIn(new RequestError(new SurrealUsageError({ reason: "session-closed" }))),
+        ).toBe("never-sent");
+        expect(deliveryIn(new RequestError(new SurrealTimeoutError({ sent: false })))).toBe(
+            "never-sent",
+        );
+        expect(deliveryIn(new RequestError(new SurrealTimeoutError({ sent: true })))).toBe(
+            "outcome-unknown",
+        );
+        expect(
+            deliveryIn(
+                new RequestError(
+                    new SurrealCallTerminatedError({ method: "query", reason: "disconnected" }),
+                ),
+            ),
+        ).toBe("outcome-unknown");
+        expect(deliveryIn(new RequestError(conflict))).toBe("answered");
+        expect(deliveryIn(new RequestError(new Error("boom")))).toBeUndefined();
+        expect(deliveryIn(new RequestError({ _tag: "SurrealQueryError" }))).toBeUndefined();
     });
 });
 

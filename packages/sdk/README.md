@@ -63,11 +63,13 @@ const layer = Surreal.layerWebSocket("ws://127.0.0.1:8000/rpc", {
 });
 ```
 
+A provider given to `Auth.provider` is asked for the session's first sign-in, again after a reconnect when the session's token is no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by default, so it must be safe to repeat.
+
 `Surreal.layerHttp(url, config)` builds the client over HTTP, and `Surreal.layer(config)` builds it over any transport layer in the context. An address is typed by its scheme: a `string` from configuration goes through `isWebSocketUrl` or `isHttpUrl` first. Give the address with its `/rpc` path. What a transport cannot do, such as live queries over HTTP, is a capability in the requirements of the operation, so a program that needs it does not compile over a transport without it.
 
 ### From Effect `Config`
 
-`Surreal.layerConfig` reads the address, the namespace, the database and a system user from Effect `Config`, and builds `layerWebSocket` or `layerHttp` by the address's scheme. Each field is a `Config` of its own, or the whole is one. The password is read with `Config.Redacted`, so it never prints, and the user signs in through a credentials provider, so a session is signed in again after a reconnect.
+`Surreal.layerConfig` reads the address, the namespace, the database and a system user from Effect `Config`, and builds `layerWebSocket` or `layerHttp` by the address's scheme. Each field is a `Config` of its own, or the whole is one. The password is read with `Config.Redacted`, so it never prints, and the user signs in through a credentials provider, so a session is signed in again after a reconnect and before its token expires.
 
 ```ts
 import * as Config from "effect/Config";
@@ -84,6 +86,42 @@ const layer = Surreal.layerConfig({
 ```
 
 The values come from the context's `ConfigProvider`, the environment by default. A `Config` that cannot be read fails the layer with its `ConfigError`, and an address of neither scheme with `SurrealConnectError`. The address's type decides the layer's capabilities: an address read as text may be either transport's, so the layer has the two both have, `Capability.Endpoints` and `Capability.Transfer`. For live queries, sessions, interactive transactions and streamed rows, read it as a WebSocket address, for example with `Config.schema(Schema.TemplateLiteral(["wss://", Schema.String]), "SURREAL_URL")`. The second argument takes the configuration both transports take, such as `requestTimeout`, and each transport's own under `webSocket` (`reconnect`, `transport`) and `http` (`transport`).
+
+## Sessions
+
+One connection carries any number of sessions, each with its own namespace, database, variables and authentication. A program that serves several databases or several principals opens one connection, and one session for each from `newSession`. `Surreal.withSession(session)` provides a session as the `Surreal` service, so code written against `Surreal` runs on the session it is given:
+
+```ts
+/** Code written against `Surreal`: it does not know which session it runs on. */
+const readings = Effect.flatMap(Effect.service(Surreal), (db) => db.select(new Table("reading")));
+
+const tenants = [
+    {
+        namespace: Namespace("north"),
+        database: Database("readings"),
+        auth: Auth.provider(Effect.succeed({ username: "reader", password: Redacted.make("…") })),
+    },
+    {
+        namespace: Namespace("south"),
+        database: Database("readings"),
+        auth: Auth.provider(Effect.succeed({ username: "writer", password: Redacted.make("…") })),
+    },
+];
+
+const program = Effect.scoped(
+    Effect.gen(function* () {
+        const db = yield* Surreal;
+        const rows = [];
+        for (const tenant of tenants) {
+            const session = yield* db.newSession(tenant);
+            rows.push(yield* readings.pipe(Surreal.withSession(session)));
+        }
+        return rows;
+    }),
+);
+```
+
+Inside `Surreal.withSession`, each call of a session goes to that session, and what only the connection has, `newSession`, `status`, `version`, `health`, `supports`, `startup` and the transfers, is the connection's. The connection is still needed, so the program still requires `Surreal`. Leaving the scope `newSession` ran in detaches the session; a server that keeps one session for each namespace, database and principal keeps each in a scope that lives as long as it is used. `newSession` needs `Capability.Sessions`, which the WebSocket layer and the embedded engines provide and HTTP does not. In the Promise facade, `session.runEffect(program)` runs a program on a session the same way.
 
 ## Queries and records
 
@@ -113,6 +151,14 @@ yield* db.withTransaction(
 ```
 
 The transaction commits when the body succeeds and is cancelled when it fails or is interrupted. The handle cannot be used after the body ends. With `retryConflicts` the body runs again in a new transaction, so set it only for a body that is safe to run twice.
+
+What repeats the body is a conflict the server reports for the transaction: for a call on the handle, or for the commit. A call on the handle repeats it whatever error the call fails with, so a typed statement whose `classify` gives the conflict an error of its own is repeated as one that leaves it alone; when the schedule gives up, the failure is what `classify` gave. The body has to end with that call's failure, the same value. An error the body makes from it is the body's own and is not repeated, and neither is a conflict of a call on the session inside the body. Repeat those around the transaction:
+
+```ts
+db.withTransaction((tx) => tx.execute(post, entry).pipe(Effect.mapError(toDomainError))).pipe(
+    Effect.retry({ while: (error) => error._tag === "Conflict", times: 3 }),
+);
+```
 
 ## Live queries
 
@@ -145,6 +191,14 @@ db.select(new RecordId("person", "nobody")).pipe(
 ```
 
 `deliveryOf(error)` says whether the request reached the server: `never-sent`, `outcome-unknown` or `answered`.
+
+Code that holds a failure as `unknown`, such as a library that wraps the client's failure in an error of its own, narrows it with `isSurrealError` and keeps its delivery:
+
+```ts
+const delivery = isSurrealError(error.cause) ? deliveryOf(error.cause) : undefined;
+```
+
+`isSurrealError` is true for an instance of a class this package exports, and false for any other value: a value that is not the client's has no delivery.
 
 ## Embedded engines
 

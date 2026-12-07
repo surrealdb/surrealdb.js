@@ -674,4 +674,110 @@ describe("decision 14: sessions and transactions", () => {
         await aborted.promise;
         expect(log).toEqual(["begin", "cancel"]);
     });
+
+    /** What a library's statement makes of a server failure: an error of its own, the failure inside. */
+    class Refused {
+        readonly _tag = "Refused";
+        constructor(readonly cause: unknown) {}
+    }
+
+    /**
+     * The core over the scripted transport, whose server answers the first `conflicts` queries
+     * of a transaction with a conflict, and a statement whose `classify` gives every server
+     * failure the library's own error.
+     */
+    const conflicting = (conflicts: number) => {
+        const methods: Array<string> = [];
+        let queries = 0;
+        const logged = (method: string) => () => {
+            methods.push(method);
+            return Effect.succeed(null);
+        };
+        const layer = Core.Surreal.layer().pipe(
+            Layer.provideMerge(
+                TestTransport.layer({
+                    script: {
+                        query: () => {
+                            queries += 1;
+                            return Effect.succeed([
+                                queries <= conflicts
+                                    ? {
+                                          status: "ERR",
+                                          time: "1ms",
+                                          result: "conflict",
+                                          kind: "Query",
+                                          details: { kind: "TransactionConflict" },
+                                      }
+                                    : { status: "OK", time: "1ms", result: "answer" },
+                            ]);
+                        },
+                        commit: logged("commit"),
+                        cancel: logged("cancel"),
+                    },
+                }),
+            ),
+        );
+        const classified = Core.statement({
+            text: "UPDATE a",
+            bind: () => Core.ok({}),
+            decode: (results) => Core.ok(results[0]),
+            classify: (failure) => new Refused(failure),
+        });
+        return { methods, layer, classified };
+    };
+
+    test("decision 37: a conflict that a statement's classify gave another error repeats the body, as in the core", async () => {
+        const { methods, layer, classified } = conflicting(1);
+        await using db = await Facade.SurrealClient.connect(layer);
+        let bodies = 0;
+        const answer = await db.withTransaction(
+            async (tx) => {
+                bodies += 1;
+                return tx.execute(classified, []);
+            },
+            { retryConflicts: Schedule.recurs(2) },
+        );
+        expect(answer).toBe("answer");
+        expect(bodies).toBe(2);
+        expect(methods).toEqual(["cancel", "commit"]);
+    });
+
+    test("decision 37: when the schedule gives up, the call rejects with what classify gave, the same value", async () => {
+        const { methods, layer, classified } = conflicting(5);
+        await using db = await Facade.SurrealClient.connect(layer);
+        const rejections: Array<unknown> = [];
+        const rejected = await reason(
+            db.withTransaction(
+                (tx) =>
+                    tx.execute(classified, []).catch((thrown: unknown) => {
+                        rejections.push(thrown);
+                        throw thrown;
+                    }),
+                { retryConflicts: Schedule.recurs(1) },
+            ),
+        );
+        expect(rejected).toBeInstanceOf(Refused);
+        expect(rejections).toHaveLength(2);
+        expect(rejected).toBe(rejections[1]);
+        expect(methods).toEqual(["cancel", "cancel"]);
+    });
+
+    test("decision 37: an error the body throws of its own, with no conflict behind it, is not repeated", async () => {
+        const { methods, layer } = conflicting(0);
+        await using db = await Facade.SurrealClient.connect(layer);
+        let bodies = 0;
+        const own = new Refused("the body's");
+        const rejected = await reason(
+            db.withTransaction(
+                async () => {
+                    bodies += 1;
+                    throw own;
+                },
+                { retryConflicts: Schedule.recurs(2) },
+            ),
+        );
+        expect(rejected).toBe(own);
+        expect(bodies).toBe(1);
+        expect(methods).toEqual(["cancel"]);
+    });
 });

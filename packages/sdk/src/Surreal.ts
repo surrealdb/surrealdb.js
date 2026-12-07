@@ -1028,6 +1028,25 @@ function layerConfig(
     );
 }
 
+/**
+ * Runs `self` on a session of the connection: inside it `Surreal` is that session. Each call of
+ * a session that `self` makes goes to `session`, with its namespace, database, variables and
+ * authentication, and what only the connection has, `newSession`, `status`, `version`, `health`,
+ * `supports`, `startup` and the transfers, is the connection's it is piped under. A pipeable:
+ * `program.pipe(Surreal.withSession(session))`.
+ *
+ * So code written against `Surreal` runs on a session it was handed, one of `newSession` or of
+ * `fork`, and one connection carries a session for each namespace, database and principal. The
+ * service is a new object, frozen as the connection is; neither the connection nor the session
+ * is changed, and the session ends with the scope that made it, not with `self`.
+ */
+const withSession =
+    (session: Session) =>
+    <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Surreal> =>
+        Effect.flatMap(Effect.service(Surreal), (connection) =>
+            Effect.provideService(Surreal)(Object.freeze({ ...connection, ...session }))(self),
+        );
+
 /** The client. */
 export class Surreal extends Context.Service<Surreal, Connection>()("surrealdb/Surreal") {
     /** The client over any transport. Merge the transport's layer to keep its capabilities. */
@@ -1046,4 +1065,9 @@ export class Surreal extends Context.Service<Surreal, Connection>()("surrealdb/S
      * with a duration or `"none"`; `Effect.timeout` still shortens (`RequestTimeout.ts`).
      */
     static readonly withRequestTimeout: typeof withRequestTimeout = withRequestTimeout;
+    /**
+     * Provides a session of the connection as `Surreal` to the effect it is piped to: its calls
+     * go to that session, and what only the connection has stays the connection's.
+     */
+    static readonly withSession: typeof withSession = withSession;
 }

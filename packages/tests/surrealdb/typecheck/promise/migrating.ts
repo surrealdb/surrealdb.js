@@ -276,6 +276,32 @@ const effectSessions = Effect.scoped(
     }),
 );
 
+const tenantOf = Effect.flatMap(Effect.service(Surreal), (surreal) =>
+    surreal.query("RETURN $tenant"),
+);
+
+const effectOnSession = Effect.scoped(
+    Effect.gen(function* () {
+        const db = yield* Surreal;
+        const other = yield* db.newSession({
+            namespace: Namespace("app"),
+            database: Database("b"),
+        });
+        yield* other.set("tenant", "b");
+        return yield* tenantOf.pipe(Surreal.withSession(other));
+    }),
+);
+
+const promiseOnSession = async () => {
+    await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
+    await using other = await db.newSession({
+        namespace: Namespace("app"),
+        database: Database("b"),
+    });
+    await other.set("tenant", "b");
+    return other.runEffect(tenantOf);
+};
+
 // ---- A library's program, on the client or session its caller passes in
 
 const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
@@ -317,5 +343,7 @@ export const examples: ReadonlyArray<unknown> = [
     promiseErrors,
     promiseSessions,
     effectSessions,
+    effectOnSession,
+    promiseOnSession,
     countOnSession,
 ];

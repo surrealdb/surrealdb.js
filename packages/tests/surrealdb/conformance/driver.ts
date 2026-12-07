@@ -992,7 +992,7 @@ export const answer = (
     if (op === "hello")
         return Effect.succeed({
             ok: true,
-            result: { name: "surrealdb.js", version: "3.0.0-alpha.5", ops: [...implemented] },
+            result: { name: "surrealdb.js", version: "3.0.0-alpha.6", ops: [...implemented] },
         });
     if (!isOpName(op)) return Effect.succeed({ ok: false, error: unsupported(`op ${op}`).info });
     return Effect.matchEffect(ops[op](args), {

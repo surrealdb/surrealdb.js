@@ -44,9 +44,7 @@ import {
 } from "surrealdb";
 import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
 import {
-    type AnySurrealError,
     type CallOptions,
-    isSurrealError,
     provided,
     providedStream,
     Runner,
@@ -426,13 +424,6 @@ const scoped = <A>(
 // Sessions
 // ---------------------------------------------------------------------------------------------
 
-/**
- * The client as a session's program sees it: the connection, with every call of a session taken
- * from `session`. A new object, frozen as the connection is; neither is changed.
- */
-const asSurreal = (connection: Connection, session: Session): Connection =>
-    Object.freeze({ ...connection, ...session });
-
 class SessionFacade extends QueryableFacade {
     constructor(
         protected readonly session: Session,
@@ -519,8 +510,11 @@ class SessionFacade extends QueryableFacade {
                         Promise.resolve(
                             body(queryable(new QueryableFacade(tx, runner.with(context))), signal),
                         ),
-                    catch: (thrown): AnySurrealError | Thrown =>
-                        isSurrealError(thrown) ? thrown : new Thrown(thrown),
+                    // An object the body rejected with is the body's failure as it is, the same
+                    // value: the core knows a failure of a call on `tx` by its identity, and
+                    // repeats a conflict behind one (decision 37). Any other value is carried.
+                    catch: (thrown): object | Thrown =>
+                        typeof thrown === "object" && thrown !== null ? thrown : new Thrown(thrown),
                 }),
             );
         return runner.run(
@@ -530,21 +524,14 @@ class SessionFacade extends QueryableFacade {
     };
 
     /**
-     * Runs a program with the client's services and this session as `Surreal`: each call of the
-     * program's goes to this session, and what only the connection has (`newSession`, `status`,
-     * `version`, the transfers) is the connection's. It runs as every call of the facade does,
-     * with the call's `signal`, `timeout` and `requestTimeout`, and settles the same way.
+     * Runs a program with the client's services and this session as `Surreal`, by the core's
+     * `Surreal.withSession`: each call of the program's goes to this session, and what only the
+     * connection has (`newSession`, `status`, `version`, the transfers) is the connection's. It
+     * runs as every call of the facade does, with the call's `signal`, `timeout` and
+     * `requestTimeout`, and settles the same way.
      */
     readonly runEffect = <A, E, R>(program: Effect.Effect<A, E, R>, options?: CallOptions) => {
-        const session = this.session;
-        return this.runner.run(
-            provided(
-                Effect.flatMap(Effect.service(Surreal), (connection) =>
-                    Effect.provideService(Surreal)(asSurreal(connection, session))(program),
-                ),
-            ),
-            options,
-        );
+        return this.runner.run(provided(Surreal.withSession(this.session)(program)), options);
     };
 
     readonly live = (what: unknown, options?: CallOptions & object) =>

@@ -7,12 +7,14 @@
 import { Effect, type Types } from "effect";
 import {
     type AlreadyExistsDetail,
+    type AnySurrealError,
     type AuthDetail,
     type CallFailure,
     type ConfigurationDetail,
     type Delivery,
     type delivery,
     deliveryOf,
+    isSurrealError,
     isTransactionConflict,
     type NotAllowedDetail,
     type NotFoundDetail,
@@ -202,6 +204,30 @@ export const classifiedTimeout: Delivery = deliveryOf(bareTimeout);
 
 // @ts-expect-error only an error of the SDK has a delivery
 export const notOurs = deliveryOf(new Error("boom"));
+
+// ---- A failure held as `unknown` is narrowed by the entry's own guard, and only then classified.
+
+declare const cause: unknown;
+
+export const guarded: {
+    readonly narrows: Types.Equals<
+        typeof isSurrealError,
+        (value: unknown) => value is AnySurrealError
+    >;
+    readonly everyError: Types.Equals<AnySurrealError, SurrealError | SurrealTimeoutError>;
+} = { narrows: true, everyError: true };
+
+/** What a library that wraps the client's failure keeps of it: its delivery, when it is the client's. */
+export const keptDelivery: Delivery | undefined = isSurrealError(cause)
+    ? deliveryOf(cause)
+    : undefined;
+
+export const keptTag: SurrealError["_tag"] | undefined = isSurrealError(cause)
+    ? cause._tag
+    : undefined;
+
+// @ts-expect-error a value that was not narrowed has no delivery
+export const notNarrowed = deliveryOf(cause);
 
 // ---- A tag that cannot occur cannot be caught, and a caught tag leaves the union.
 
