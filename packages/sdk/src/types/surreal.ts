@@ -94,6 +94,12 @@ export interface SurrealProtocol {
         options: Partial<SqlExportOptions>,
         request?: RequestOptions,
     ): Promise<Response | string>;
+    /**
+     * Export a SurrealML model.
+     *
+     * @deprecated SurrealDB 4.0 removed SurrealML, so this works only against a server on
+     * SurrealDB 3.x or earlier. It will be removed in the next major version.
+     */
     exportMlModel(
         options: MlExportOptions,
         request?: RequestOptions,
@@ -260,6 +266,9 @@ export interface SurrealEngine extends SurrealProtocol, EventPublisher<EngineEve
     /**
      * Export a SurrealML model as a different identity than the one of the connection, for this
      * export only. See `importSqlAs()`.
+     *
+     * @deprecated SurrealDB 4.0 removed SurrealML, so this works only against a server on
+     * SurrealDB 3.x or earlier. It will be removed in the next major version.
      */
     exportMlModelAs?(
         options: MlExportOptions,
@@ -822,6 +831,9 @@ export interface SqlExportOptions {
 
 /**
  * SurrealML model exporting options
+ *
+ * @deprecated SurrealDB 4.0 removed SurrealML, so exporting a model works only against a server
+ * on SurrealDB 3.x or earlier. It will be removed in the next major version.
  */
 export interface MlExportOptions {
     name: string;
