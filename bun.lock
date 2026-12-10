@@ -120,7 +120,7 @@
         "surrealdb": "workspace:*",
       },
       "devDependencies": {
-        "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#v0.14.0",
+        "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#v0.14.2",
         "yaml": "2.8.1",
       },
     },
@@ -574,7 +574,7 @@
 
     "@surrealdb/node-native-win32-x64-msvc": ["@surrealdb/node-native-win32-x64-msvc@4.0.0", "", { "os": "win32", "cpu": "x64" }, "sha512-DGVPo+XhgLVH6hdb/9JydOigau3zscg6hsJWW3bO4wWAwc+rTTuksWyQg0QAZZyGQm+iDfX/Kir5KAJBxesriA=="],
 
-    "@surrealdb/protocol": ["@surrealdb/protocol@github:surrealdb/surrealdb-protocol#be25830", { "dependencies": { "rxjs": "^7.8.2", "ts-proto": "2.11.5" }, "peerDependencies": { "typescript": "^5" } }, "surrealdb-surrealdb-protocol-be25830", "sha512-K4rgjTFfE1LvkHlcxZl/7vn4y7O37/79CUou3pKtaJfwReXqlG5iFeHbFn8xaJHYoF/h4KUCIp9msue3gSFG1g=="],
+    "@surrealdb/protocol": ["@surrealdb/protocol@github:surrealdb/surrealdb-protocol#v0.14.2", { "dependencies": { "@bufbuild/protobuf": "^2.10.2", "rxjs": "^7.8.2", "ts-proto": "2.11.5" }, "peerDependencies": { "typescript": "^5" } }, "surrealdb-surrealdb-protocol-819fac1"],
 
     "@surrealdb/sqon": ["@surrealdb/sqon@workspace:packages/sqon"],
 
