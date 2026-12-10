@@ -4,9 +4,10 @@ import { Query } from "../query/query";
 import type { QueryLike, QueryResponse, Session, TransactionOptions } from "../types";
 import { BoundQuery } from "../utils/bound-query";
 import { isVersionSupported } from "../utils/is-version-supported";
-import { abortScope, addSignal, assertTimeout, raceAbort, throwIfAborted } from "./abort";
+import { abortScope, addSignal, assertTimeout, throwIfAborted } from "./abort";
 import { assertCredential } from "./auth-provider";
 import { assertTransactionSafe, joinQueries, resolveQueries } from "./compose-queries";
+import { awaitConnection } from "./connection-wait";
 import { RetryContext } from "./retry";
 import { findRootCause } from "./root-cause";
 
@@ -119,22 +120,14 @@ export async function executeTransaction<R extends unknown[]>(
         }
 
         // What a transaction may hold depends on the version of the server
-        await raceAbort(connection.ready(), scope.signal);
+        let deadline = await awaitConnection(
+            connection,
+            scope.signal,
+            options.requestTimeout ?? connection.requestTimeout,
+        );
 
         assertTransactionSafe(resolved, "queries", {
             returnReplacesResults: !isModernTransaction(connection.serverVersion),
-        });
-
-        // A query like any other, which is abandoned by the signals and held to the request timeout
-        // on every attempt, so a retry gets the whole of it
-        const query = new Query(connection, {
-            query: wrapInTransaction(joinQueries(resolved)),
-            transaction: undefined,
-            session,
-            json: false,
-            signals: all,
-            requestTimeout: options.requestTimeout,
-            credential: options.as,
         });
 
         const context = new RetryContext(
@@ -142,8 +135,24 @@ export async function executeTransaction<R extends unknown[]>(
             scope.signal,
         );
 
+        const query = wrapInTransaction(joinQueries(resolved));
+
         return await context.run(async () => {
-            const responses = await query.responses();
+            // Each attempt gets the whole request timeout, but the first is held to what the wait
+            // for the connection left of it
+            const request = new Query(connection, {
+                query,
+                transaction: undefined,
+                session,
+                json: false,
+                signals: all,
+                requestTimeout: options.requestTimeout,
+                credential: options.as,
+                deadline,
+            });
+            deadline = undefined;
+
+            const responses = await request.responses();
             const cause = findRootCause(
                 responses.flatMap((r) => (r && !r.success ? [r.error] : [])),
             );

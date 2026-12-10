@@ -2,7 +2,7 @@ import { Duration, type SqonError } from "@surrealdb/sqon";
 import type { Feature } from "./internal/feature";
 import type { ApiResponse } from "./query/api";
 import type { Session, StandardSchemaV1 } from "./types";
-import { markSymbol, SERVER_ERROR_SYMBOL, SURREAL_ERROR_SYMBOL } from "./utils/symbols";
+import { hasSymbol, markSymbol, SERVER_ERROR_SYMBOL, SURREAL_ERROR_SYMBOL } from "./utils/symbols";
 
 /**
  * The base error class for all SurrealDB SDK errors.
@@ -12,6 +12,26 @@ export class SurrealError extends Error {
         super(message, options);
         markSymbol(this, SURREAL_ERROR_SYMBOL);
     }
+}
+
+/**
+ * Whether a value is an error thrown by this SDK, from any copy of it, unlike `instanceof`.
+ * Tell the kinds apart by `name`.
+ *
+ * @param value The value to check
+ */
+export function isSurrealError(value: unknown): value is SurrealError {
+    return hasSymbol(value, SURREAL_ERROR_SYMBOL);
+}
+
+/**
+ * Whether a value is a `ServerError`, from any copy of the SDK, unlike `instanceof`.
+ * Tell the kinds apart by `kind`.
+ *
+ * @param value The value to check
+ */
+export function isServerError(value: unknown): value is ServerError {
+    return hasSymbol(value, SERVER_ERROR_SYMBOL);
 }
 
 /**
@@ -34,6 +54,17 @@ export class SurrealSqonError extends SurrealError {
 export class CallTerminatedError extends SurrealError {
     override name = "CallTerminatedError";
     override message = "The call has been terminated because the connection was closed";
+
+    /**
+     * Whether the request was written before the connection closed: `true` means it may have been
+     * applied, `false` that repeating it is safe, and `undefined` that the engine cannot tell.
+     */
+    readonly sent: boolean | undefined;
+
+    constructor(options?: { sent?: boolean }) {
+        super();
+        this.sent = options?.sent;
+    }
 }
 
 /**
@@ -42,6 +73,9 @@ export class CallTerminatedError extends SurrealError {
 export class ReconnectExhaustionError extends SurrealError {
     override name = "ReconnectExhaustionError";
     override message = "The reconnect attempts have been exhausted";
+
+    /** Always `false`: nothing was written */
+    readonly sent = false;
 }
 
 /**
@@ -84,6 +118,9 @@ export class UnexpectedConnectionError extends SurrealError {
     override name = "UnexpectedConnectionError";
     override message = "An unexpected connection error occurred";
 
+    /** Always `false`: nothing was written */
+    readonly sent = false;
+
     constructor(cause: unknown) {
         super();
         this.cause = cause;
@@ -110,6 +147,9 @@ export class ConnectionUnavailableError extends SurrealError {
     override name = "ConnectionUnavailableError";
     override message =
         "You must be connected to a SurrealDB instance before performing this operation";
+
+    /** Always `false`: nothing was written */
+    readonly sent = false;
 }
 
 /**
@@ -612,6 +652,24 @@ export class LiveSubscriptionError extends SurrealError {
             super("Live subscription failed to listen");
             this.cause = messageOrCause;
         }
+    }
+}
+
+/**
+ * Thrown by a live subscription's iteration when its `.buffer(capacity, "error")` filled up.
+ * The notifications held are read first.
+ */
+export class LiveOverflowError extends SurrealError {
+    override name = "LiveOverflowError";
+
+    /** The capacity which was exceeded */
+    readonly capacity: number;
+
+    constructor(capacity: number) {
+        super(
+            `A live subscription received more than ${capacity} notifications before they were read`,
+        );
+        this.capacity = capacity;
     }
 }
 

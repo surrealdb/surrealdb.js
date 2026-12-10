@@ -82,6 +82,11 @@ export class FakeEngine extends RpcEngine implements SurrealEngine {
 
     ready(): void {}
 
+    /** Publishes an engine event, as a real engine does when its connection changes */
+    emit<K extends keyof EngineEvents>(event: K, ...payload: EngineEvents[K]): void {
+        this.#publisher.publish(event, ...payload);
+    }
+
     override async send<Method extends string, Params extends unknown[] | undefined, Result>(
         request: RpcRequest<Method, Params>,
         options?: RequestOptions,

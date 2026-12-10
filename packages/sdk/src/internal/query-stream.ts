@@ -363,7 +363,8 @@ export async function* queryStreamChunks<T>(
     // query rather than returning a prefix of it. Unless the consumer is the reason they stopped:
     // it has left, and there is no one to tell.
     if (!ended && !abandonment.requested) {
-        throw new CallTerminatedError();
+        // A stream is only opened on an open socket, so the query was written, and may have run
+        throw new CallTerminatedError({ sent: true });
     }
 }
 

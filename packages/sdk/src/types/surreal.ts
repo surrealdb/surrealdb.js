@@ -549,6 +549,13 @@ export interface ConnectOptions {
      */
     requestTimeout?: number;
     /**
+     * Count the time a request waits for the connection towards its `requestTimeout`, so one made
+     * while reconnecting fails with a `TimeoutError` rather than waiting as long as that takes.
+     *
+     * @default false
+     */
+    requestTimeoutIncludesWait?: boolean;
+    /**
      * The interval in milliseconds between keepalive ping messages sent to the server.
      * When set to 0, automatic keepalive pings are disabled.
      *
@@ -582,6 +589,13 @@ export interface ReconnectOptions {
     retryDelayJitter: number;
     /** Handle errors caught during reconnecting */
     catch?: (error: Error) => boolean;
+    /**
+     * Whether a call written to a connection that dropped is sent again after reconnecting, which
+     * can apply a write twice. When `false`, it fails with a {@link CallTerminatedError} instead.
+     *
+     * @default true
+     */
+    resendPending?: boolean;
 }
 
 /**
@@ -731,6 +745,7 @@ export interface ConnectionState {
     reconnect: ReconnectContext;
     retry: RetryOptions;
     requestTimeout?: number;
+    requestTimeoutIncludesWait?: boolean;
     pingInterval?: number;
     pongTimeout?: number;
     rootSession: ConnectionSession;

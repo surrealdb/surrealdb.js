@@ -1,5 +1,5 @@
 import { CborCodec, ShapedCodec } from "@surrealdb/sqon";
-import type { ConnectionState, DriverContext, DriverOptions } from "surrealdb";
+import type { ConnectionState, DriverContext, DriverOptions, WebSocketEngine } from "surrealdb";
 import { ReconnectContext } from "../../../../sdk/src/internal/reconnect";
 import { DEFAULT_RETRY_OPTIONS } from "../../../../sdk/src/internal/retry";
 
@@ -196,7 +196,9 @@ export function mockContext(options: Partial<DriverOptions> = {}): DriverContext
  * because a test closed it.
  */
 export function mockState(
-    reconnect: boolean | { retryDelay?: number; retryDelayMax?: number } = false,
+    reconnect:
+        | boolean
+        | { retryDelay?: number; retryDelayMax?: number; resendPending?: boolean } = false,
     extra: Partial<ConnectionState> = {},
 ): ConnectionState {
     return {
@@ -220,4 +222,14 @@ export function mockState(
         sessions: new Map(),
         ...extra,
     };
+}
+
+/** Resolves when the engine next reports that it is connected */
+export function nextConnected(opened: WebSocketEngine): Promise<void> {
+    return new Promise<void>((resolve) => {
+        const unsubscribe = opened.subscribe("connected", () => {
+            unsubscribe();
+            resolve();
+        });
+    });
 }

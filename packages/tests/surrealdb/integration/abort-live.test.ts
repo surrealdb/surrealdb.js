@@ -23,6 +23,22 @@ async function lives(surreal: Surreal): Promise<string[]> {
     return Object.keys(info?.lives ?? {});
 }
 
+/**
+ * The live queries left once the kills in flight have landed. A kill is sent when a subscription
+ * ends, and SurrealDB 4.0 answers it in tens to hundreds of milliseconds, more on a busy machine,
+ * so a fixed wait races it: this waits for the table to empty, up to five seconds.
+ */
+async function livesSettled(surreal: Surreal): Promise<string[]> {
+    let left = await lives(surreal);
+
+    for (const deadline = Date.now() + 5_000; left.length > 0 && Date.now() < deadline; ) {
+        await Bun.sleep(100);
+        left = await lives(surreal);
+    }
+
+    return left;
+}
+
 async function setup() {
     const surreal = await createSurreal();
     await surreal.query(/* surql */ `DEFINE TABLE person SCHEMALESS`);
@@ -58,8 +74,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         expect(subscription.isAlive).toBe(false);
 
         // Gone from the server too, which is what stops it leaking
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesSettled(surreal)).toEqual([]);
 
         // And the connection is none the worse for it
         await surreal.create(new RecordId("person", 2)).content({ n: 2 });
@@ -101,11 +116,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         // The server may have registered some of them after the caller was told it had been
         // abandoned: those are killed as they land. SurrealDB 4.0 answers a registration in
         // tens to hundreds of milliseconds, so the last of them land well after the loop ends
-        let left = await lives(surreal);
-        for (const deadline = Date.now() + 5_000; left.length > 0 && Date.now() < deadline; ) {
-            await Bun.sleep(100);
-            left = await lives(surreal);
-        }
+        const left = await livesSettled(surreal);
 
         expect(outcomes.subscribed + outcomes.rejected).toBe(30);
         expect(left).toEqual([]);
@@ -164,7 +175,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
 
         // `once` listeners remove themselves when they fire, which the count above does not see
         expect(held).toBeLessThanOrEqual(1);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesSettled(surreal)).toEqual([]);
     });
 
     test("an SSE style handler streams changes until the client goes away, and leaves nothing behind", async () => {
@@ -210,8 +221,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         client.abort();
 
         expect((await reader.read()).done).toBe(true);
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesSettled(surreal)).toEqual([]);
     });
 
     test("many handlers come and go, and the ones which stay keep their changes", async () => {
@@ -242,8 +252,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         expect(received.slice(5).map((messages) => messages.length)).toEqual([1, 1, 1, 1, 1]);
 
         for (const controller of controllers.slice(5)) controller.abort();
-        await Bun.sleep(150);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesSettled(surreal)).toEqual([]);
     });
 });
 
@@ -266,8 +275,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("liveOf() on a request scope", () => {
         await reading;
 
         expect(subscription.isAlive).toBe(false);
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesSettled(surreal)).toEqual([]);
     });
 
     test("a signal which has aborted already leaves the live query alone", async () => {

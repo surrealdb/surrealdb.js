@@ -42,6 +42,8 @@ interface UpdateOptions extends AbortOptions {
 export class UpdatePromise<T, I, J extends boolean = false> extends DispatchedPromise<
     MaybeJsonify<T, J>
 > {
+    readonly operation = "update";
+
     #connection: ConnectionController;
     #options: UpdateOptions;
 
