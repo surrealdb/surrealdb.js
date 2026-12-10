@@ -293,6 +293,10 @@ export class Surreal extends SurrealSession implements EventPublisher<SurrealEve
      *
      * @param name The name of the ML model to export
      * @param version The version of the ML model to export
+     *
+     * @deprecated SurrealDB 4.0 removed SurrealML, so this method works only
+     * against a server on SurrealDB 3.x or earlier. It will be removed in the
+     * next major version.
      */
     public exportModel(name: string, version: string): ExportModelPromise {
         return new ExportModelPromise(this.#connection, { name, version }, false);

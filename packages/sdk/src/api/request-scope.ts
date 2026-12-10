@@ -117,6 +117,10 @@ export class SurrealRequestScope extends SurrealQueryable {
      *
      * @param name The name of the ML model to export
      * @param version The version of the ML model to export
+     *
+     * @deprecated SurrealDB 4.0 removed SurrealML, so this method works only
+     * against a server on SurrealDB 3.x or earlier. It will be removed in the
+     * next major version.
      */
     exportModel(name: string, version: string): ExportModelPromise {
         return new ExportModelPromise(this.#connection, { name, version }, false, {
