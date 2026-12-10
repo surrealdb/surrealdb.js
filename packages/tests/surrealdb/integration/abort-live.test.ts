@@ -23,6 +23,25 @@ async function lives(surreal: Surreal): Promise<string[]> {
     return Object.keys(info?.lives ?? {});
 }
 
+/**
+ * The live queries which the server holds for the table, once no more than `count` are left.
+ *
+ * An aborted signal sends the kill without waiting for its answer, so the server drops the live
+ * query some time after the subscription has ended: SurrealDB 4.0 can take a few hundred
+ * milliseconds. A live query which leaks is never dropped, so after the deadline this returns what
+ * is left for the assertion to fail on.
+ */
+async function livesOnceKilled(surreal: Surreal, count = 0): Promise<string[]> {
+    let left = await lives(surreal);
+
+    for (const deadline = Date.now() + 5_000; left.length > count && Date.now() < deadline; ) {
+        await Bun.sleep(50);
+        left = await lives(surreal);
+    }
+
+    return left;
+}
+
 async function setup() {
     const surreal = await createSurreal();
     await surreal.query(/* surql */ `DEFINE TABLE person SCHEMALESS`);
@@ -58,8 +77,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         expect(subscription.isAlive).toBe(false);
 
         // Gone from the server too, which is what stops it leaking
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesOnceKilled(surreal)).toEqual([]);
 
         // And the connection is none the worse for it
         await surreal.create(new RecordId("person", 2)).content({ n: 2 });
@@ -99,16 +117,9 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         }
 
         // The server may have registered some of them after the caller was told it had been
-        // abandoned: those are killed as they land. SurrealDB 4.0 answers a registration in
-        // tens to hundreds of milliseconds, so the last of them land well after the loop ends
-        let left = await lives(surreal);
-        for (const deadline = Date.now() + 5_000; left.length > 0 && Date.now() < deadline; ) {
-            await Bun.sleep(100);
-            left = await lives(surreal);
-        }
-
+        // abandoned: those are killed as they land, which can be well after the loop ends
         expect(outcomes.subscribed + outcomes.rejected).toBe(30);
-        expect(left).toEqual([]);
+        expect(await livesOnceKilled(surreal)).toEqual([]);
     });
 
     test("killing it afterwards is fine, and a subscription which is not aborted is untouched", async () => {
@@ -123,10 +134,10 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         expect(await lives(surreal)).toHaveLength(3);
 
         gone.abort();
-        await Bun.sleep(100);
 
+        // The abort sent the kill already, so this one is a no-op which does not wait for it
         await doomed.kill();
-        expect(await lives(surreal)).toHaveLength(2);
+        expect(await livesOnceKilled(surreal, 2)).toHaveLength(2);
         expect(kept.isAlive).toBe(true);
         expect(plain.isAlive).toBe(true);
 
@@ -160,11 +171,10 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
 
         await surreal.withSignal(signal).live(person);
         controller.abort();
-        await Bun.sleep(100);
 
         // `once` listeners remove themselves when they fire, which the count above does not see
+        expect(await livesOnceKilled(surreal)).toEqual([]);
         expect(held).toBeLessThanOrEqual(1);
-        expect(await lives(surreal)).toEqual([]);
     });
 
     test("an SSE style handler streams changes until the client goes away, and leaves nothing behind", async () => {
@@ -210,8 +220,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         client.abort();
 
         expect((await reader.read()).done).toBe(true);
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesOnceKilled(surreal)).toEqual([]);
     });
 
     test("many handlers come and go, and the ones which stay keep their changes", async () => {
@@ -231,9 +240,8 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
 
         // Half the requests go away
         for (const controller of controllers.slice(0, 5)) controller.abort();
-        await Bun.sleep(150);
 
-        expect(await lives(surreal)).toHaveLength(5);
+        expect(await livesOnceKilled(surreal, 5)).toHaveLength(5);
 
         await surreal.create(new RecordId("person", 1)).content({ n: 1 });
         await Bun.sleep(150);
@@ -242,8 +250,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("live() on a request scope", () => {
         expect(received.slice(5).map((messages) => messages.length)).toEqual([1, 1, 1, 1, 1]);
 
         for (const controller of controllers.slice(5)) controller.abort();
-        await Bun.sleep(150);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesOnceKilled(surreal)).toEqual([]);
     });
 });
 
@@ -266,8 +273,7 @@ describe.if(SURREAL_PROTOCOL === "ws")("liveOf() on a request scope", () => {
         await reading;
 
         expect(subscription.isAlive).toBe(false);
-        await Bun.sleep(100);
-        expect(await lives(surreal)).toEqual([]);
+        expect(await livesOnceKilled(surreal)).toEqual([]);
     });
 
     test("a signal which has aborted already leaves the live query alone", async () => {
