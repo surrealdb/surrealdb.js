@@ -1,0 +1,56 @@
+# Tell the website about a published release, so it opens a pull request
+# adding the release's entry to https://surrealdb.com/changelog.
+#
+# The website builds the entry from this release's notes (its title, body and
+# date), so write them for readers: they become the changelog entry, which is
+# reviewed on the website before it goes live. See
+# .github/workflows/changelog-from-release.yml in surrealdb/www.surrealdb.com.
+#
+# Pre-releases are sent too: the changelog lists them, marked as pre-releases.
+# The manual trigger re-sends a release whose notification failed. The website
+# also sweeps for missed releases once a day, so a failure here delays an entry
+# rather than losing it.
+name: Notify website
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to send (for example v1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Send the release to the website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mint an installation token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.CHANGELOG_APP_ID }}
+          private-key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
+          owner: surrealdb
+          repositories: www.surrealdb.com
+          # `POST /repos/{owner}/{repo}/dispatches` needs contents: write.
+          permission-contents: write
+
+      - name: Send the changelog-release dispatch
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="${INPUT_TAG:-$EVENT_TAG}"
+          gh api repos/surrealdb/www.surrealdb.com/dispatches \
+            --method POST \
+            --field event_type=changelog-release \
+            --field "client_payload[repository]=${GITHUB_REPOSITORY}" \
+            --field "client_payload[tag]=${tag}"
+          echo "Sent ${GITHUB_REPOSITORY} ${tag} to the website."
