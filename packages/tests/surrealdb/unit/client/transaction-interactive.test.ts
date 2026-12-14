@@ -414,6 +414,73 @@ describe("decision 37: withTransaction repeats a conflict only with retryConflic
         return { transport, transactions, withTransaction, session, provide };
     };
 
+    test("a failure carried from a previous attempt cannot authorize a second replay", async () => {
+        const { transactions, transport, withTransaction, provide } = conflicted(1);
+        let previous: unknown;
+        const exit = await provide(
+            withTransaction(
+                (tx) =>
+                    Effect.gen(function* () {
+                        if (previous !== undefined) {
+                            yield* tx.query("UPDATE accepted");
+                            return yield* Effect.fail(previous);
+                        }
+                        return yield* Effect.catch(tx.query("UPDATE contested"), (error) => {
+                            previous = error;
+                            return Effect.fail(error);
+                        });
+                    }),
+                { retryConflicts: Schedule.recurs(2) },
+            ),
+        );
+        expect(failureOf(exit)).toBe(previous);
+        expect(transport.calls).toHaveLength(2);
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel", "begin", "cancel"]);
+    });
+
+    test("a conflict on a parallel call cannot authorize replay of a failed decoder", async () => {
+        const started = Deferred.makeUnsafe<void>();
+        const reply = Deferred.makeUnsafe<void>();
+        const transport = scriptedTransport(() =>
+            Effect.suspend(() => {
+                if (transport.calls.length > 1)
+                    return Effect.succeed([failed("Query", "TransactionConflict")]);
+                return Effect.andThen(
+                    Deferred.succeed(started, undefined),
+                    Effect.as(Deferred.await(reply), [ok(1)]),
+                );
+            }),
+        );
+        const transactions = scriptedTransactions(transport.shape.connection);
+        const run = withTransactionOn(
+            { transport: transport.shape, session: sealedSession("s-1"), admit: Effect.void },
+            handleOf,
+        );
+        const madeUp = statement({
+            text: "RETURN 1",
+            bind: () => worked({}),
+            decode: () => err(conflict),
+            classify: false,
+        });
+        const program = run(
+            (tx) =>
+                Effect.gen(function* () {
+                    const pending = yield* Effect.forkChild(tx.execute(madeUp));
+                    yield* Deferred.await(started);
+                    yield* Effect.ignore(tx.query("UPDATE contested"));
+                    yield* Deferred.succeed(reply, undefined);
+                    return yield* Fiber.join(pending);
+                }),
+            { retryConflicts: Schedule.recurs(1) },
+        );
+        const exit = await Effect.runPromiseExit(
+            Effect.provide(program, Layer.succeed(Capability.Transactions, transactions.shape)),
+        );
+        expect(failureOf(exit)).toBe(conflict);
+        expect(transport.calls).toHaveLength(2);
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel"]);
+    });
+
     test("a conflict of a call on the handle cancels, then runs it all again", async () => {
         const { transactions, withTransaction, provide } = conflicted(1);
         let bodies = 0;
@@ -432,29 +499,58 @@ describe("decision 37: withTransaction repeats a conflict only with retryConflic
         expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel", "begin", "commit"]);
     });
 
-    test("the handle, whose calls are observed, refuses every write (decision 35)", async () => {
-        const { withTransaction, provide } = conflicted(0);
-        const exit = await provide(
-            withTransaction((tx) =>
-                Effect.sync(() => {
-                    const before = tx.query;
-                    return {
-                        set: Reflect.set(tx, "query", undefined),
-                        defined: Reflect.defineProperty(tx, "extra", { value: 1 }),
-                        deleted: Reflect.deleteProperty(tx, "query"),
-                        same: tx.query === before || typeof tx.query === "function",
-                        extra: Reflect.has(tx, "extra"),
-                    };
-                }),
+    for (const retries of [false, true]) {
+        test(`the handle refuses every write with retries ${retries ? "on" : "off"} (decision 35)`, async () => {
+            const { withTransaction, provide } = conflicted(0);
+            const exit = await provide(
+                withTransaction(
+                    (tx) =>
+                        Effect.sync(() => {
+                            const before = tx.query;
+                            return {
+                                set: Reflect.set(tx, "query", undefined),
+                                defined: Reflect.defineProperty(tx, "extra", { value: 1 }),
+                                deleted: Reflect.deleteProperty(tx, "query"),
+                                same: tx.query === before || typeof tx.query === "function",
+                                extra: Reflect.has(tx, "extra"),
+                            };
+                        }),
+                    retries ? { retryConflicts: Schedule.recurs(1) } : {},
+                ),
+            );
+            expect(successOf(exit)).toStrictEqual({
+                set: false,
+                defined: false,
+                deleted: false,
+                same: true,
+                extra: false,
+            });
+        });
+    }
+    test("observing a successful query reads its statement statistics only once", async () => {
+        let reads = 0;
+        const entry = {
+            ...ok(1),
+            get time() {
+                reads++;
+                return "1ms";
+            },
+        };
+        const transport = scriptedTransport(() => Effect.succeed([entry, entry]));
+        const transactions = scriptedTransactions(transport.shape.connection, {});
+        const run = withTransactionOn(
+            { transport: transport.shape, session: undefined, admit: Effect.void },
+            handleOf,
+        );
+        const exit = await Effect.runPromiseExit(
+            Effect.provide(
+                run((tx) => tx.query("RETURN 1; RETURN 1"), { retryConflicts: Schedule.recurs(1) }),
+                Layer.succeed(Capability.Transactions, transactions.shape),
             ),
         );
-        expect(successOf(exit)).toStrictEqual({
-            set: false,
-            defined: false,
-            deleted: false,
-            same: true,
-            extra: false,
-        });
+        expect(successOf(exit)).toStrictEqual([1, 1]);
+        expect(reads).toBe(2);
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "commit"]);
     });
 
     test("a conflict the body made itself is not repeated: it is not the transaction's", async () => {
@@ -569,6 +665,149 @@ describe("decision 37: withTransaction repeats a conflict only with retryConflic
         decode: (results) => worked(results[0]),
         classify: (failure) => new Refused(failure),
     });
+
+    test("an API query conflict retries the whole transaction through a derived API", async () => {
+        let queries = 0;
+        const transport = scriptedTransport(
+            () =>
+                Effect.succeed([
+                    ++queries === 1
+                        ? failed("Query", "TransactionConflict")
+                        : ok({ status: 200, body: "done" }),
+                ]),
+            ["api", "transactions"],
+        );
+        const transactions = scriptedTransactions(transport.shape.connection);
+        const run = withTransactionOn(
+            { transport: transport.shape, session: undefined, admit: Effect.void },
+            handleOf,
+        );
+        const exit = await Effect.runPromiseExit(
+            Effect.provide(
+                run(
+                    (tx) =>
+                        tx
+                            .api()
+                            .header("x-test", "value")
+                            .header("other", null)
+                            .get("/probe", { value: true }),
+                    { retryConflicts: Schedule.recurs(1) },
+                ),
+                Layer.succeed(Capability.Transactions, transactions.shape),
+            ),
+        );
+        expect(successOf(exit)).toBe("done");
+        expect(transport.calls.map((call) => call.transaction)).toEqual([
+            sealedTransaction("tx-1"),
+            sealedTransaction("tx-2"),
+        ]);
+        expect(kinds(transactions.steps)).toEqual(["begin", "cancel", "begin", "commit"]);
+    });
+
+    test("gql repeats a server conflict in a statement envelope", async () => {
+        const { transactions, transport, withTransaction, provide } = conflicted(1);
+        const exit = await provide(
+            withTransaction((tx) => tx.gql("SELECT * FROM a"), {
+                retryConflicts: Schedule.recurs(1),
+            }),
+        );
+        expect(successOf(exit)).toStrictEqual(["answer"]);
+        expect(transport.calls.map((c) => c.method)).toStrictEqual(["gql", "gql"]);
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel", "begin", "commit"]);
+    });
+
+    test("the schedule sees the server report even if classify returns a different conflict", async () => {
+        const { transactions, withTransaction, provide } = conflicted(2);
+        const inputs: unknown[] = [];
+        const mapped = statement({
+            text: "UPDATE a",
+            bind: () => worked({}),
+            decode: (results) => worked(results[0]),
+            classify: () => conflict,
+        });
+        const exit = await provide(
+            withTransaction((tx) => tx.execute(mapped), {
+                retryConflicts: Schedule.recurs(1).pipe(
+                    Schedule.while(({ input }: Schedule.Metadata<number, unknown>) => {
+                        inputs.push(input);
+                        return true;
+                    }),
+                ),
+            }),
+        );
+        expect(failureOf(exit)).toBe(conflict);
+        expect(inputs).toHaveLength(1);
+        expect(inputs[0]).toMatchObject({
+            message: "failed",
+            details: { kind: "TransactionConflict" },
+        });
+        expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel", "begin", "cancel"]);
+    });
+
+    for (const kind of ["decoder", "classifier"])
+        for (const first of ["conflict", "other"]) {
+            test(`a shared failure from another ${kind} blocks replay with ${first} finishing first`, async () => {
+                const shared = new Refused("shared");
+                const entered = Deferred.makeUnsafe<void>();
+                const release = Deferred.makeUnsafe<void>();
+                const transport = scriptedTransport((call) => {
+                    const conflict = call.params[0] === "UPDATE a";
+                    const response = conflict
+                        ? failed("Query", "TransactionConflict")
+                        : kind === "decoder"
+                          ? ok(1)
+                          : failed("NotFound", "Table");
+                    if (conflict === (first === "conflict")) return Effect.succeed([response]);
+                    return Effect.andThen(
+                        Deferred.succeed(entered, undefined),
+                        Effect.as(Deferred.await(release), [response]),
+                    );
+                });
+                const transactions = scriptedTransactions(transport.shape.connection);
+                const run = withTransactionOn(
+                    {
+                        transport: transport.shape,
+                        session: sealedSession("s-1"),
+                        admit: Effect.void,
+                    },
+                    handleOf,
+                );
+                const request = (text: string) =>
+                    statement({
+                        text,
+                        bind: () => worked({}),
+                        decode: () => err(shared),
+                        classify: () => shared,
+                    });
+                const program = run(
+                    (tx) =>
+                        Effect.gen(function* () {
+                            const conflict = tx.execute(request("UPDATE a"));
+                            const other = tx.execute(request("RETURN 1"));
+                            const late = yield* Effect.forkChild(
+                                first === "conflict" ? other : conflict,
+                            );
+                            yield* Deferred.await(entered);
+                            const early = yield* Effect.exit(
+                                first === "conflict" ? conflict : other,
+                            );
+                            yield* Deferred.succeed(release, undefined);
+                            const last = yield* Fiber.await(late);
+                            return yield* first === "conflict" ? last : early;
+                        }),
+                    { retryConflicts: Schedule.recurs(1) },
+                );
+                const exit = await Effect.runPromiseExit(
+                    Effect.provide(
+                        program,
+                        Layer.succeed(Capability.Transactions, transactions.shape),
+                    ),
+                );
+                expect(failureOf(exit)).toBe(shared);
+                expect(transport.calls).toHaveLength(2);
+                expect(kinds(transactions.steps)).toStrictEqual(["begin", "cancel"]);
+            });
+        }
 
     test("a conflict that a statement's classify gave another error is still repeated", async () => {
         const { transactions, withTransaction, provide } = conflicted(1);

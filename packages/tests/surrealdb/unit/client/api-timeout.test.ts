@@ -5,7 +5,7 @@
  * transport under the test clock, with the limit applied by the client and by the transport.
  */
 import { describe, expect, test } from "bun:test";
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -47,7 +47,9 @@ const run = <A, E>(
                     method: "query",
                 });
                 const fiber = yield* Effect.forkChild(Effect.exit(around(db.api().get("/slow"))));
-                yield* TestClock.adjust(advance);
+                yield* TestClock.adjust("999 millis");
+                expect(fiber.pollUnsafe()).toBeUndefined();
+                yield* TestClock.adjust(Duration.toMillis(advance) - 999);
                 const exit = yield* Fiber.join(fiber);
                 const queries = (yield* controls.received).filter(
                     (received) => received.call.method === "query",
@@ -66,7 +68,8 @@ const outcome = (exit: Exit.Exit<unknown, unknown>): string => {
 for (const by of ["client", "transport"] as const) {
     describe(`api with withRequestTimeout, the limit applied by the ${by}`, () => {
         test("the configured limit fails a slow api call with SurrealTimeoutError", async () => {
-            const { exit } = await run(by, (call) => call, "6 seconds");
+            const { exit, queries } = await run(by, (call) => call, "1 second");
+            expect(queries).toBe(1);
             expect(outcome(exit)).toBe("SurrealTimeoutError");
         });
 

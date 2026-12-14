@@ -32,6 +32,8 @@ import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import { HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { connect, open, WebSocketTransport } from "../../../../sdk/src/transport/WebSocket.ts";
+import { start as startClientServer } from "../../integration/client/server.ts";
+import { startHookLimit } from "../../integration/limits.ts";
 import {
     killedOnKill,
     refreshTokens,
@@ -1190,10 +1192,9 @@ const relay = (
                 };
             },
             message(_client, data) {
-                const bytes =
-                    typeof data === "string"
-                        ? new TextEncoder().encode(data)
-                        : new Uint8Array(new Uint8Array(data));
+                const bytes = new Uint8Array(
+                    typeof data === "string" ? new TextEncoder().encode(data) : data,
+                );
                 const decoded = codec.decode<Record<string, unknown>>(bytes);
                 if (holds(decoded) && heldId === undefined) {
                     heldId = String(decoded.id);
@@ -1207,6 +1208,7 @@ const relay = (
     });
     return {
         port: server.port,
+        heldReplies: () => held.length,
         /** Gives the client the answer held back. */
         release: () => {
             for (const send of held.splice(0)) send();
@@ -1245,6 +1247,75 @@ const relay = (
 };
 
 describe("a written call answered after its deadline, against a server", () => {
+    testOn(sessions)(
+        "a commit applied before its answer times out remains unknown and is never replayed",
+        async () => {
+            const server = await startClientServer();
+            running.push(server);
+            const steps: string[] = [];
+            const between = relay(server.port, (request) => {
+                const method = request.method;
+                if (method === "begin" || method === "commit" || method === "cancel")
+                    steps.push(method);
+                return method === "commit";
+            });
+            try {
+                let bodies = 0;
+                const result = await runScoped(
+                    Effect.provide(
+                        Effect.gen(function* () {
+                            const db = yield* Surreal;
+                            yield* db.query(
+                                "DEFINE NAMESPACE delivery; USE NS delivery; DEFINE DATABASE delivery",
+                            );
+                            yield* db.use({
+                                namespace: Namespace("delivery"),
+                                database: Database("delivery"),
+                            });
+                            yield* db.query(
+                                "DEFINE TABLE counter SCHEMALESS; CREATE counter:one SET n = 0",
+                            );
+                            const error = yield* Effect.flip(
+                                db.withTransaction(
+                                    (tx) => {
+                                        bodies++;
+                                        return tx.query("UPDATE counter:one SET n += 1");
+                                    },
+                                    { retryConflicts: Schedule.recurs(2) },
+                                ),
+                            );
+                            expect(between.heldReplies()).toBe(1);
+                            between.release();
+                            return {
+                                error,
+                                stored: yield* db.query("SELECT VALUE n FROM counter:one"),
+                            };
+                        }),
+                        Surreal.layerWebSocket(`ws://127.0.0.1:${between.port}/rpc`, {
+                            requestTimeout: "2 seconds",
+                            auth: Auth.provider(
+                                Effect.succeed({
+                                    username: "root",
+                                    password: Redacted.make("root"),
+                                }),
+                            ),
+                        }),
+                    ),
+                );
+                expect(result.error).toMatchObject({
+                    _tag: "SurrealTransactionOutcomeUnknownError",
+                    cause: { _tag: "SurrealTimeoutError", sent: true },
+                });
+                expect(steps).toEqual(["begin", "commit"]);
+                expect(bodies).toBe(1);
+                expect(result.stored).toEqual([[1]]);
+            } finally {
+                between.stop();
+            }
+        },
+        startHookLimit,
+    );
+
     testOn(sessions)(
         "a begin answered late is cancelled: the server no longer has the transaction",
         async () => {

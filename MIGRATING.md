@@ -350,7 +350,7 @@ await db.withTransaction(
 );
 ```
 
-With `retryConflicts`, the body runs again in a new transaction. Set it only for a body that is safe to run twice (decision 37). A conflict the server reports for a call on the handle repeats the body whatever error that call fails with, so a statement whose `classify` gives the conflict another error is repeated too, in both APIs; an error the body itself makes from the call's failure is not, and is repeated around the transaction, with `Effect.retry` or a loop.
+With `retryConflicts`, the body runs again in a new transaction. Enable it only when the whole body is safe to repeat (decision 37). Keep a statement's classified error intact and give each distinct failure its own object. The SDK associates it with the server conflict reported for that call in that attempt. A failure reused for a different cause is ambiguous. Errors created by the body require an application decision. When the commit outcome is unknown, check durable state before retrying.
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |

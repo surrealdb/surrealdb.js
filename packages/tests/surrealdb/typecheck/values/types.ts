@@ -150,3 +150,32 @@ export function explicitRangeBounds(): void {
     // @ts-expect-error both bounds are numbers where the type names a string
     new RecordIdRange<"table", string>("table", new BoundIncluded(123), new BoundExcluded(321));
 }
+
+/** A descriptor narrows the SDK key by intersecting it with its readonly tuple. */
+export function descriptorTuple(
+    source: RecordId<"reading"> & { readonly id: readonly [string, Uuid] },
+): void {
+    const key: [string, Uuid] = [source.id[0], source.id[1]];
+    const lower = new BoundIncluded(key);
+    const upper = new BoundExcluded(source.id);
+    const both = new RecordIdRange("reading", lower, upper);
+    const from = new RecordIdRange("reading", new BoundIncluded(source.id), undefined);
+    const until = new RecordIdRange("reading", undefined, upper);
+    type Pair = readonly [string, Uuid];
+    holds<Extends<typeof both.begin, Bound<Pair>>>();
+    holds<Extends<typeof both.end, Bound<Pair>>>();
+    holds<Extends<typeof from.begin, Bound<Pair>>>();
+    holds<Extends<typeof until.end, Bound<Pair>>>();
+    const copy = new RecordId("reading", source.id);
+    holds<Extends<typeof copy.id, Pair>>();
+    const widened = [key[0], key[1]];
+    const reversed: [Uuid, string] = [key[1], key[0]];
+    const loose = new RecordIdRange("reading", new BoundIncluded(widened), undefined);
+    const wrong = new RecordIdRange("reading", undefined, new BoundExcluded(reversed));
+    holds<Equals<Extends<typeof loose.begin, Bound<Pair>>, false>>();
+    holds<Equals<Extends<typeof wrong.end, Bound<Pair>>, false>>();
+    // @ts-expect-error an array does not prove tuple width
+    new RecordIdRange<"reading", [string, Uuid]>("reading", new BoundIncluded(widened), undefined);
+    // @ts-expect-error the upper bound has its components reversed
+    new RecordIdRange<"reading", [string, Uuid]>("reading", undefined, new BoundExcluded(reversed));
+}

@@ -16,8 +16,10 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
+import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { WebSocketTransport } from "../../../../sdk/src/transport/WebSocket.ts";
@@ -266,10 +268,12 @@ describe("F26: the health check over WebSocket asks /health, as 2.2.2 does", () 
 describe("N06: a /health that never answers", () => {
     /** Answers every RPC, and never answers `/health`, until its request is aborted. */
     const silentHealth = () => {
+        let started = 0;
         let aborted = 0;
         const { fetch: rpc } = serving(200);
         const fetch: Fetch = (input, init) => {
             if (!input.pathname.endsWith("/health")) return rpc(input, init);
+            started += 1;
             return new Promise((_resolve, reject) => {
                 init.signal?.addEventListener("abort", () => {
                     aborted += 1;
@@ -277,7 +281,7 @@ describe("N06: a /health that never answers", () => {
                 });
             });
         };
-        return { fetch, aborted: () => aborted };
+        return { fetch, started: () => started, aborted: () => aborted };
     };
     const tagOf = (exit: Exit.Exit<unknown, unknown>): unknown => {
         const found = Exit.findErrorOption(exit);
@@ -339,4 +343,38 @@ describe("N06: a /health that never answers", () => {
         expect(tagOf(exit)).toBe("SurrealTimeoutError");
         expect(silent.aborted()).toBe(1);
     });
+
+    for (const route of ["http", "ws"] as const) {
+        test(`equal client and ${route} transport deadlines abort /health exactly once`, async () => {
+            const silent = silentHealth();
+            const requestTimeout = "50 millis";
+            const transport =
+                route === "http"
+                    ? HttpTransport.layer("http://127.0.0.1:8000/rpc", {
+                          fetch: silent.fetch,
+                          requestTimeout,
+                      })
+                    : WebSocketTransport.layer("ws://127.0.0.1:8000/rpc", {
+                          dial: fakeServer().dial,
+                          reconnect: Schedule.recurs(0),
+                          requestTimeout,
+                          health: { fetch: silent.fetch },
+                      });
+            const client = Surreal.layer({ requestTimeout }).pipe(Layer.provide(transport));
+            const exit = await run(
+                Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    const call = yield* Effect.forkScoped(Effect.exit(db.health));
+                    yield* TestClock.adjust("49 millis");
+                    expect(call.pollUnsafe()).toBeUndefined();
+                    expect(silent.started()).toBe(1);
+                    expect(silent.aborted()).toBe(0);
+                    yield* TestClock.adjust("1 millis");
+                    return yield* Fiber.join(call);
+                }).pipe(Effect.provide(client)),
+            );
+            expect(tagOf(exit)).toBe("SurrealTimeoutError");
+            expect(silent.aborted()).toBe(1);
+        });
+    }
 });

@@ -201,6 +201,22 @@ The conformance gate compares the runner report against the cases selected from 
 
 Use `new Float(2)` to bind 2.0 and `preserveIntegralFloats` to distinguish such floats from integers on read with CBOR. The default decoder retains its numeric result. Decision 26 records the wire contract. The four alpha.7 exceptions now pass with the original scenarios. Across WebSocket and HTTP, 3.3.5 passes 89 cases and skips 59. Both 4.0.2 and 4.2.0-nightly+20261212.a143c72 pass 91 and skip 57. The list of expected failures is empty. The pinned runner can time out starting its separate restricted server on a busy host. A startup timeout still fails the gate.
 
+**3.0.0-alpha.9 candidate.** A retry belongs to a specific rejected call in a particular attempt. A failure kept from a previous attempt, an unrelated parallel rejection or a decoder of a successful result cannot authorize a repeat. A shared error object that also represents a different failure is ambiguous. The schedule receives the server's conflict. The caller still receives the statement's error when retries end. The tests cover query and ISO GQL envelopes, both orders of concurrent completions, and a commit applied by the server whose answer was withheld. This includes the query behind `tx.api()`, even after `header` returns a new API. A response with status 409 carries no retry authority.
+
+The client and session isolation test follows one record id across a reconnect, interruption and close. The HTTP batch test reads a row inside a batch and again on a separate connection. The type tests retain four unavailable operations in each API. The record key constructors retain explicit tuple positions through a generated id's key intersection.
+
+After `bun ci` and `bun run build:sdk`, run `SURREAL_BIN=surreal bun scripts/v3-conflict-proof.mjs` with one of the versions below. This starts its own disposable server. It checks the order of the writes and independent readback. Keep this diagnostic outside CI because it needs two overlapping operations.
+
+**Conflict timing.** On disposable WebSocket databases A adds one and B adds ten to the same row. The interactive cases use two orders of reads and writes. The ordinary statement case uses a single request from A without an SDK retry. The SDK cannot infer a failed statement from a commit error.
+
+| Server | Interactive, without SDK repeat | With one SDK repeat permitted | Single competing statement |
+| --- | --- | --- | --- |
+| 3.0.5 | Internal at commit, 10 | One attempt, 10 | Unclassified query failure, 10 |
+| 3.1.6, 3.2.6, 3.3.4, 3.3.5 | Structured conflict at commit, 10 | Two attempts, 11 | Structured statement conflict, 10 |
+| 4.0.2 and 4.2.0-nightly+20261212.a143c72 | Structured conflict at commit, 10 | Two attempts, 11 | The server logged one internal retry and returned 11 |
+
+These are observations from the tested schedules. A lost commit reply leaves the outcome unknown. An independent read in the relay test saw the committed row. No second write or cancellation was sent.
+
 **Interactive conflicts observed on alpha.7.** Two WebSocket clients used the same record, initially zero. A staged an increment of one before B committed ten, or A read zero, B committed ten and A then issued its increment. Reconnect was disabled. In both orders A's statement returned and the failure surfaced after its body returned. Each order ran with zero and one permitted retries. The values below come from an independent read after both calls finished.
 
 | Server | First failure | Final value without retry | Attempts by A with one retry permitted | Final value with one retry permitted |

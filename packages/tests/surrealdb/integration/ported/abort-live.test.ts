@@ -6,6 +6,7 @@
  * server. Each test runs over every target with live queries.
  */
 import { expect } from "bun:test";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -19,24 +20,39 @@ import { personTable } from "./fixtures.ts";
 const lives = Effect.gen(function* () {
     const db = yield* Surreal;
     const [info] = yield* db.query("INFO FOR TABLE person");
-    return typeof info === "object" &&
-        info !== null &&
-        "lives" in info &&
-        typeof info.lives === "object" &&
-        info.lives !== null
-        ? Object.keys(info.lives)
-        : [];
+    if (
+        typeof info !== "object" ||
+        info === null ||
+        !("lives" in info) ||
+        typeof info.lives !== "object" ||
+        info.lives === null ||
+        Array.isArray(info.lives)
+    ) {
+        return yield* Effect.die(new Error("INFO FOR TABLE person did not report live queries"));
+    }
+    return Object.keys(info.lives);
 });
 
-/** `lives`, asked again every 100 ms until none is left or five seconds have passed. */
-const livesSettled = Effect.gen(function* () {
-    for (let attempt = 0; attempt < 50; attempt++) {
-        const left = yield* lives;
-        if (left.length === 0) return left;
-        yield* Effect.sleep(100);
-    }
-    return yield* lives;
-});
+/** Observe the exact survivor, if any. Bound the reads as well as the polling delay. */
+const livesSettled = (survivor?: string) =>
+    Effect.timeoutOrElse(
+        Effect.gen(function* () {
+            for (;;) {
+                const left = yield* lives;
+                if (
+                    survivor === undefined
+                        ? left.length === 0
+                        : left.length === 1 && left[0] === survivor
+                )
+                    return left;
+                yield* Effect.sleep(100);
+            }
+        }),
+        {
+            duration: "5 seconds",
+            orElse: () => Effect.die(new Error("Live registrations did not settle")),
+        },
+    );
 
 const setup = Effect.gen(function* () {
     const db = yield* Surreal;
@@ -53,19 +69,24 @@ run(
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* setup;
-                    const scope = yield* Scope.make();
+                    const scope = yield* Scope.fork(yield* Effect.scope);
                     const handle = yield* Scope.provide(db.live(personTable), scope);
                     expect(yield* lives).toHaveLength(1);
                     const received: Array<string> = [];
+                    const first = yield* Deferred.make<void>();
                     const reading = yield* Effect.forkChild(
                         Stream.runForEach(handle.events, (event) =>
-                            Effect.sync(() => received.push(event.action)),
+                            Effect.gen(function* () {
+                                received.push(event.action);
+                                yield* Deferred.succeed(first, undefined);
+                            }),
                         ),
                     );
                     yield* db.create(new RecordId("person", 1), { content: { n: 1 } });
-                    for (let attempt = 0; attempt < 50 && received.length === 0; attempt++) {
-                        yield* Effect.sleep(20);
-                    }
+                    yield* Effect.timeoutOrElse(Deferred.await(first), {
+                        duration: "1 second",
+                        orElse: () => Effect.die(new Error("Missing CREATE event")),
+                    });
                     expect(received).toEqual(["CREATE"]);
                     yield* Scope.close(scope, Exit.void);
                     // Reading ends with the reason: the query was killed. 2.x ended the iteration
@@ -78,7 +99,7 @@ run(
                             reason.value.reason,
                     ).toBe("killed");
                     // Gone from the server too, which is what stops it leaking.
-                    expect(yield* livesSettled).toEqual([]);
+                    expect(yield* livesSettled()).toEqual([]);
                     // And the connection is none the worse for it.
                     yield* db.create(new RecordId("person", 2), { content: { n: 2 } });
                     expect(received).toHaveLength(1);
@@ -103,7 +124,7 @@ run(
                     }
                     expect(settled).toBe(30);
                     // One registered after its caller stopped waiting is killed as it lands.
-                    expect(yield* livesSettled).toEqual([]);
+                    expect(yield* livesSettled()).toEqual([]);
                 }),
             },
             {
@@ -111,16 +132,17 @@ run(
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
                     yield* setup;
-                    const gone = yield* Scope.make();
+                    const gone = yield* Scope.fork(yield* Effect.scope);
                     yield* Scope.provide(db.live(personTable), gone);
-                    yield* db.live(personTable);
+                    const remaining = yield* Scope.fork(yield* Effect.scope);
+                    const kept = yield* Scope.provide(db.live(personTable), remaining);
+                    const id = yield* kept.id.current;
                     expect(yield* lives).toHaveLength(2);
                     yield* Scope.close(gone, Exit.void);
-                    for (let attempt = 0; attempt < 50; attempt++) {
-                        if ((yield* lives).length === 1) break;
-                        yield* Effect.sleep(100);
-                    }
+                    expect(yield* livesSettled(id)).toEqual([id]);
                     expect(yield* lives).toHaveLength(1);
+                    yield* Scope.close(remaining, Exit.void);
+                    expect(yield* livesSettled()).toEqual([]);
                 }),
             },
         ],

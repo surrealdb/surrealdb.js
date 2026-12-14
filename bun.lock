@@ -90,7 +90,7 @@
     },
     "packages/sdk": {
       "name": "surrealdb",
-      "version": "3.0.0-alpha.8",
+      "version": "3.0.0-alpha.9",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "uuidv7": "^1.0.1",
@@ -108,7 +108,7 @@
     },
     "packages/sqon": {
       "name": "@surrealdb/sqon",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "uuidv7": "^1.0.1",

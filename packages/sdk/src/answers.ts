@@ -77,6 +77,10 @@ const isEntry = (
 ): value is { readonly status: unknown; readonly result?: unknown } =>
     typeof value === "object" && value !== null && "status" in value;
 
+/** Skip the retry observer's second decode on success. The operation still reads every entry. */
+export const allSucceeded = (raw: unknown): boolean =>
+    Array.isArray(raw) && raw.every((entry: unknown) => isEntry(entry) && entry.status === "OK");
+
 const unexpected = (cause: unknown): SurrealProtocolError =>
     new SurrealProtocolError({ reason: "unexpected-answer", cause });
 

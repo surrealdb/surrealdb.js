@@ -688,7 +688,7 @@ describe("decision 14: sessions and transactions", () => {
      * of a transaction with a conflict, and a statement whose `classify` gives every server
      * failure the library's own error.
      */
-    const conflicting = (conflicts: number) => {
+    const conflicting = (conflicts: number, success: unknown = "answer") => {
         const methods: Array<string> = [];
         let queries = 0;
         const logged = (method: string) => () => {
@@ -710,7 +710,7 @@ describe("decision 14: sessions and transactions", () => {
                                           kind: "Query",
                                           details: { kind: "TransactionConflict" },
                                       }
-                                    : { status: "OK", time: "1ms", result: "answer" },
+                                    : { status: "OK", time: "1ms", result: success },
                             ]);
                         },
                         commit: logged("commit"),
@@ -727,6 +727,31 @@ describe("decision 14: sessions and transactions", () => {
         });
         return { methods, layer, classified };
     };
+
+    test("decision 37: api::invoke retries a rejected transaction on a server conflict", async () => {
+        const { methods, layer } = conflicting(1, { status: 200, body: 1 });
+        await using db = await Facade.SurrealClient.connect(layer);
+        const answer = await db.withTransaction((tx) => tx.api().post("/touch", { value: true }), {
+            retryConflicts: Schedule.recurs(1),
+        });
+        expect(answer).toBe(1);
+        expect(methods).toEqual(["cancel", "commit"]);
+    });
+
+    test("decision 37: an API response with status 409 and conflict details cannot authorize replay", async () => {
+        const { methods, layer } = conflicting(0, {
+            status: 409,
+            body: { kind: "Query", details: { kind: "TransactionConflict" } },
+        });
+        await using db = await Facade.SurrealClient.connect(layer);
+        const error = await reason(
+            db.withTransaction((tx) => tx.api().get("/touch", { value: true }), {
+                retryConflicts: Schedule.recurs(1),
+            }),
+        );
+        expect(error).toBeInstanceOf(Core.SurrealUnsuccessfulApiError);
+        expect(methods).toEqual(["cancel"]);
+    });
 
     test("decision 37: a conflict that a statement's classify gave another error repeats the body, as in the core", async () => {
         const { methods, layer, classified } = conflicting(1);

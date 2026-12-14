@@ -311,6 +311,10 @@ const rows = Effect.gen(function* () {
     return yield* Stream.runCollect(client.queryRows("SELECT * FROM person"));
 });
 type Runs = Effect.Effect<unknown, unknown>;
+// A stateless batch has no interactive transaction requirement.
+export const batchOverHttp: Runs = Effect.flatMap(Surreal, (client) =>
+    client.transaction(["CREATE person:batch SET n = 1", "SELECT VALUE n FROM person:batch"]),
+).pipe(Effect.provide(overHttp));
 
 // @ts-expect-error HTTP cannot carry a live query
 export const liveOverHttp: Runs = watch.pipe(Effect.provide(overHttp));

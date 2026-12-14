@@ -175,7 +175,9 @@ yield* db.withTransaction(
 
 The transaction commits when the body succeeds and is cancelled when it fails or is interrupted. The handle cannot be used after the body ends. With `retryConflicts` the body runs again in a new transaction, so set it only for a body that is safe to run twice.
 
-What repeats the body is a conflict the server reports for the transaction: for a call on the handle, or for the commit. A call on the handle repeats it whatever error the call fails with, so a typed statement whose `classify` gives the conflict an error of its own is repeated as one that leaves it alone; when the schedule gives up, the failure is what `classify` gave. The body has to end with that call's failure, the same value. An error the body makes from it is the body's own and is not repeated, and neither is a conflict of a call on the session inside the body. Repeat those around the transaction:
+A retry requires a conflict reported for a call on this transaction in this attempt, or for its commit. A typed statement may classify it as a different error. The schedule receives the original server conflict. When the schedule stops, the caller gets the classified error. Use a distinct error for each failed operation. Reusing one object for both a conflict and an unrelated failure makes the cause ambiguous and prevents a repeat.
+
+A decoder failure after success cannot authorize replay. If a commit was sent and its outcome is unknown, check the application state independently before deciding what to do. An error deliberately created by the body has its own policy. For example, an application that can prove its domain conflict means the atomic unit was rejected can apply a separate schedule around the transaction.
 
 ```ts
 db.withTransaction((tx) => tx.execute(post, entry).pipe(Effect.mapError(toDomainError))).pipe(

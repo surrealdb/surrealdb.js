@@ -115,7 +115,9 @@ describe("an endpoint api call that never answers ends at the configured limit",
                         const call = yield* Effect.forkScoped(
                             Effect.flip(db.api({ endpoint: true }).get("/x")),
                         );
-                        yield* TestClock.adjust("6 seconds");
+                        yield* TestClock.adjust("999 millis");
+                        expect(call.pollUnsafe()).toBeUndefined();
+                        yield* TestClock.adjust("1 millis");
                         return yield* Fiber.join(call);
                     }).pipe(Effect.provide(Layer.provideMerge(layer, TestClock.layer()))),
                 ),

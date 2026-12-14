@@ -29,7 +29,7 @@ interface Seen {
  * Each sign-in answers the token `<user>-token`, except the first one of `alice`, which answers
  * `stale`. Every token but `stale` is accepted.
  */
-const server = () => {
+const server = (beforeRenewalAnswer?: () => Promise<void>) => {
     const seen: Array<Seen> = [];
     let alice = 0;
     const fetch: Fetch = (_input, init) => {
@@ -58,6 +58,9 @@ const server = () => {
             case "signin": {
                 const user = body.params?.[0]?.user ?? "nobody";
                 if (user === "alice") alice += 1;
+                if (user === "alice" && alice === 2 && beforeRenewalAnswer) {
+                    return beforeRenewalAnswer().then(() => answer("alice-token"));
+                }
                 return answer(user === "alice" && alice === 1 ? "stale" : `${user}-token`);
             }
             default:
@@ -70,8 +73,17 @@ const server = () => {
 };
 
 describe("a 401 renewal while the caller signs in as someone else", () => {
-    test("leaves the caller's identity current and does not send the refused call again", async () => {
-        const { fetch, seen } = server();
+    const check = async (inFlight: boolean) => {
+        const gate = Deferred.makeUnsafe<void>();
+        const sent = Deferred.makeUnsafe<void>();
+        const { fetch, seen } = server(
+            inFlight
+                ? () =>
+                      Effect.runPromise(
+                          Effect.andThen(Deferred.succeed(sent, undefined), Deferred.await(gate)),
+                      )
+                : undefined,
+        );
         const outcome = await run(
             Effect.gen(function* () {
                 const transport = Context.get(
@@ -80,8 +92,7 @@ describe("a 401 renewal while the caller signs in as someone else", () => {
                 );
                 yield* transport.ready ?? Effect.void;
                 yield* transport.request({ method: "signin", params: [{ user: "alice" }] });
-                const gate = yield* Deferred.make<void>();
-                const provider = Effect.as(Deferred.await(gate), {
+                const provider = Effect.as(inFlight ? Effect.void : Deferred.await(gate), {
                     username: "alice",
                     password: Redacted.make("secret"),
                 });
@@ -89,8 +100,9 @@ describe("a 401 renewal while the caller signs in as someone else", () => {
                 const refused = yield* Effect.forkScoped(
                     Effect.exit(transport.request({ method: "query", params: ["RETURN 1"] })),
                 );
-                yield* settle;
-                // The provider is waiting: the caller signs the session in as bob.
+                // Hold either the provider or the server's answer to its sign-in.
+                if (inFlight) yield* Deferred.await(sent);
+                else yield* settle;
                 yield* transport.request({ method: "signin", params: [{ user: "bob" }] });
                 yield* Deferred.succeed(gate, undefined);
                 const exit = yield* Fiber.join(refused);
@@ -106,5 +118,9 @@ describe("a 401 renewal while the caller signs in as someone else", () => {
             { method: "query", bearer: "bob-token" },
         ]);
         expect(outcome.after).toEqual([{ status: "OK", result: "bob-token" }]);
-    });
+        expect(seen.filter((each) => each.method === "signin")).toHaveLength(inFlight ? 3 : 2);
+    };
+    test("leaves the caller's identity current and does not send the refused call again", () =>
+        check(false));
+    test("a late renewal answer cannot replace a newer sign-in", () => check(true));
 });

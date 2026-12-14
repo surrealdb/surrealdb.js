@@ -69,8 +69,16 @@ SurrealClient.connect("ws://127.0.0.1:8000/rpc", {
 });
 // @ts-expect-error a credentials provider gives credentials, not a token
 SurrealClient.connect("ws://127.0.0.1:8000/rpc", { auth: async () => "token" });
+const byAddress = await SurrealClient.connect("http://127.0.0.1:8000/rpc");
+byAddress.transaction(["CREATE person:batch SET n = 1", "SELECT VALUE n FROM person:batch"]);
 // @ts-expect-error a client over an HTTP address has no `Capability.Live`
-(await SurrealClient.connect("http://127.0.0.1:8000/rpc")).live(person);
+byAddress.live(person);
+// @ts-expect-error HTTP cannot stream rows
+byAddress.queryRows("SELECT * FROM person");
+// @ts-expect-error HTTP cannot begin an interactive transaction
+byAddress.withTransaction(async () => 1);
+// @ts-expect-error HTTP cannot open another session
+byAddress.newSession();
 (await SurrealClient.connect("ws://127.0.0.1:8000/rpc")).live(person);
 
 // ---- What a decoder or a program needs must be what the layer provided.

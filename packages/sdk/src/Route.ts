@@ -44,6 +44,9 @@ export type StartWait = Effect.Effect<
 
 /** What every call of one session or one transaction carries. */
 export interface Route {
+    /** A transaction can observe the query behind an API invocation for conflict retries.
+     * The handle sees the API value, while the query runs later on that value. */
+    readonly observeInvocation?: <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     readonly transport: TransportShape;
     readonly session: SessionId | undefined;
     readonly transaction: TransactionId | undefined;

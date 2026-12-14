@@ -174,10 +174,12 @@ const byLowerName = <V>(record: Readonly<Record<string, V>> | undefined): Record
 const viaQuery = (route: Route, target: string, invocation: object) =>
     Effect.gen(function* () {
         const text = yield* render(surql`api::invoke(${target}, ${invocation})`);
-        const results = yield* Effect.flatMap(
-            send(route, "query", [text.query, text.bindings]),
-            resultsOf,
-        );
+        const query = Effect.flatMap(send(route, "query", [text.query, text.bindings]), resultsOf);
+        // Only a rejected query can authorize a retry. An API response, even a 409,
+        // may describe a write the server has already performed.
+        const results = yield* route.observeInvocation === undefined
+            ? query
+            : route.observeInvocation(query);
         return yield* responseOf(results[0]);
     });
 

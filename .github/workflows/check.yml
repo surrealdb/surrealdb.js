@@ -95,6 +95,18 @@ jobs:
         if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.8')
         run: bun scripts/v3-codec-bench.mjs
 
+      - name: Install Node for delivery qualification
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.9')
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Compare delivery against the released alpha.8 package
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.9')
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: node scripts/v3-delivery-bench.mjs
+
 
   # Publish SDK runs this same dry run before releasing to npm and JSR. Running it
   # here too means an import JSR cannot publish fails the PR, not the release.

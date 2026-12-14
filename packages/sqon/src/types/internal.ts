@@ -1,5 +1,7 @@
 /**
- * Used to widen the type of a record id primitive value.
+ * Widen primitive key literals. Check arrays first because a descriptor can
+ * refine RecordIdValue with a tuple. Its string & tuple branch still extends
+ * string, but widening that branch would discard the tuple from the key.
  *
  * @example
  * ```ts
@@ -16,10 +18,12 @@
  * Thus preventing us from declaring record ids in arrays or using them
  * interchangeably.
  */
-export type WidenRecordIdValue<T> = T extends string
-    ? string
-    : T extends number
-      ? number
-      : T extends bigint
-        ? bigint
-        : T;
+export type WidenRecordIdValue<T> = T extends readonly unknown[]
+    ? T
+    : T extends string
+      ? string
+      : T extends number
+        ? number
+        : T extends bigint
+          ? bigint
+          : T;

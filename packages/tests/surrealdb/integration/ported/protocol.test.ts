@@ -87,8 +87,10 @@ run(
 
 const folders: Array<string> = [];
 const processes: Array<Subprocess> = [];
-afterAll(() => {
+afterAll(async () => {
     for (const each of processes) each.kill();
+    // The disk-backed server may still flush tables after receiving its stop signal.
+    await Promise.all(processes.map((each) => each.exited));
     for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });
 

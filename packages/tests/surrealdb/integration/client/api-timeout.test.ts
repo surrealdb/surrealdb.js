@@ -57,19 +57,23 @@ const slow = (
     route: "invoke" | "endpoint",
     around: <R>(call: Effect.Effect<unknown, unknown, R>) => Effect.Effect<unknown, unknown, R>,
 ) =>
-    Effect.runPromiseExit(
+    Effect.runPromise(
         Effect.scoped(
             Effect.provide(
                 Effect.gen(function* () {
                     const db = yield* Surreal;
-                    yield* db.query(
-                        "DEFINE API OVERWRITE '/slow' FOR get MIDDLEWARE api::res::body('cbor') THEN { SLEEP 1s; RETURN { body: 'late' }; }",
-                    );
+                    // A slow definition must neither satisfy the timeout assertion nor
+                    // borrow the short budget of the call under test.
+                    yield* db
+                        .query(
+                            "DEFINE API OVERWRITE '/slow' FOR get MIDDLEWARE api::res::body('cbor') THEN { SLEEP 1s; RETURN { body: 'late' }; }",
+                        )
+                        .pipe(Surreal.withRequestTimeout("5 seconds"));
                     const call =
                         route === "endpoint"
                             ? db.api({ endpoint: true }).get("/slow", { value: true })
                             : db.api().get("/slow", { value: true });
-                    return yield* around(call);
+                    return yield* Effect.exit(around(call));
                 }),
                 layerOf(transport),
             ),
@@ -77,6 +81,10 @@ const slow = (
     ).then((exit) => {
         if (Exit.isSuccess(exit)) return exit.value;
         const found = Exit.findErrorOption(exit);
+        expect(found._tag === "Some" && found.value).toMatchObject({
+            _tag: "SurrealTimeoutError",
+            sent: true,
+        });
         return found._tag === "Some"
             ? String(Reflect.get(Object(found.value), "_tag"))
             : "no error";

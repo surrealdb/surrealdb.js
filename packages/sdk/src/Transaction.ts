@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import type * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
-import { resultsOf } from "./answers.ts";
+import { allSucceeded, resultsOf } from "./answers.ts";
 import { BoundQuery, render } from "./BoundQuery.ts";
 import type { SessionId, TransactionId } from "./Brand.ts";
 import * as Capability from "./Capability.ts";
@@ -220,8 +220,8 @@ type Settled<A, E> =
  * the failure as it is. By default every conflict is the unit's, as for a batch, whose one call is
  * the only thing that can fail.
  *
- * `behind` gives the conflict the server reported behind a failure that is not one itself, or
- * `undefined`: a call of the unit whose conflict a statement's `classify` gave another error.
+ * `behind` gives the server report behind a failure, if any. A statement's `classify`
+ * may return another conflict itself. Only a conflict that `ours` claims is looked behind.
  * Such a failure is repeated as its conflict is. The schedule is given the conflict, and the
  * caller the attempt's own failure, so the error a caller sees is the one it saw without a
  * schedule. By default no failure has one.
@@ -243,10 +243,9 @@ export const retryingConflicts = <A, E, R>(
         const kept = Effect.matchEffect(attempt, {
             onFailure: (error): Effect.Effect<Settled<A, E>, TransactionConflict> => {
                 own = undefined;
-                if (isTransactionConflict(error)) {
-                    return ours(error) ? Effect.fail(error) : Effect.succeed({ ok: false, error });
-                }
-                const conflict = behind(error);
+                const direct = isTransactionConflict(error);
+                if (direct && !ours(error)) return Effect.succeed({ ok: false, error });
+                const conflict = behind(error) ?? (direct ? error : undefined);
                 if (conflict === undefined) return Effect.succeed({ ok: false, error });
                 own = { error };
                 return Effect.fail(conflict);
@@ -543,6 +542,11 @@ const unacknowledged = (error: RequestFailure): OutcomeUnknownCause | undefined 
     }
 };
 
+/** Each execution of a handle call has its own report key, including parallel executions. */
+const CurrentCall = Context.Reference<object | undefined>("surrealdb/TransactionCall", {
+    defaultValue: () => undefined,
+});
+
 /**
  * Builds a session's `withTransaction`, given the route of the session's calls and how the
  * session builds a handle.
@@ -581,53 +585,54 @@ export const withTransactionOn =
             }
             const cancel = (transaction: TransactionId) =>
                 tryOnce("cancel", transactions.cancel(transaction, route.session));
-            // The conflicts this transaction's own calls and commit raised, by identity: only
-            // these are repeated (decision 37). One the body made, or one of a call outside the
-            // transaction, is not the transaction's, and is the failure as it is.
-            const raised = new WeakSet<TransactionConflict>();
-            // The conflict the server reported behind a failure of a call on the handle that is
-            // not a conflict itself, by the failure's identity: a statement's `classify` gave
-            // the conflict another error. Those of one attempt only, as a caller's error, unlike
-            // a conflict the client made, may be one object for every failure.
-            let behind = new WeakMap<object, TransactionConflict>();
-            // How many conflicts the server has reported, and the last of them: the transport's
-            // failure of a call, a failed statement of a query's answer, read before any decoder
-            // or hook of the caller's has run, the commit, or a streamed query's failure.
-            let reports = 0;
-            let reported: TransactionConflict | undefined;
+            // Only this attempt's failures authorize a retry. A body can keep and rethrow
+            // an earlier error, including the very same conflict instance (decision 37).
+            const schedule = options?.retryConflicts;
+            // A shared error that also represents a non-conflict is ambiguous. Remember that
+            // refusal for the whole attempt, whichever of the two calls finishes first.
+            type Evidence = { failures?: WeakMap<object, TransactionConflict | null> };
+            let evidence: Evidence = {};
+            const record = (
+                seen: Evidence,
+                error: unknown,
+                conflict: TransactionConflict | undefined,
+            ) => {
+                if (typeof error !== "object" || error === null) return;
+                seen.failures ??= new WeakMap();
+                const failures = seen.failures;
+                if (failures.get(error) !== null) failures.set(error, conflict ?? null);
+            };
+            const reportedFor = (failure: unknown) =>
+                typeof failure === "object" && failure !== null
+                    ? (evidence.failures?.get(failure) ?? undefined)
+                    : undefined;
+            // The wire failure belongs to this execution alone. Concurrent calls and the
+            // decoder of a successful reply must never inherit another call's conflict.
+            let reports: WeakMap<object, TransactionConflict> | undefined;
             const report = (error: unknown): Effect.Effect<void> =>
-                Effect.sync(() => {
-                    if (!isTransactionConflict(error)) return;
-                    reports += 1;
-                    reported = error;
-                });
-            // A failure of a call on the handle is the transaction's conflict only when the
-            // server reported one while that call ran: the conflict itself, or the error a hook
-            // gave in its place. A conflict that a hook made after the server answered success
-            // is not, even when the body caught one the server reported earlier in the same
-            // attempt: the server reported none for this call.
+                isTransactionConflict(error)
+                    ? Effect.map(Effect.service(CurrentCall), (key) => {
+                          if (key === undefined) return;
+                          reports ??= new WeakMap();
+                          reports.set(key, error);
+                      })
+                    : Effect.void;
             const observe = <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
                 Effect.suspend(() => {
-                    const before = reports;
-                    return Effect.tapError(call, (error) =>
-                        Effect.sync(() => {
-                            if (reports === before || reported === undefined) return;
-                            if (isTransactionConflict(error)) raised.add(error);
-                            else if (typeof error === "object" && error !== null) {
-                                behind.set(error, reported);
-                            }
-                        }),
+                    const key = {};
+                    const seen = evidence;
+                    return Effect.tapError(Effect.provideService(CurrentCall)(key)(call), (error) =>
+                        Effect.sync(() => record(seen, error, reports?.get(key))),
                     );
                 });
-            const observeReported = (error: unknown): Effect.Effect<void> =>
-                Effect.sync(() => {
-                    if (!isTransactionConflict(error)) return;
-                    reports += 1;
-                    reported = error;
-                    raised.add(error);
-                });
+            const observeReported =
+                (seen: Evidence) =>
+                (error: unknown): Effect.Effect<void> =>
+                    Effect.sync(() =>
+                        record(seen, error, isTransactionConflict(error) ? error : undefined),
+                    );
             const answered = (call: Call, raw: unknown): Effect.Effect<void> =>
-                call.method === "query"
+                (call.method === "query" || call.method === "gql") && !allSucceeded(raw)
                     ? Effect.catch(Effect.asVoid(resultsOf(raw)), report)
                     : Effect.void;
             function request(
@@ -645,12 +650,15 @@ export const withTransactionOn =
             }
             // The transport the handle's calls go to: the session's, with each answer read for a
             // conflict the server reported, before the caller's decoder sees it.
-            const reporting: TransportShape = Object.freeze({ ...route.transport, request });
+            const reporting: TransportShape =
+                schedule === undefined
+                    ? route.transport
+                    : Object.freeze({ ...route.transport, request });
             const commit = (transaction: TransactionId) =>
                 Effect.catch(
                     Effect.tapError(
                         transactions.commit(transaction, route.session),
-                        observeReported,
+                        observeReported(evidence),
                     ),
                     (
                         error,
@@ -668,7 +676,7 @@ export const withTransactionOn =
                 );
             const once = Effect.uninterruptibleMask((restore) =>
                 Effect.gen(function* () {
-                    behind = new WeakMap();
+                    evidence = {};
                     // A detached session begins nothing. Waiting for the session's start, and for
                     // a connection, can be interrupted: only the begin itself cannot.
                     const began = yield* Clock.currentTimeMillis;
@@ -714,20 +722,23 @@ export const withTransactionOn =
                                     : Effect.fail(transactionEnded()),
                         ),
                     );
-                    const handle = observed(
-                        handleOf<RegionBound>(
-                            Object.freeze({
-                                transport: reporting,
-                                session: route.session,
-                                transaction,
-                                admit,
-                                recheck: () =>
-                                    route.recheck?.() ?? (open ? undefined : transactionEnded()),
-                            }),
-                        ),
-                        observe,
-                        observeReported,
+                    const calls = handleOf<RegionBound>(
+                        Object.freeze({
+                            transport: reporting,
+                            ...(schedule === undefined ? {} : { observeInvocation: observe }),
+                            session: route.session,
+                            transaction,
+                            admit,
+                            recheck: () =>
+                                route.recheck?.() ?? (open ? undefined : transactionEnded()),
+                        }),
                     );
+                    // The ordinary handle already refuses writes. Only a retry schedule needs
+                    // the proxy that observes calls and streams.
+                    const handle =
+                        schedule === undefined
+                            ? Object.freeze(calls)
+                            : observed(calls, observe, observeReported(evidence));
                     // A body that throws before it gives its Effect fails here, as a defect, and
                     // is cancelled like any other failure.
                     const exit = yield* Effect.exit(
@@ -749,11 +760,8 @@ export const withTransactionOn =
             );
             return yield* retryingConflicts(
                 once,
-                options?.retryConflicts,
-                (conflict) => raised.has(conflict),
-                (failure) =>
-                    typeof failure === "object" && failure !== null
-                        ? behind.get(failure)
-                        : undefined,
+                schedule,
+                (conflict) => reportedFor(conflict) !== undefined,
+                reportedFor,
             );
         })();

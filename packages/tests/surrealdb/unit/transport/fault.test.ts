@@ -7,10 +7,13 @@ import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { Auth, Surreal } from "surrealdb";
 import { connect, open } from "../../../../sdk/src/transport/WebSocket.ts";
 import { run, settle } from "./clock.ts";
 import { answer, fakeServer } from "./fake-server.ts";
@@ -27,6 +30,41 @@ const errorOf = <E extends Tagged>(exit: Exit.Exit<unknown, E>): E | undefined =
 };
 
 describe("#749: starting does not wait on the peer", () => {
+    test("a refused sign-in ends startup without a close event or advancing the clock", async () => {
+        const server = fakeServer({ version: "surrealdb-4.0.2" });
+        const layer = Surreal.layerWebSocket(url, {
+            auth: Auth.provider(
+                Effect.succeed({ username: "fixture", password: Redacted.make("fixture") }),
+            ),
+            transport: { dial: server.dial },
+            reconnect: everySecond,
+        });
+        await run(
+            Effect.gen(function* () {
+                const start = yield* Effect.forkScoped(
+                    Effect.exit(Effect.scoped(Layer.build(layer))),
+                );
+                yield* settle;
+                const [call] = server.pending("signin");
+                if (!call) throw new Error("expected sign-in");
+                expect(start.pollUnsafe()).toBeUndefined();
+                server.error(call, {
+                    code: -32000,
+                    kind: "NotAllowed",
+                    message: "fixture refused",
+                    details: { kind: "Auth", details: { kind: "InvalidAuth" } },
+                });
+                const exit = yield* Fiber.join(start);
+                expect(errorOf(exit)?._tag).toBe("SurrealAuthenticationError");
+                expect(server.sockets[0]?.closes).toBe(1);
+                expect(server.sockets[0]?.listening).toBe(0);
+                yield* TestClock.adjust("1 second");
+                expect(server.sockets).toHaveLength(1);
+                expect(server.received.map((r) => r.method)).toEqual(["version", "signin"]);
+            }),
+        );
+    });
+
     test("a refused server version fails ready at once, without the socket's close event", async () => {
         const server = fakeServer({ version: "surrealdb-1.5.0" });
         const exit = await run(
@@ -116,7 +154,13 @@ describe("#750: a missing pong ends the socket at once", () => {
                 yield* TestClock.adjust("1 second");
                 yield* settle;
                 expect(server.sockets).toHaveLength(2);
+                // The replacement is live while the old socket is still closing.
+                expect(server.sockets[0]?.closes).toBe(1);
+                server.sockets[0]?.emit("close", { code: 1000 });
+                yield* settle;
                 expect(yield* connection.status.current).toBe("connected");
+                expect(server.sockets[1]?.closes).toBe(0);
+                expect(server.received.filter((r) => r.method === "query")).toHaveLength(1);
             }),
         );
     });
