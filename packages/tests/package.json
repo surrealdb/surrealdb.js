@@ -11,7 +11,7 @@
         "get-port": "^7.1.0"
     },
     "devDependencies": {
-        "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#v0.15.0",
+        "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#d9cd1f10f90056d1bd1af4b111440033854edb01",
         "yaml": "2.8.1"
     }
 }

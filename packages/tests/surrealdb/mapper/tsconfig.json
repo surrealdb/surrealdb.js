@@ -4,7 +4,7 @@
 //
 //     bun ../../../../node_modules/typescript-native/bin/tsc -p . --runExternalCode
 //
-// The root tsconfig leaves this directory out, and no gate depends on it. The mapper and the Bun
+// The root tsconfig leaves this directory out. CI checks it separately. The mapper and the Bun
 // loader read this entry from this file itself, so it extends nothing.
 {
     "compilerOptions": {

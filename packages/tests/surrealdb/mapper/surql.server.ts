@@ -2,24 +2,28 @@
  * Check 14 of `v3/GOAL.md` (decision 11): a `.surql` file imported through `effect-surrealkit`'s
  * content mapper, run with `execute` against a server.
  *
- * It needs `effect-surrealkit` in this directory's `node_modules` (`install.ts`), and runs with
- * the package's Bun loader, which renders the `.surql` import as the mapper does for `tsc`:
+ * Install only Kit here, leaving its peers to the workspace. Its Bun loader renders
+ * the `.surql` import as the mapper does for `tsc`:
  *
  *     cd packages/tests/surrealdb/mapper
+ *     bun ci --omit peer --ignore-scripts
  *     bun test --preload ./node_modules/effect-surrealkit/dist/register.js ./surql.server.ts
  *
  * Its types are checked by this directory's tsconfig with `--runExternalCode`, which types the
  * import; without the flag the import is TS2307.
  */
+
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
-import { Auth, Database, Namespace, Surreal } from "surrealdb";
+import type * as Scope from "effect/Scope";
+import { Auth, type Capability, Database, Namespace, Surreal } from "surrealdb";
 import { type Server, start } from "../integration/client/server.ts";
 import { startHookLimit } from "../integration/limits.ts";
-import { olderThanKit, olderThanStatement } from "./statements.ts";
+import { names } from "./statements.ts";
 
 let server: Server;
 beforeAll(async () => {
@@ -41,7 +45,7 @@ const seeded = Effect.gen(function* () {
     );
 });
 
-const run = <A, E>(program: Effect.Effect<A, E, Surreal>) =>
+const run = <A, E>(program: Effect.Effect<A, E, Surreal | Capability.All | Scope.Scope>) =>
     Effect.runPromiseExit(
         Effect.scoped(
             Effect.provide(
@@ -64,47 +68,88 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 };
 
 describe("a .surql file through effect-surrealkit's content mapper (check 14)", () => {
-    test("the mapper's statement is the file's text, with its slots and its declared THROW", () => {
-        expect(olderThanKit.sql).toContain('THROW "negative age"');
-        expect(olderThanKit.slots).toBe(3);
-        expect(olderThanKit.valueSlot).toBe(3);
-        expect(olderThanKit.throws).toEqual(["negative age"]);
-        expect(olderThanStatement["~surrealdb/statement"]).toBe(1);
-        expect(olderThanStatement.text).toBe(olderThanKit.sql);
+    test("Kit and the fixture load the workspace SDK and Effect", () => {
+        const kit = import.meta.resolveSync("effect-surrealkit/statement");
+        const sdk = realpathSync(`${import.meta.dir}/../../../sdk/dist/index.mjs`);
+        const effect = realpathSync(Bun.resolveSync("effect", sdk));
+        for (const from of [kit, import.meta.path]) {
+            expect(realpathSync(Bun.resolveSync("surrealdb", from))).toBe(sdk);
+            expect(realpathSync(Bun.resolveSync("effect", from))).toBe(effect);
+        }
     });
 
-    test("execute binds through the codecs, sends the text, and decodes the value's slot", async () => {
+    test("the loader preserves the text, slots and declared THROW", () => {
+        expect(names["~surrealdb/statement"]).toBe(1);
+        expect(names.text).toContain('THROW "negative age"');
+        expect(names.slots).toBe(3);
+        expect(names.valueSlot).toBe(3);
+        expect(names.throws).toEqual(["negative age"]);
+    });
+
+    test("execute binds and decodes on the client, a session and its transaction", async () => {
         const exit = await run(
             Effect.gen(function* () {
                 const db = yield* Surreal;
-                return yield* db.execute(olderThanStatement, { min: 30 });
+                const all = yield* db.execute(names, { min: 9 });
+                const session = yield* db.fork;
+                const adults = yield* session.execute(names, { min: 30 });
+                const oldest = yield* session.withTransaction((tx) =>
+                    tx.execute(names, { min: 40 }),
+                );
+                return [all, adults, oldest];
             }),
         );
-        expect(exit).toEqual(Exit.succeed(["Ada", "Alan"]));
+        expect(exit).toEqual(Exit.succeed([["Ada", "Alan", "Kim"], ["Ada", "Alan"], ["Alan"]]));
     });
 
-    test("the declared THROW is the statement's own error, through classify", async () => {
+    test("the binding codec refuses a fractional age", async () => {
+        const exit = await run(Effect.flatMap(Surreal, (db) => db.execute(names, { min: 1.5 })));
+        expect(failure(exit)).toMatchObject({ _tag: "StatementEncodeError", binding: "min" });
+    });
+
+    test("decode rejects a missing slot, a stray value and a malformed row", async () => {
+        for (const [results, slot] of [
+            [[undefined, undefined], 0],
+            [[undefined, "stray", ["Ada"]], 2],
+            [[undefined, undefined, [42]], 3],
+        ] as const) {
+            const exit = await Effect.runPromiseExit(names.decode(results));
+            // Kit cannot rule out writes for this file. Preserve its warning against retry.
+            expect(failure(exit)).toMatchObject({
+                _tag: "StatementWriteOutcomeError",
+                cause: { _tag: "StatementDecodeError", slot, committed: true },
+            });
+        }
+    });
+
+    test("execute retains the decode failure for a malformed server row", async () => {
         const exit = await run(
             Effect.gen(function* () {
                 const db = yield* Surreal;
-                return yield* db.execute(olderThanStatement, { min: -1 });
+                yield* db.query("UPDATE person:ada SET name = 42");
+                return yield* db.execute(names, { min: 30 });
             }),
         );
-        const error = failure(exit);
-        expect(error._tag).toBe("SurqlThrown");
-        if (error._tag !== "SurqlThrown") return;
-        expect(error.declared).toEqual(["negative age"]);
-        expect(error.cause._tag).toBe("SurrealThrownError");
-    });
-
-    test("the arguments are those the mapper typed", () => {
-        const typed = Effect.gen(function* () {
-            const db = yield* Surreal;
-            // @ts-expect-error `min` is a number: the mapper typed the file's one free name
-            yield* db.execute(olderThanStatement, { min: "30" });
-            // @ts-expect-error `min` is the binding the text reads: an input without it does not run
-            yield* db.execute(olderThanStatement, {});
+        expect(failure(exit)).toMatchObject({
+            _tag: "StatementWriteOutcomeError",
+            cause: { _tag: "StatementDecodeError", slot: 3, committed: true },
         });
-        expect(Effect.isEffect(typed)).toBe(true);
+    });
+
+    test("execute classifies the declared THROW", async () => {
+        const exit = await run(Effect.flatMap(Surreal, (db) => db.execute(names, { min: -1 })));
+        expect(failure(exit)).toMatchObject({ _tag: "StatementThrown", reason: "negative age" });
+    });
+
+    test("the same classifier distinguishes an undeclared server THROW", async () => {
+        const exit = await run(Effect.flatMap(Surreal, (db) => db.query('THROW "unknown";')));
+        const error = failure(exit);
+        expect(error._tag).toBe("SurrealThrownError");
+        if (error._tag === "SurrealThrownError") {
+            expect(names.classify(error)).toMatchObject({
+                _tag: "StatementUnexpectedThrow",
+                reason: "unknown",
+            });
+        }
     });
 });

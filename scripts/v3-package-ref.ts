@@ -4,7 +4,7 @@
  * a git repository, and pnpm both install it from git with no build step. `--package sdk`, the
  * default, packs `surrealdb`; `--package node` packs `@surrealdb/node`, the Node engine.
  *
- * From a clean clone of this repository at that commit it installs from the lockfile, builds
+ * From a source archive of that commit it installs from the lockfile, builds
  * what the package needs (`build:sqon`, `build:connection`, `build:sdk`, and `build:node` for the
  * engine), drops the manifest's scripts and development dependencies, and packs the package's
  * directory with `bun pm pack`. It then writes, in this repository's object store, a commit with
@@ -19,7 +19,15 @@
  * Consumers that build from source keep pnpm's
  * `github:benpsnyder/surrealdb.js#<ref>&path:/packages/sdk`, which `bun run v3:link` proves.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    copyFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -221,10 +229,13 @@ if (import.meta.main) {
 
     const work = mkdtempSync(join(tmpdir(), "surrealdb-package-ref-"));
     try {
-        const clone = join(work, "clone");
-        run(["git", "clone", "--quiet", "--no-checkout", root, clone], work);
-        run(["git", "checkout", "--quiet", "--detach", commit], clone);
-        const directory = join(clone, packed.directory);
+        const source = join(work, "source");
+        const archive = join(work, "source.tar");
+        mkdirSync(source);
+        run(["git", "archive", "--format=tar", "--output", archive, commit], root);
+        run(["tar", "-xf", archive, "-C", source], work);
+        const directory = join(source, packed.directory);
+        if (pkg === "node") copyFileSync(join(source, "LICENSE"), join(directory, "LICENSE"));
         const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
         const version: string = manifest.version;
         if (tag !== undefined) {
@@ -241,9 +252,9 @@ if (import.meta.main) {
             }
         }
 
-        run(["bun", "ci"], clone);
+        run(["bun", "ci"], source);
         for (const build of packed.builds) {
-            run(["bun", "run", build], clone);
+            run(["bun", "run", build], source);
         }
         writeFileSync(
             join(directory, "package.json"),
@@ -264,6 +275,10 @@ if (import.meta.main) {
         mkdirSync(unpacked);
         run(["tar", "-xzf", join(tarballs, tarball), "-C", unpacked], work);
         const tree = join(unpacked, "package");
+        if (!readFileSync(join(tree, "LICENSE")).equals(readFileSync(join(source, "LICENSE")))) {
+            console.error("v3:package-ref  the packed license differs from the source license");
+            throw new Stop(1);
+        }
         const problems = manifestProblems(
             JSON.parse(readFileSync(join(tree, "package.json"), "utf8")),
         );

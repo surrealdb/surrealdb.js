@@ -1,0 +1,17 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "sdk-mapper",
+      "dependencies": {
+        "effect-surrealkit": "github:benpsnyder/surrealkit#0d5274c59b7ae51ec60a478b5af99ba034fb6080",
+      },
+    },
+  },
+  "packages": {
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
+
+    "effect-surrealkit": ["effect-surrealkit@github:benpsnyder/surrealkit#0d5274c", { "peerDependencies": { "@surrealdb/node": "^4.0.0", "effect": "^4.1.7", "surrealdb": "^3.0.0-alpha.6" }, "optionalPeers": ["@surrealdb/node"], "bin": { "effect-surrealkit": "dist/cli.js" } }, "benpsnyder-surrealkit-0d5274c", "sha512-yVoLGSELmCXaGwxKZka+uMFxb1soBKqlJCtdhZGO1IDwiS2vlCTiak87W4Uyoa1w+jTN4JSgq3AIZ8BrKmhrrA=="],
+  }
+}

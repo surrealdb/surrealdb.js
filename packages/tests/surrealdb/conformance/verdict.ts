@@ -2,6 +2,7 @@
  * The verdict of a conformance run against the list of expected failures. Pure, so that
  * `unit/conformance/verdict.test.ts` checks it without a server.
  */
+import type { RequiredCase } from "./coverage.ts";
 import type { ConformanceTransport, ExpectedFailure } from "./expected.ts";
 
 /** One result of the runner's report (`conformance/runner/run.ts`, `RunResult`). */
@@ -40,60 +41,56 @@ export interface Verdict {
     readonly problems: ReadonlyArray<Problem>;
 }
 
-/**
- * A failure is a problem unless it is expected on that transport, at its step, in its op and
- * with its message: a listed scenario that fails otherwise, a broken set-up among them, is one. An expected failure that
- * passes is a problem, so that the list is kept true. An expected failure that did not run at
- * all is a problem when the run was not filtered, since then its name or transport is wrong; a
- * skip is not, since the runner skips a scenario a server is too old for.
- */
+/** Every selected scenario and transport must appear once with the exact expected outcome. */
 export const verdictOf = (
     results: ReadonlyArray<ReportedResult>,
     expected: { readonly [name: string]: ExpectedFailure },
-    options: {
-        readonly complete: boolean;
-        readonly transports: ReadonlyArray<ConformanceTransport>;
-    },
+    cases: ReadonlyArray<RequiredCase>,
 ): Verdict => {
-    const listed = (scenario: string, transport: ConformanceTransport): boolean =>
-        Object.hasOwn(expected, scenario) &&
-        (expected[scenario]?.transports.includes(transport) ?? false);
-    // A listed scenario fails as expected only at its step, in its op, with its message (N20).
-    const failsAsListed = (scenario: string, message: string): boolean => {
-        const failure = Object.hasOwn(expected, scenario) ? expected[scenario] : undefined;
-        if (failure === undefined) return false;
-        const prefix = `step ${failure.step} (${failure.op}): `;
-        return message.startsWith(prefix) && message.slice(prefix.length).includes(failure.message);
-    };
+    const key = ({ scenario, transport }: Pick<RequiredCase, "scenario" | "transport">) =>
+        `${transport}:${scenario}`;
+    const remaining = new Map(cases.map((entry) => [key(entry), entry]));
     const problems: Array<Problem> = [];
     let passed = 0;
     let failedAsExpected = 0;
     let skipped = 0;
     for (const result of results) {
         const { scenario, transport, outcome } = result;
+        const unexpected = (message: string) =>
+            problems.push({ _tag: "Unexpected", scenario, transport, message });
+        const entry = remaining.get(key(result));
+        if (!entry) {
+            unexpected("duplicate or unrequested result");
+            continue;
+        }
+        remaining.delete(key(result));
+        const failure = Object.hasOwn(expected, scenario) ? expected[scenario] : undefined;
+        const listed = failure?.transports.includes(transport);
         if (outcome.status === "skip") {
+            if (listed || entry.skip === undefined || outcome.reason !== entry.skip) {
+                unexpected(
+                    `skipped: ${outcome.reason}; expected ${listed ? "a failure" : (entry.skip ?? "a pass")}`,
+                );
+            }
             skipped += 1;
         } else if (outcome.status === "pass") {
             passed += 1;
-            if (listed(scenario, transport)) {
-                problems.push({ _tag: "NowPasses", scenario, transport });
-            }
-        } else if (listed(scenario, transport) && failsAsListed(scenario, outcome.message)) {
+            if (listed) problems.push({ _tag: "NowPasses", scenario, transport });
+            else if (entry.skip !== undefined)
+                unexpected(`passed but expected skip: ${entry.skip}`);
+        } else if (
+            outcome.status === "fail" &&
+            failure &&
+            listed &&
+            outcome.message === `step ${failure.step} (${failure.op}): ${failure.message}`
+        ) {
             failedAsExpected += 1;
         } else {
-            problems.push({ _tag: "Unexpected", scenario, transport, message: outcome.message });
+            unexpected(outcome.message);
         }
     }
-    if (options.complete) {
-        for (const [scenario, failure] of Object.entries(expected)) {
-            for (const transport of failure.transports) {
-                if (!options.transports.includes(transport)) continue;
-                const ran = results.some(
-                    (result) => result.scenario === scenario && result.transport === transport,
-                );
-                if (!ran) problems.push({ _tag: "NotRun", scenario, transport });
-            }
-        }
+    for (const { scenario, transport } of remaining.values()) {
+        problems.push({ _tag: "NotRun", scenario, transport });
     }
     return { passed, failedAsExpected, skipped, problems };
 };
@@ -106,6 +103,6 @@ export const describeProblem = (problem: Problem): string => {
         case "NowPasses":
             return `${problem.transport} ${problem.scenario} passes now: remove it from conformance/expected.ts`;
         case "NotRun":
-            return `${problem.transport} ${problem.scenario} is in conformance/expected.ts but did not run: is its name or transport wrong?`;
+            return `${problem.transport} ${problem.scenario} did not run`;
     }
 };

@@ -4,10 +4,9 @@
  * does a scenario here that passes, so the list says what is true and nothing stays on it after
  * its feature is built.
  *
- * Checked against `@surrealdb/protocol` 0.15.0 on SurrealDB 3.3.4 and 3.3.5, the line CI runs
- * it on: no result changed from 0.14.0. What 0.15.0 changed of the scenarios is a wire format a
- * scenario may pin on `connect`, which the driver reads; the one scenario that pins it, plain
- * `cbor` for the sized numbers, runs only from SurrealDB 4.0.0.
+ * The protocol pin d9cd1f1 keeps the 0.15.0 scenarios, including the plain CBOR check for
+ * sized numbers on 4.x. Only the server launcher changed. The same two failures apply over
+ * WebSocket and HTTP on 3.3.5, 4.0.2 and the nightly build.
  */
 
 export type ConformanceTransport = "ws" | "http";
@@ -19,7 +18,7 @@ export interface ExpectedFailure {
     readonly reason: string;
     /** Where the fix is owed: a row of `v3/PARITY.md` or `v3/TRACE.md`, or the 2.x job's list. */
     readonly owed: string;
-    /** The step that fails, counted from 1 as the runner counts it, and the op it runs. */
+    /** The scenario step in the message, counted from 1 without setup, and the op it runs. */
     readonly step: number;
     readonly op: string;
     /** Text of the runner's message after `step N (op): `: a failure that says otherwise is a problem. */
@@ -45,7 +44,7 @@ export const expectedFailures = {
         owed: "the 2.x conformance job's list",
         step: 1,
         op: "query",
-        message: 'integral_float: expected {"$float":2}, got 2',
+        message: 'result[0].result.integral_float: expected {"$float":2}, got 2',
     },
 } as const satisfies { readonly [name: string]: ExpectedFailure };
 

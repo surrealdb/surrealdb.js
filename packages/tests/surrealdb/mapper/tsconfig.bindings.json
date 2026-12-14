@@ -1,0 +1,18 @@
+// Check the mapped statement's declarations without the server's Bun globals.
+// Kit requires the mapper entry in this file as well, even when extending tsconfig.json.
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "types": [],
+        "lib": ["ESNext", "DOM"],
+        "skipLibCheck": false
+    },
+    "contentMappers": [
+        {
+            "package": "effect-surrealkit",
+            "extensions": [".surql"],
+            "options": { "input": "queries" }
+        }
+    ],
+    "include": ["statements.ts", "queries"]
+}
