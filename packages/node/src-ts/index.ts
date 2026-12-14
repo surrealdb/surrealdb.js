@@ -25,6 +25,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import { SurrealConnectError, type Transport } from "surrealdb";
+import { acquireSupervised } from "./acquire.ts";
 import {
     layer as engineLayer,
     type NativeEngine,
@@ -96,24 +97,35 @@ const close = (opened: SurrealNodeEngine, left: Running, owner?: ReleaseNotice) 
 const open = (options: NodeEngineOptions, left: Running, owner?: ReleaseNotice) =>
     Effect.gen(function* () {
         const failed = (cause: unknown) => new SurrealConnectError({ attempts: 1, cause });
-        const engine = yield* Effect.acquireRelease(
-            Effect.tryPromise({
-                try: () => SurrealNodeEngine.connect(endpointOf(options.storage), options.engine),
-                catch: (cause) => {
-                    if (owner)
-                        Deferred.doneUnsafe(
-                            owner.done,
-                            Exit.fail(new NodeStorageReleaseError({ reason: "not-opened" })),
-                        );
-                    return failed(cause);
-                },
-            }),
-            (opened) => close(opened, left, owner),
-        );
+        const connect = Effect.tryPromise({
+            try: () => SurrealNodeEngine.connect(endpointOf(options.storage), options.engine),
+            catch: (cause) => {
+                if (owner)
+                    Deferred.doneUnsafe(
+                        owner.done,
+                        Exit.fail(new NodeStorageReleaseError({ reason: "not-opened" })),
+                    );
+                return failed(cause);
+            },
+        });
+        const client = yield* Effect.scope;
+        if (owner?.startup && (client === owner.startup || client.state._tag === "Closed")) {
+            yield* Deferred.fail(owner.done, new NodeStorageReleaseError({ reason: "not-opened" }));
+            return yield* Effect.fail(
+                new SurrealConnectError({
+                    attempts: 0,
+                    cause: "Use an open client scope separate from application startup",
+                }),
+            );
+        }
+        const engine = yield* owner?.startup
+            ? acquireSupervised(connect, owner.startup, (opened) => close(opened, left, owner))
+            : Effect.acquireRelease(connect, (opened) => close(opened, left, owner));
         const receiver = yield* Effect.tryPromise({
             try: () => engine.notifications(),
             catch: failed,
         });
+        if (owner?.startup && client.state._tag === "Closed") return yield* Effect.interrupt;
         const native: NativeEngine = {
             version: SurrealNodeEngine.version(),
             execute: (payload) =>
@@ -153,6 +165,7 @@ export class NodeStorageReleaseError extends Data.TaggedError("NodeStorageReleas
 interface ReleaseNotice {
     readonly done: Deferred.Deferred<void, NodeStorageReleaseError>;
     readonly scope: Scope.Scope;
+    readonly startup: Scope.Scope | undefined;
 }
 
 /** A single layer acquisition and the storage release it owns. The client's close ends
@@ -165,9 +178,13 @@ export interface OwnedNodeStorage {
     ) => Effect.Effect<void, NodeStorageReleaseError>;
 }
 
-/** Acquire outside the client scope, so that release can still be observed after client close. */
+/** Acquire outside the client scope, so that release can still be observed after client close.
+ * Supply a separate application startup scope to interrupt the client wait for a slow
+ * acquisition. This scope must outlive the client and the release observer. Closing it
+ * joins the pending native operation, which the addon cannot cancel. */
 export const ownedNodeStorage = (
     options: NodeEngineOptions,
+    startup?: Scope.Scope,
 ): Effect.Effect<OwnedNodeStorage, never, Scope.Scope> =>
     Effect.gen(function* () {
         const scope = yield* Effect.scope;
@@ -186,7 +203,19 @@ export const ownedNodeStorage = (
                         }),
                     );
                 used = true;
-                return open(options, left, { scope, done });
+                if (startup && (startup === scope || startup.state._tag === "Closed")) {
+                    Deferred.doneUnsafe(
+                        done,
+                        Exit.fail(new NodeStorageReleaseError({ reason: "not-opened" })),
+                    );
+                    return Effect.fail(
+                        new SurrealConnectError({
+                            attempts: 0,
+                            cause: "Use an open application startup scope separate from the storage owner",
+                        }),
+                    );
+                }
+                return open(options, left, { scope, done, startup });
             }),
         );
         const awaitReleased: OwnedNodeStorage["awaitReleased"] = (timeout) =>

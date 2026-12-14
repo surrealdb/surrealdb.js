@@ -34,10 +34,32 @@ export type {
 export { BoundQuery, surql } from "./BoundQuery.ts";
 export * from "./Brand.ts";
 export * as Capability from "./Capability.ts";
-export type * from "./Clauses.ts";
+export type {
+    AddPatch,
+    AnyClauses,
+    ChangePatch,
+    ConditionClauses,
+    CopyPatch,
+    CreateClauses,
+    CreateTarget,
+    InsertClauses,
+    MovePatch,
+    Mutation,
+    NoWriting,
+    Output,
+    Patch,
+    RecordTarget,
+    RemovePatch,
+    ReplacePatch,
+    SelectClauses,
+    TestPatch,
+    WriteClauses,
+    Writing,
+} from "./Clauses.ts";
 export * from "./Expr.ts";
 export * from "./errors.ts";
 export type { DataStream, FetchOptions, Nullable, Version, VersionInfo } from "./Helpers.ts";
+export { HttpQueryBudget } from "./HttpQueryBudget.ts";
 // The reader of a server's error and the gates of the features that depend on the version, for
 // a transport built outside the core, as the embedded engines are: one copy of each, so that an
 // engine reads an error and gates a feature as the core's own transports do.
@@ -48,7 +70,18 @@ export {
     MINIMUM_VERSION,
     supports as versionSupports,
 } from "./internal/version.ts";
-export type * from "./Live.ts";
+export type {
+    LiveAction,
+    LiveEvent,
+    LiveFieldNames,
+    LiveFields,
+    LiveHandle,
+    LiveOperations,
+    LiveOptions,
+    LiveQueryFields,
+    LiveResource,
+    LiveSelection,
+} from "./Live.ts";
 export { LIVE_ACTIONS } from "./LiveActions.ts";
 export { mergeBindings } from "./MergeBindings.ts";
 export { d, type PrefixValue, r, s, u } from "./Prefixes.ts";
@@ -108,7 +141,20 @@ export {
     type Tokens,
     type Using,
 } from "./Session.ts";
-export type * from "./Sql.ts";
+export type {
+    SqlBatchEntry,
+    SqlColumn,
+    SqlCommand,
+    SqlDialect,
+    SqlError,
+    SqlOptions,
+    SqlResult,
+    SqlStatementErr,
+    SqlStatementOk,
+    SqlStatementResult,
+    SqlStatements,
+    SqlType,
+} from "./Sql.ts";
 export {
     type Classifier,
     type Err,
@@ -147,7 +193,19 @@ export {
     type WebSocketTransportOptions,
 } from "./Surreal.ts";
 export * from "./Trace.ts";
-export type * from "./Transaction.ts";
+export type {
+    Batch,
+    HandleOf,
+    ReturnInBatch,
+    SessionRoute,
+    Transaction,
+    TransactionBody,
+    TransactionCalls,
+    TransactionFailure,
+    TransactionHandle,
+    TransactionOptions,
+    WithTransaction,
+} from "./Transaction.ts";
 export { inTransactionScope, isTransactionHandle } from "./Transaction.ts";
 export type {
     ExportFailure,

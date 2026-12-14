@@ -34,6 +34,7 @@ import {
 
 const Person = Schema.Struct({ id: Schema.instanceOf(RecordId), name: Schema.String });
 const person = new Table("person");
+const credentials = { username: "root", password: Redacted.make("root") };
 
 // ---- Connecting
 
@@ -50,7 +51,7 @@ const promiseConnect = async () => {
         database: Database("main"),
         auth: () => ({ username: "root", password: Redacted.make("root") }),
     });
-    return db.version();
+    return await db.version();
 };
 
 const fromConfig = (address: string) =>
@@ -68,17 +69,20 @@ const configured = Surreal.layerConfig({
 
 const promiseConfigured = async () => {
     await using db = await SurrealClient.connect(configured);
-    return db.version();
+    return await db.version();
 };
 
-const withHeartbeat = SurrealClient.connect(
-    Layer.provideMerge(
-        Surreal.layer({ namespace: Namespace("app") }),
-        WebSocketTransport.layer("ws://127.0.0.1:8000/rpc", {
-            heartbeat: { interval: 30_000, timeout: 10_000 },
-        }),
-    ),
-);
+const withHeartbeat = async () => {
+    await using db = await SurrealClient.connect(
+        Layer.provideMerge(
+            Surreal.layer({ namespace: Namespace("app") }),
+            WebSocketTransport.layer("ws://127.0.0.1:8000/rpc", {
+                heartbeat: { interval: 30_000, timeout: 10_000 },
+            }),
+        ),
+    );
+    return await db.version();
+};
 
 // ---- Records
 
@@ -158,7 +162,26 @@ const effectStatement = Effect.gen(function* () {
 
 const promiseStatement = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
-    return db.execute(byName, ["Ada"]);
+    return await db.execute(byName, ["Ada"]);
+};
+
+// ---- Function calls from alpha.8: the native run operation belongs to a session.
+const effectFunction = (value: number) =>
+    Effect.gen(function* () {
+        const db = yield* Surreal;
+        return yield* db.withTransaction((tx) =>
+            Effect.gen(function* () {
+                const [answer] = yield* tx.query(surql`RETURN fn::write(${value})`);
+                return answer;
+            }),
+        );
+    });
+const promiseFunction = async (value: number) => {
+    await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
+    return await db.withTransaction(async (tx) => {
+        const [written] = await tx.query(surql`RETURN fn::write(${value})`);
+        return written;
+    });
 };
 
 // ---- Transactions
@@ -178,7 +201,7 @@ const effectTransaction = Effect.gen(function* () {
 
 const promiseTransaction = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
-    return db.withTransaction(
+    return await db.withTransaction(
         async (tx) => {
             await tx.create(new RecordId("account", "a"), { content: { balance: 10 } });
             await tx.create(new RecordId("account", "b"), { content: { balance: 0 } });
@@ -262,15 +285,20 @@ const promiseSessions = async () => {
     await using other = await db.newSession({
         namespace: Namespace("app"),
         database: Database("b"),
+        auth: () => credentials,
     });
     await other.set("tenant", "b");
-    return other.query("RETURN $tenant");
+    return await other.query("RETURN $tenant");
 };
 
 const effectSessions = Effect.scoped(
     Effect.gen(function* () {
         const db = yield* Surreal;
-        const other = yield* db.newSession({ database: Database("b") });
+        const other = yield* db.newSession({
+            namespace: Namespace("app"),
+            database: Database("b"),
+            auth: Auth.provider(Effect.succeed(credentials)),
+        });
         yield* other.set("tenant", "b");
         return yield* other.query("RETURN $tenant");
     }),
@@ -286,6 +314,7 @@ const effectOnSession = Effect.scoped(
         const other = yield* db.newSession({
             namespace: Namespace("app"),
             database: Database("b"),
+            auth: Auth.provider(Effect.succeed(credentials)),
         });
         yield* other.set("tenant", "b");
         return yield* tenantOf.pipe(Surreal.withSession(other));
@@ -297,12 +326,15 @@ const promiseOnSession = async () => {
     await using other = await db.newSession({
         namespace: Namespace("app"),
         database: Database("b"),
+        auth: () => credentials,
     });
     await other.set("tenant", "b");
-    return other.runEffect(tenantOf);
+    return await other.runEffect(tenantOf);
 };
 
 // ---- A library's program, on the client or session its caller passes in
+
+const tenant = <S>(db: PromiseSession<S>) => db.query("RETURN $tenant");
 
 const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
     db.runEffect(
@@ -312,7 +344,11 @@ const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =
 
 const countOnSession = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
-    await using other = await db.newSession({ database: Database("b") });
+    await using other = await db.newSession({
+        namespace: Namespace("app"),
+        database: Database("b"),
+        auth: () => credentials,
+    });
     return [await rowsOf(db, new Table("person")), await rowsOf(other, new Table("person"))];
 };
 
@@ -330,6 +366,9 @@ export const examples: ReadonlyArray<unknown> = [
     promiseBuilder,
     effectStatement,
     promiseStatement,
+    effectFunction,
+    promiseFunction,
+    tenant,
     effectTransaction,
     promiseTransaction,
     effectBatch,

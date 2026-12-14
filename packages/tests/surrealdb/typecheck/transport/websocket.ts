@@ -117,6 +117,10 @@ export const httpAddress = connect("https://db.example.com");
 
 // ---- The heartbeat is given as lengths of time.
 
+export const heartbeatDurations = connect("wss://db.example.com", {
+    heartbeat: { interval: "30 seconds", timeout: "10 seconds" },
+});
+
 // @ts-expect-error a heartbeat names how long a ping may wait for its answer as well as how often it is sent
 export const halfHeartbeat = connect("wss://db.example.com", { heartbeat: { interval: 1000 } });
 

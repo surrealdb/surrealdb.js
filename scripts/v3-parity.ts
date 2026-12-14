@@ -30,6 +30,8 @@
  * `--require-proof`, their flag before they were the default, is still accepted. `--write` adds a row for each missing part, marked `todo`, and
  * leaves every existing row as it is.
  */
+
+import { createHash } from "node:crypto";
 import {
     existsSync,
     mkdirSync,
@@ -41,6 +43,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
+import { proofEvidence } from "./v3-parity-proofs.ts";
 
 export const release = "00f3b28";
 
@@ -811,6 +814,29 @@ export const readCited =
         return statSync(full).isDirectory() ? "" : readFileSync(full, "utf8");
     };
 
+// The checkout determines which files may be read. The ledger only
+// compares its recorded hashes with this map, never opening a named path.
+const proofFingerprints = (root: string): ReadonlyMap<string, string> => {
+    const paths = new Bun.Glob("packages/**/*.ts").scanSync({ cwd: root, onlyFiles: true });
+    const files = new Map<string, string>();
+    for (const source of [
+        "packages/sdk/package.json",
+        "node_modules/@surrealdb/cbor/dist/index.mjs",
+        ...paths,
+    ]) {
+        const name = source.replaceAll("\\", "/");
+        if (
+            name.includes("/node_modules/") ||
+            (name.startsWith("packages/") && name.includes("/dist/"))
+        )
+            continue;
+        const file = join(root, name);
+        if (existsSync(file))
+            files.set(name, createHash("sha256").update(readFileSync(file)).digest("hex"));
+    }
+    return files;
+};
+
 if (import.meta.main) {
     const root = resolve(import.meta.dir, "..");
     const path = join(root, "v3/PARITY.md");
@@ -833,7 +859,16 @@ if (import.meta.main) {
         ...unexported(rows, exportedNames(root)),
         ...unlisted(readFileSync(join(root, "v3/NOT-IN-3.0-ALPHA.md"), "utf8"), rows),
         ...(requiresProof(process.argv)
-            ? [...unproven(rows), ...missingProofs(rows, readCited(root))]
+            ? [
+                  ...unproven(rows),
+                  ...missingProofs(rows, readCited(root)),
+                  ...proofEvidence(
+                      rows,
+                      readFileSync(join(root, "v3/PARITY-PROOFS.tsv"), "utf8"),
+                      proofPattern,
+                      proofFingerprints(root),
+                  ),
+              ]
             : []),
     ];
     for (const problem of problems)

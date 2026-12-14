@@ -5,7 +5,7 @@
     "extends": "../../tsconfig.json",
     "compilerOptions": {
         "isolatedDeclarations": false,
-        "types": ["bun"],
+        "types": [],
         "paths": {
             "surrealdb": ["../../node_modules/surrealdb/dist/index.d.ts"]
         }

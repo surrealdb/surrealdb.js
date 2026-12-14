@@ -84,6 +84,10 @@ describe("the text of each operator", () => {
 
     test("and, or and not join what writes something, and drop what does not", () => {
         expect(text(and(eq("a", 1), false, gt("b", 2)))[0]).toBe("(a = $bind__0 AND b > $bind__1)");
+        expect(text(or(eq("a", 1), eq("b", 2)))).toEqual([
+            "(a = $bind__0 OR b = $bind__1)",
+            { bind__0: 1, bind__1: 2 },
+        ]);
         expect(text(or(eq("a", 1)))[0]).toBe("a = $bind__0");
         expect(text(and(null, undefined))[0]).toBe("");
         expect(text(not(eq("a", 1)))[0]).toBe("NOT(a = $bind__0)");
@@ -130,7 +134,11 @@ describe("an expression that cannot be written", () => {
                 throw cause;
             },
         };
-        expect(failureOf(throwing)).toMatchObject({ _tag: "SurrealExpressionError", cause });
+        expect(failureOf(throwing)).toMatchObject({
+            _tag: "SurrealExpressionError",
+            reason: "threw",
+            cause,
+        });
     });
 });
 

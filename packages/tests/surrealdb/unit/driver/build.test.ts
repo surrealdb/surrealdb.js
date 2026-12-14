@@ -6,7 +6,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { bundleEntry, repeatedDeclarations } from "../../../../sdk/build-guard.ts";
+import {
+    bundleEntry,
+    exportDifferences,
+    repeatedDeclarations,
+} from "../../../../sdk/build-guard.ts";
 
 const root = resolve(import.meta.dir, "../../../../..");
 // Under the workspace's node_modules, so that the packages of the workspace resolve as they do
@@ -146,5 +150,28 @@ describe("decision 4: an entry's declarations declare nothing of the core again"
                 'import { SurrealUsageError } from "surrealdb";\nexport declare const client: SurrealUsageError;\n',
             ),
         ).toEqual([]);
+    });
+});
+
+describe("public JavaScript and declaration exports", () => {
+    test("checks both directions and distinguishes type-only aliases from values", () => {
+        const { own } = entry("exports", "");
+        const file = join(own, "index.d.ts");
+        writeFileSync(
+            file,
+            `
+            declare const privateName: string;
+            export { privateName as renamed };
+            export type { privateName as typeOnly };
+            export interface Options { value: string }
+            export declare const live: number;
+            export declare class RecordKey {}
+        `,
+        );
+        expect(exportDifferences(new Map([[file, ["renamed", "live", "RecordKey"]]]))).toEqual([]);
+        expect(exportDifferences(new Map([[file, ["renamed", "missing", "RecordKey"]]]))).toEqual([
+            `${file}: no declaration for missing`,
+            `${file}: no runtime export for live`,
+        ]);
     });
 });

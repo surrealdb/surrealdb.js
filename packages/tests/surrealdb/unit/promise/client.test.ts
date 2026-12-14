@@ -408,11 +408,19 @@ describe("decision 14: the client's streams are loops that end with it", () => {
 
     test("a loop yields every row, then the scope closes", async () => {
         const ended: Array<string> = [];
-        await using db = await Facade.SurrealClient.connect(rows(ended, Stream.make(1, 2, 3)));
+        const closed: Array<string> = [];
+        const values = Stream.unwrap(
+            Effect.as(
+                Effect.addFinalizer(() => Effect.sync(() => closed.push("closed"))),
+                Stream.make(1, 2, 3),
+            ),
+        );
+        await using db = await Facade.SurrealClient.connect(rows(ended, values));
         const seen: Array<unknown> = [];
         for await (const row of db.queryRows("SELECT * FROM person")) seen.push(row);
         expect(seen).toEqual([1, 2, 3]);
         expect(ended).toEqual(["ended"]);
+        expect(closed).toEqual(["closed"]);
     });
 
     test("closing the client ends a loop that waits, and close does not hang", async () => {

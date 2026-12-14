@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import {
     declaredTitlesOf,
     missingProofs,
+    proofPattern,
     readCited,
     requiresProof,
     rowsIn,
@@ -16,6 +17,7 @@ import {
     unlisted,
     unproven,
 } from "../../../../../scripts/v3-parity.ts";
+import { proofEvidence } from "../../../../../scripts/v3-parity-proofs.ts";
 
 const file = (rows: ReadonlyArray<string>) =>
     [
@@ -274,5 +276,62 @@ describe("--require-proof, a title a template gives", () => {
         expect(templatedTitleOf(file, "a bearer key sends what 2.2.2 sent")).toBe(false);
         expect(templatedTitleOf(file, " sends what 2.2.2 sends")).toBe(false);
         expect(templatedTitleOf(file, "plain")).toBe(false);
+    });
+});
+
+describe("the parity control index", () => {
+    const entries = rowsIn(
+        file([
+            "| `Thing` | `unit/test.test.ts`, `typecheck/test.ts` | client | done |",
+            "| `Thing`, alternate | `unit/test.test.ts` | client | done |",
+        ]),
+    );
+    const digest = "a".repeat(64);
+    const changed = "b".repeat(64);
+    const metadata = [
+        `parity-proofs\t1\t${"1".repeat(40)}`,
+        `file\t1\tpackages/sdk/src/Thing.ts\t${digest}`,
+        `file\t2\tpackages/tests/surrealdb/unit/test.test.ts\t${digest}`,
+        `file\t3\tpackages/tests/surrealdb/typecheck/test.ts\t${digest}`,
+    ];
+    const runtime = `proof\t["export","Thing",""]\truntime\toriginal\t1\t${changed}\t1\t2\t2:9:2\treturns the expected result`;
+    const types = `proof\t["export","Thing",""]\ttype\tstronger\t1\t${changed}\t1\t3\t3:5:1\tTS2322`;
+    const alternate = runtime.replace('"Thing",""', '"Thing","alternate"');
+    const fingerprints = new Map([
+        ["packages/sdk/src/Thing.ts", digest],
+        ["packages/tests/surrealdb/unit/test.test.ts", digest],
+        ["packages/tests/surrealdb/typecheck/test.ts", digest],
+    ]);
+    const read = (...proofs: string[]) =>
+        proofEvidence(entries, [...metadata, ...proofs].join("\n"), proofPattern, fingerprints);
+    test("refuses an absent or stale source or proof at unchanged row counts", () => {
+        const text = [...metadata, runtime, types, alternate].join("\n");
+        for (const name of fingerprints.keys()) {
+            const changedFiles = new Map(fingerprints);
+            changedFiles.delete(name);
+            const failures = () => proofEvidence(entries, text, proofPattern, changedFiles);
+            expect(failures().map((p) => p.message)).toEqual([expect.stringContaining(name)]);
+            changedFiles.set(name, changed);
+            expect(failures().map((p) => p.message)).toEqual([expect.stringContaining(name)]);
+        }
+    });
+    test("covers each variant and every required side independently", () => {
+        expect(read(runtime, types, alternate)).toEqual([]);
+        expect(
+            read(runtime, alternate).some((p) => p.message.includes("missing parity proof")),
+        ).toBe(true);
+        expect(read(runtime, types)).not.toEqual([]);
+        expect(read(runtime, types, alternate, alternate)).not.toEqual([]);
+    });
+    test("rejects a different proof, failure kind, unchanged source or wrong restoration", () => {
+        for (const wrong of [
+            types.replace("3:5:1", "2:5:1"),
+            types.replace("TS2322", "a runtime test"),
+            types.replace(changed, digest),
+            types.replace("\t1\t3\t", "\t2\t3\t"),
+            types.replace("\t3\t3:5:1", "\t2\t2:5:1"),
+            types.replace("3:5:1", "3:0:1"),
+        ])
+            expect(read(runtime, wrong, alternate)).not.toEqual([]);
     });
 });

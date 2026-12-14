@@ -33,6 +33,18 @@ type Paths = {
 };
 
 const api = db.api<Paths>();
+
+/** Keep the method and its path together, even when another path admits GET. */
+const writes = db.api<{
+    "/delete": { delete: [] };
+    "/patch": { patch: [User, User] };
+    "/trace": { trace: [] };
+}>();
+export const methodsByPath = [
+    writes.delete("/delete"),
+    writes.patch("/patch", { body: { name: "Ada" } }),
+    writes.trace("/trace"),
+];
 declare const needsService: Schema.ConstraintDecoder<unknown, { readonly service: true }>;
 const loose = db.api();
 

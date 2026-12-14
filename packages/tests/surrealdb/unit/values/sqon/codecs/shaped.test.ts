@@ -279,6 +279,7 @@ describe("presence", () => {
     });
 
     test("a one-bit column clear is NULL when it may be null, and absent when it may be absent", () => {
+        expect(MAY_BE_NULL).toBe(0b10);
         expect(states(0b1001).nullable).toBe(null);
         expect(Object.hasOwn(states(0b0101), "optional")).toBe(false);
     });

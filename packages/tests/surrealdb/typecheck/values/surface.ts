@@ -183,6 +183,10 @@ export function codecOptions(): void {
     holds<Equals<CborCodecOptions["version"], 1 | 2 | undefined>>();
     holds<Equals<CborCodecOptions["valueEncodeVisitor"], Visitor>>();
     holds<Equals<CborCodecOptions["valueDecodeVisitor"], Visitor>>();
+    holds<Equals<CborCodecOptions["useNativeDates"], boolean | undefined>>();
+    holds<Equals<ShapedCodecOptions["useNativeDates"], boolean | undefined>>();
+    holds<Equals<ShapedCodecOptions["valueEncodeVisitor"], Visitor>>();
+    holds<Equals<ShapedCodecOptions["valueDecodeVisitor"], Visitor>>();
     // A shaped codec speaks cbor.2, so it takes no version
     holds<
         Equals<

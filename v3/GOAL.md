@@ -201,7 +201,34 @@ The conformance gate compares the runner report against the cases selected from 
 
 Use `new Float(2)` to bind 2.0 and `preserveIntegralFloats` to distinguish such floats from integers on read with CBOR. The default decoder retains its numeric result. Decision 26 records the wire contract. The four alpha.7 exceptions now pass with the original scenarios. Across WebSocket and HTTP, 3.3.5 passes 89 cases and skips 59. Both 4.0.2 and 4.2.0-nightly+20261212.a143c72 pass 91 and skip 57. The list of expected failures is empty. The pinned runner can time out starting its separate restricted server on a busy host. A startup timeout still fails the gate.
 
-**3.0.0-alpha.10 candidate.** The SDK exposes the execution target of typed Effect hooks and lets an adapter recognize an existing transaction scope. A nested session call still targets the session. Live scalar and fetched subscriptions report a gap after reconnect, before any new data. Compound record keys use the native spelling for nested records. The Node wrapper has a separate scoped storage release check. Browser worker tests cover OPFS locking and recovery, class identity, pressure and cancellation.
+**3.0.0-alpha.11 candidate.** Keep the earlier results below as history.
+This release aligns the Node and WebAssembly wrappers at 4.2.0. Their
+native modules still have separate version numbers. Interrupted worker
+startup terminates the worker. An application can supervise a Node open
+in a separate scope and observe release even after the caller leaves.
+An opt-in HTTP service enforces a per-query encoded byte limit.
+
+| Check | Current evidence and rerun |
+| --- | --- |
+| 1 | Regenerate the Bun 1.4.5 lock with the hoisted workspace layout. Run `bun ci`, `qc`, all six builds, `qts`, `qts:unbuilt`, `qts:expo` and the CI type project. `validate:versions` now checks matching wrapper releases again. |
+| 2 | `v3:target` checks the positive and negative programs against the built package. |
+| 3 | `v3:imports` and `v3:rules` check the floor. A separate CI job installs Effect 4.2.1 without saving it and repeats the gates. |
+| 4 | `v3:types` and `v3:types:built` cover all four entries. The SDK build also compares actual and declared runtime values in both directions. See [TRACE.md](TRACE.md). |
+| 5 | `v3:unit`, including the machine properties, startup races, telemetry, wrong connection controls and malformed input. The standalone CBOR limitation is documented in [the client guide](../packages/sdk/README.md#exact-cbor-strings). |
+| 6 | Run `test` on the workflow server matrix and `test:node` and `test:wasm` against their own engines. Review every exclusion against the actual capability. |
+| 7 | `test:conformance` checks HTTP and WS. Keep all requested cases, including skipped cases, in the denominator. |
+| 8 | `v3:parity` covers 846 parts in 848 rows, 651 retained and 197 removed, with zero pending. All 936 witnesses are recorded in [the index](PARITY-PROOFS.md). `v3:defects` checks the 48 historical defects. |
+| 9 | The pushed-source `v3:link` gate needs the integration commit. Verify Node 22.19.0 ESM and CommonJS separately from the built Git packages. |
+| 10 | [SIZE.md](SIZE.md) and [SPEED.md](SPEED.md) retain the historical baselines and the paired alpha.10 comparison. |
+| 11 | Run the Node, Bun, Chromium, workerd, Deno and WASM jobs. The Expo typecheck and iOS bundle validate compilation only. No device runtime is claimed. |
+| 12 | `v3:migrating` covers 692 distinct names. The guide and [executable fixture](../packages/tests/surrealdb/integration/client/migrating.test.ts) cover frozen options, both entries and record operations. |
+| 13 | The old resolution failure is fixed. Remove unused tools, rebuild Agent Memory, export the Expo iOS bundle, verify the wrapper manifests and review the remaining limits in [TRACE.md](TRACE.md). |
+| 14 | The fixture installs the built rc.9 mapper. Its two isolated projects require `--runExternalCode`. Exercise binding refusals, declared throws, standalone decode, an acknowledged write outcome and rollback in a live transaction. |
+
+Release acceptance still requires hosted checks on the selected source,
+post-squash linking and verified Git packages.
+
+**Release 3.0.0-alpha.10.** The SDK exposes the execution target of typed Effect hooks and lets an adapter recognize an existing transaction scope. A nested session call still targets the session. Live scalar and fetched subscriptions report a gap after reconnect, before any new data. Compound record keys use the native spelling for nested records. The Node wrapper has a separate scoped storage release check. Browser worker tests cover OPFS locking and recovery, class identity, pressure and cancellation.
 
 For the Chromium integration suite on Linux install OpenSSL and `certutil` from `libnss3-tools`. Use Node 22.19.0 or later and `SURREAL_CHROMIUM_HTTP2=1 bun run v3:runtime:chromium:suites integration`. The per-run certificate is trusted only inside a temporary profile. The runner checks both missing files and obsolete exclusions. Run `bun run v3:runtime:chromium:suites unit` separately. The two historical header findings now have explicit tests of what each route can return. React Native device execution remains unverified.
 

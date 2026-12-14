@@ -150,6 +150,7 @@ describe("BigDecimal and Regex", () => {
 
     test("a regex escapes its slashes", () => {
         expect(new Regex("a/b").toString()).toBe("/a\\/b/");
+        expect(new Regex("a/b/c").toString()).toBe("/a\\/b\\/c/");
         expect(new Regex("^a+$").toRegExp().test("aaa")).toBe(true);
     });
 });

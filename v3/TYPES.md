@@ -85,6 +85,8 @@ A program that uses a live query needs `Capability.Live`. Over HTTP nothing prov
 
 An operation can need a capability and also depend on the server's version. Then it has the capability in R and `SurrealUnsupportedFeatureError` in E.
 
+For the optional HTTP body grant, `await SurrealClient.connect(HttpQueryBudget.layer(url))` allows `client.runEffect(HttpQueryBudget.send(request))`. The same call on a client made with `await SurrealClient.connect(url)`, a WebSocket client or an engine client fails at compile time. `HttpQueryBudget.layer("ws://localhost:8000")` also fails. Only the opt-in layer gains the extra service. Supplying another client's grant, another endpoint service or another client fails at run time with `SurrealUsageError` and `other-connection` before dispatch.
+
 **Stops at three things.**
 - What depends on the server's version is known only after connecting, and stays a run-time error.
 - The type proves that some transport in the context has the capability. It does not prove that it is the same connection as the client. A program that provides two transports can pair one's client with the other's capability. The operation checks this when it runs and fails with `SurrealUsageError` before anything is sent.

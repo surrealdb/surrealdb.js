@@ -72,6 +72,13 @@ describe("reading a trace off the wire", () => {
     });
 
     test("the kinds asked for are in the server's order, once each, and none asks for all", () => {
+        expect(TRACE_KINDS).toEqual([
+            "relations",
+            "references",
+            "links",
+            "variables",
+            "subscriptions",
+        ]);
         expect(traceKindsOf([])).toEqual([...TRACE_KINDS]);
         expect(traceKindsOf(["links", "relations", "links"])).toEqual(["relations", "links"]);
     });

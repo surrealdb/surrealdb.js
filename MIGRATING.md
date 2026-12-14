@@ -7,7 +7,7 @@
 - **The Effect API** (`surrealdb`). Every operation returns an `Effect` or a `Stream`, the client is a service, and you connect by building a layer.
 - **The Promise facade** (`surrealdb/promise`). The same operations return native Promises and async iterables. Each Promise's type names the errors it can reject with. A rejection is the same error instance the core fails with, so `instanceof` and `_tag` both work.
 
-The entries are `surrealdb` and `surrealdb/promise`, beside `surrealdb/schema` and `surrealdb/testing`; the 2.x API is gone. Each example in this guide is compiled by `packages/tests/surrealdb/typecheck/promise/migrating.ts`, under the same heading.
+The entries are `surrealdb` and `surrealdb/promise`, alongside `surrealdb/schema` and `surrealdb/testing`. The 2.x API is gone. The examples are fragments for the matching API. See `packages/tests/surrealdb/typecheck/promise/migrating.ts` for imports, schema definitions and the surrounding functions. Run each Effect with a matching layer and close each Promise client after awaiting its last operation.
 
 This guide maps every 2.x call in [`v3/PARITY.md`](v3/PARITY.md): each function, method and option, and each type. The test files have their rows there. `bun run v3:migrating` fails when a row of `v3/PARITY.md` has no line here.
 
@@ -78,10 +78,10 @@ const configured = Surreal.layerConfig({
 await using db = await SurrealClient.connect(configured);
 ```
 
-An option the URL form does not have, such as the heartbeat, is set on the transport's layer, and the facade's layer form takes that layer:
+The URL form accepts transport settings in `transport`, including the WebSocket heartbeat. You can also pass the composed transport and client layers directly to the facade.
 
 ```ts
-SurrealClient.connect(
+await using db = await SurrealClient.connect(
     Layer.provideMerge(
         Surreal.layer({ namespace: Namespace("app") }),
         WebSocketTransport.layer("ws://127.0.0.1:8000/rpc", {
@@ -102,9 +102,10 @@ SurrealClient.connect(
 | `Surreal#health` | `db.health` | `db.health()` | done |
 | `Surreal#version` | `db.version` | `db.version()` | done |
 | `Surreal#isFeatureSupported` | `db.supports(feature)`, by 2.2.2's version gates. A call the server's version cannot make fails with `SurrealUnsupportedFeatureError`; what a transport cannot do is a capability (decision 30) | `db.supports(feature)` | done |
-| `Surreal#import`, `SurrealRequestScope#import` | `db.import(text)`: text, bytes, a `Blob` or a `ReadableStream`, under `Capability.Transfer` (WebSocket, HTTP and the embedded engines). Statements that failed are `SurrealImportError`. `SurrealRequestScope#import` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.import(text)` | done |
-| `Surreal#export`, `SurrealRequestScope#export` | `db.export({ tables: ["person"] })`, the text, under `Capability.Transfer`. `SurrealRequestScope#export` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.export({ tables: ["person"] })` | done |
-| `Surreal#exportModel`, `SurrealRequestScope#exportModel` | `db.exportModel({ name, version })`, the bytes, under `Capability.Endpoints`. `SurrealRequestScope#exportModel` is removed: the scope's signal is an interruption of the call's fiber (decision 9) | `db.exportModel({ name, version })` | done |
+| `Surreal#import` | `db.import(text)`: text, bytes, a `Blob` or a `ReadableStream`, under `Capability.Transfer` (WebSocket, HTTP and the embedded engines). Statements that failed are `SurrealImportError` | `db.import(text)` | done |
+| `Surreal#export` | `db.export({ tables: ["person"] })`, the text, under `Capability.Transfer` | `db.export({ tables: ["person"] })` | done |
+| `Surreal#exportModel` | Deprecated. `db.exportModel({ name, version })` and `exportModelStream` require a compatible server with SurrealML and `Capability.Endpoints`. [SurrealDB 4.0 removed SurrealML](https://surrealdb.com/docs/operate/upgrading/3x-to-4x#surrealml-is-removed). | Both forms are deprecated here too. On 4.x the SDK refuses before sending. | done |
+| `SurrealRequestScope#import`, `SurrealRequestScope#export`, `SurrealRequestScope#exportModel` | Interrupt the fiber running the operation on the client (decision 9). | Pass `signal` to the client operation. | removed |
 | `createRemoteEngines` | Removed: a transport is a layer chosen in code (decision 15) | The URL form chooses it by the scheme | removed |
 | `@surrealdb/node.createNodeEngines` | `Layer.provideMerge(Surreal.layer(config), NodeEngine.layer({ storage }))`, from `@surrealdb/node` | `SurrealClient.connect` of that layer | done |
 | `@surrealdb/node.engineVersion` | `NodeEngine.version` | `db.runEffect(NodeEngine.version)` | done |
@@ -132,14 +133,17 @@ SurrealClient.connect(
 | `ConnectOptions.retry`, `RetryOptions.*` | `Effect.retry` around the call, with a `Schedule`. A conflict is repeated for an atomic unit only: `retryConflicts` (decision 37) | `retryConflicts` on `transaction` and `withTransaction`; a loop of the caller's own otherwise | removed |
 | `DriverOptions.websocketImpl` | `dial` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
 | `DriverOptions.fetchImpl`, `FetchOptions.*` | `fetch` in `HttpTransport.layer`'s options. Your own `fetch` sets what it needs on each request | The layer form of `connect` | done |
-| `DriverOptions.codecs`, `codecOptions`, `shaped` | `codecs` in the transport's options | The layer form of `connect` | done |
+| `DriverOptions.codecs`, `DriverOptions.shaped` | Supply codec instances in the transport's `codecs` option, including `codecs.shaped` when needed. | Use `transport.codecs` or pass a layer. | done |
+| `DriverOptions.codecOptions` | Configure each codec when constructing it. | The same | removed |
 | `DriverOptions.streaming` | `queryRows`, which needs `Capability.Streaming` | `queryRows` | removed |
-| `DriverOptions.engines`, `DriverOptions.fetchOptions` | `engines` is removed: an engine is a transport's layer, chosen in code (decisions 15 and 34). `fetchOptions` is the `fetch` option of `HttpTransport.layer` | The same | done |
+| `DriverOptions.engines` | Choose an engine's transport layer in code (decisions 15 and 34). | Pass that layer to `connect`. | removed |
+| `DriverOptions.fetchOptions` | Supply a `fetch` function to `HttpTransport.layer` that applies the options to each request. | Use `transport.fetch` or pass the layer. | done |
 
 ## Sessions and authentication
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
+| `SurrealSession` | `Session` | `PromiseSession<S>` for a helper, `PromiseSessionHandle<S>` for a session you can close | done |
 | `Surreal#newSession` | `db.newSession(options)`, in a `Scope`; needs `Capability.Sessions` | `await db.newSession(options)`, closed with `close()` or `await using` | done |
 | `Surreal#closeSession`, `SurrealSession#closeSession` | Leave the scope `newSession` ran in. A later call fails with `SurrealUsageError`, reason `session-closed` | `session.close()` | done |
 | `SurrealSession#Symbol.asyncDispose` | Leaving the scope | `await using session = await db.newSession()` | removed |
@@ -161,19 +165,25 @@ SurrealClient.connect(
 | `SurrealSession#withSignal`, `SurrealRequestScope#withSignal` | Interruption | `{ signal }` on each call | removed |
 | `SurrealQueryable#auth` | `auth({ decoder })`: the session's `$auth` record | `await db.auth(options?)` | done |
 
+A new session starts independently. Select both the namespace and the database. On a server requiring sign-in, pass its own provider. The examples use `credentials` for the same local username and Redacted password as the connection example. To inherit the current selection, variables and authentication, use `fork`.
+
 ```ts
 // Effect
 Effect.scoped(
     Effect.gen(function* () {
         const db = yield* Surreal;
-        const other = yield* db.newSession({ database: Database("b") });
+        const other = yield* db.newSession({
+            namespace: Namespace("app"),
+            database: Database("b"),
+            auth: Auth.provider(Effect.succeed(credentials)),
+        });
         yield* other.set("tenant", "b");
         return yield* other.query("RETURN $tenant");
     }),
 );
 
 // Promise
-await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b") });
+await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b"), auth: () => credentials });
 await other.set("tenant", "b");
 await other.query("RETURN $tenant");
 ```
@@ -187,14 +197,18 @@ const tenantOf = Effect.flatMap(Effect.service(Surreal), (surreal) => surreal.qu
 Effect.scoped(
     Effect.gen(function* () {
         const db = yield* Surreal;
-        const other = yield* db.newSession({ namespace: Namespace("app"), database: Database("b") });
+        const other = yield* db.newSession({
+            namespace: Namespace("app"),
+            database: Database("b"),
+            auth: Auth.provider(Effect.succeed(credentials)),
+        });
         yield* other.set("tenant", "b");
         return yield* tenantOf.pipe(Surreal.withSession(other));
     }),
 );
 
 // Promise
-await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b") });
+await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b"), auth: () => credentials });
 await other.set("tenant", "b");
 await other.runEffect(tenantOf);
 ```
@@ -360,7 +374,7 @@ With `retryConflicts`, the body runs again in a new transaction. Enable it only 
 | `SurrealTransaction#withSignal`, `TransactionOptions.signal` | Removed: interruption | `{ signal }` | removed |
 | `SurrealSession#transaction`, `SurrealRequestScope#transaction` | `transaction(queries, { retryConflicts })`: one request wrapped in `BEGIN` and `COMMIT`, which works over HTTP | `await db.transaction(queries, options)` | done for the session |
 | `TransactionOptions.retry` | `retryConflicts`, a `Schedule` of conflicts | The same | done |
-| `TransactionOptions.requestTimeout` | Removed: the client's `requestTimeout` covers every call of a transaction (decision 19). A limit on the whole transaction is `Effect.timeout` around it, which interrupts the body and cancels the transaction; more time, or none, is `Surreal.withRequestTimeout`, piped to the batch of `transaction([...])`, to `withTransaction`, whose wait for a connection and `begin` read it, or to one call of its body | `{ timeout }` or `{ signal }` on `withTransaction` | removed |
+| `TransactionOptions.requestTimeout` | Apply `Surreal.withRequestTimeout(limit)` to `transaction`, `withTransaction` or a call in its body. This replaces the per-request deadline. Use `Effect.timeout` for a time limit on the whole operation. | Pass `{ requestTimeout: limit }` to `transaction` or `withTransaction`. A separate `timeout` or `signal` can stop waiting earlier. | done |
 | `TransactionOptions.as` | Removed: a call has no identity of its own. Sign a session in as the other identity, `fork` then `signin`, and run `withTransaction` on it; over HTTP, a client of its own with that identity's `auth` | The same, with `fork()` and `signin()` | removed |
 | `isRetryableConflict` | `isTransactionConflict` | `isTransactionConflict` | done |
 
@@ -455,9 +469,13 @@ Each error says whether the request reached the server: `deliveryOf(error)` is `
 | `ResponseError` | Removed: a deprecated alias of `ServerError` | removed |
 | `PublishError` | Removed: there is no event publisher | removed |
 | `UnsuccessfulApiError` | `SurrealUnsuccessfulApiError`, with `path`, `method`, `status`, `headers` and `body` | done |
-| `parseRpcError`, `RpcErrorObject`, `RpcErrorCause` | `parseRpcError` and `RpcErrorObject` are removed: the client reads the server's errors into their tags itself (decision 25). `RpcErrorCause` is exported as the wire's shape, and the chain it carries is the error's `cause`, a read-only `ServerErrorCause` with its own `cause` | done |
+| `parseRpcError`, `RpcErrorObject` | The transport turns server reports into tagged errors internally (decision 25). | removed |
+| `RpcErrorCause` | The wire cause type remains exported. The error's `cause` is a read-only `ServerErrorCause` with its own cause chain. | done |
 | `ImportError` | `SurrealImportError`: `failures`, the first hundred, and `failed`, the count | done |
-| `UnexpectedConnectionError`, `MissingNamespaceDatabaseError`, `InvalidSessionError`, `SurrealSqonError` | `SurrealConnectError`, whose `cause` is what failed; `MissingNamespaceDatabaseError` removed, since a record sign-in's `Credentials` require a namespace and a database by type (decision 27), and a system user's or a bearer key's sign-in that names a database without its namespace fails with `SurrealEncodeError` on the path `namespace`, unsent; `SurrealUsageError` with `reason: "session-closed"`; `SurrealEncodeError` for a value the wire check refuses, and `SurrealProtocolError` `unreadable-frame` for a frame the codec cannot read | done |
+| `UnexpectedConnectionError` | `SurrealConnectError` carries the original failure in `cause`. | done |
+| `MissingNamespaceDatabaseError` | Record credentials require the namespace and database (decision 27). For a system user or bearer key, a database without a namespace fails before sending with `SurrealEncodeError` at `namespace`. | removed |
+| `InvalidSessionError` | `SurrealUsageError` with `reason: "session-closed"` | done |
+| `SurrealSqonError` | `SurrealEncodeError` for a refused value or `SurrealProtocolError` with `reason: "unreadable-frame"` for a frame the codec cannot read | done |
 
 ## Functions and values
 
@@ -664,7 +682,7 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `Codecs` | Removed: 2.2.2's map of codec factories. `transport.codecs` takes the codecs themselves: `cbor`, `cbor2` and `shaped` (decision 15) | removed |
 | `Engines` | Removed: an engine is a transport layer chosen in code (decisions 15 and 34) | removed |
 | `DataStream` | The same type, as 2.2.2 has it | done |
-| `QueryType` | Removed: a `LIVE` and a `KILL` are built by `live` itself, and nothing else tells queries apart (decision 13) | removed |
+| `QueryType` | The type of `StatementResult.type` remains `"live"`, `"kill"` or `"other"`. Both entries report it through `queryStatements`. | done |
 | `RetryValue` | Removed: a caller repeats a call with `Effect.retry`; the SDK repeats only what it made atomic (decision 37) | removed |
 | `CodecRegistry` | Removed: 2.2.2's map of codec factories. `transport.codecs` takes the codecs themselves: `cbor`, `cbor2` and `shaped` (decision 15) | removed |
 | `SurrealProtocol` | Removed: a transport is a layer (decision 15), and its address type says which protocol it speaks (decision 34) | removed |
@@ -747,10 +765,10 @@ A 2.x getter of a server error is a case of the 3.0 error's `details`, a union t
 
 ## Writing a helper over the facade
 
-A client's type holds what its layer provided: `SurrealClient<Capability.All>` over WebSocket and `SurrealClient<never>` over HTTP. Neither is a subtype of the other, because a call whose capability is missing is not callable. So a helper that takes any client is generic in what it was given:
+A client's type holds what its layer provided: `SurrealClient<Capability.All>` over WebSocket and `SurrealClient<Capability.Endpoints | Capability.Transfer>` over HTTP. Neither is a subtype of the other, because a call whose capability is missing is not callable. So a helper that takes any client is generic in what it was given:
 
 ```ts
-const tenant = <S>(db: PromiseSession<S>) => db.query("RETURN $tenant");
+const tenant = <S,>(db: PromiseSession<S>) => db.query("RETURN $tenant");
 ```
 
 A program in the Effect API runs with the client's services through `db.runEffect(program)`. It may need `Surreal` and what the layer provided, and nothing else.
@@ -758,7 +776,7 @@ A program in the Effect API runs with the client's services through `db.runEffec
 A session has the same `runEffect`, and its program's `Surreal` is that session, as inside the core's `Surreal.withSession(session)`. So a library whose core is Effect, with a Promise API for its own users, runs its programs on whatever client or session its user passes in, with the same `signal`, `timeout` and `requestTimeout` as any other call:
 
 ```ts
-const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
+const rowsOf = <S,>(db: PromiseSession<S>, table: Table, options?: CallOptions) =>
     db.runEffect(
         Effect.flatMap(Effect.service(Surreal), (surreal) => surreal.select(table)),
         options,

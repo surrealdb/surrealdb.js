@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { CancelledError, ConnectionError, errorFromResponse } from "./errors.js";
 import { idempotencyKey } from "./idempotency.js";
 import { backoffSchedule, shouldRetry } from "./retry.js";
@@ -208,7 +209,7 @@ export class Transport {
         const headers: Record<string, string> = {
             Accept: accept,
             Authorization: `Bearer ${this.apiKey}`,
-            "User-Agent": `surrealdb-memory-js/${import.meta.env.VERSION}`,
+            "User-Agent": `surrealdb-memory-js/${version}`,
         };
         // Wire constant, not branding: the service matches this header name exactly and
         // its CORS allowlist carries only this spelling. It stays until the service renames it.

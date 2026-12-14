@@ -52,7 +52,11 @@ native 4.0.0, 4.0.2 and 4.1.0. To identify the running engine, call
 | `indxdb://notes` | Dedicated worker on the tested 4.x engines | Older spelling for that same OPFS database |
 
 From a page, use `WasmEngine.layerWorker` for persistent storage. It starts
-a dedicated worker. `WasmEngine.layerLocal` runs in the current thread. It
+a dedicated worker. From wrapper 4.2.0, interrupting the layer while the
+worker is still opening terminates that worker. There is no automatic
+startup deadline. Set a timeout or pass an abort signal to the caller.
+After the handshake the ordinary close timeout applies.
+`WasmEngine.layerLocal` runs in the current thread. It
 can open an OPFS store if the caller is already in a dedicated worker.
 Opening a persistent store directly on the page fails with
 `SurrealConnectError`. These 4.x results do not establish the behavior of a

@@ -70,7 +70,9 @@ export interface SqlExportOptions {
     readonly v3?: boolean;
 }
 
-/** The model `exportModel` writes out, by its name and version. */
+/** The model `exportModel` writes out, by its name and version.
+ * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+ */
 export interface MlExportOptions {
     readonly name: string;
     readonly version: string;
@@ -100,7 +102,9 @@ export interface TransferOptions {
 /** What `export` takes: what to write out, and its progress. */
 export type ExportOptions = SqlExportOptions & TransferOptions;
 
-/** What `exportModel` takes: the model, and its progress. */
+/** What `exportModel` takes: the model, and its progress.
+ * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+ */
 export type ModelExportOptions = MlExportOptions & TransferOptions;
 
 /**
@@ -510,11 +514,15 @@ export interface Transfer {
     readonly exportStream: (
         options?: SqlExportOptions,
     ) => Stream.Stream<Uint8Array, ExportFailure, Capability.Transfer>;
-    /** A SurrealML model's bytes, streamed: 2.2.2's `exportModel().raw()`. */
+    /** A SurrealML model's bytes, streamed: 2.2.2's `exportModel().raw()`.
+     * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+     */
     readonly exportModelStream: (
         options: MlExportOptions,
     ) => Stream.Stream<Uint8Array, ModelExportFailure, Capability.Endpoints>;
-    /** A SurrealML model's bytes. */
+    /** A SurrealML model's bytes.
+     * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+     */
     readonly exportModel: (
         options: ModelExportOptions,
     ) => Effect.Effect<Uint8Array, ModelExportFailure, Capability.Endpoints>;

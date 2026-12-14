@@ -108,7 +108,7 @@ function report(samples, count) {
         `### Mapper comparison · ${process.version} · ${count} pairs per size`,
         "Median / p95 / relative scaled MAD. Cold includes import. Peak RSS covers the whole process.",
         "",
-        "| Files | Metric | rc.2 | rc.7 | Median change | Limit | Review |",
+        "| Files | Metric | rc.2 | rc.9 | Median change | Limit | Review |",
         "|---:|---|---:|---:|---:|---:|---|",
     ];
     let review = false;
@@ -126,7 +126,7 @@ function report(samples, count) {
         };
         for (const [metric, limit] of Object.entries(limits)) {
             const a = stats(rows.map((row) => row.rc2[metric]));
-            const b = stats(rows.map((row) => row.rc7[metric]));
+            const b = stats(rows.map((row) => row.rc9[metric]));
             const change = b.middle / a.middle - 1;
             const noisy = Math.max(a.spread, b.spread) > 0.25;
             const reason = [change > limit ? "over limit" : "", noisy ? "noisy" : ""]
@@ -158,12 +158,12 @@ function compare(root, baseline) {
     };
     // The source at the upstream rc.2 tag still carries its original 0.1.0 manifest.
     const rc2 = isolate("rc2", baseline, "0.1.0");
-    const rc7 = isolate("rc7", join(fixture, "node_modules/effect-surrealkit"), "1.0.0-rc.7");
+    const rc9 = isolate("rc9", join(fixture, "node_modules/effect-surrealkit"), "1.0.0-rc.9");
     const samples = [];
     for (let pair = 1; pair <= 20; pair++) {
         for (const size of sizes) {
             const row = { pair, size };
-            for (const [key, mapper] of Object.entries(pair % 2 ? { rc2, rc7 } : { rc7, rc2 }))
+            for (const [key, mapper] of Object.entries(pair % 2 ? { rc2, rc9 } : { rc9, rc2 }))
                 row[key] = sample(mapper, size);
             samples.push(row);
             console.log(JSON.stringify(row));

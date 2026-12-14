@@ -114,10 +114,11 @@ describe("a .surql file through effect-surrealkit's content mapper (check 14)", 
             [[undefined, undefined, [42]], 3],
         ] as const) {
             const exit = await Effect.runPromiseExit(names.decode(results));
-            // Kit cannot rule out writes for this file. Preserve its warning against retry.
+            // Decoding supplied data has no execution or commit to report.
             expect(failure(exit)).toMatchObject({
-                _tag: "StatementWriteOutcomeError",
-                cause: { _tag: "StatementDecodeError", slot, committed: true },
+                _tag: "StatementDecodeError",
+                slot,
+                committed: false,
             });
         }
     });
@@ -134,6 +135,29 @@ describe("a .surql file through effect-surrealkit's content mapper (check 14)", 
             _tag: "StatementWriteOutcomeError",
             cause: { _tag: "StatementDecodeError", slot: 3, committed: true },
         });
+    });
+
+    test("a mapped decode failure inside a transaction stays provisional and rolls back", async () => {
+        const exit = await run(
+            Effect.gen(function* () {
+                const db = yield* Surreal;
+                const failed = yield* Effect.exit(
+                    db.withTransaction((tx) =>
+                        Effect.andThen(
+                            tx.query("UPDATE person:ada SET name = 42"),
+                            tx.execute(names, { min: 30 }),
+                        ),
+                    ),
+                );
+                expect(failure(failed)).toMatchObject({
+                    _tag: "StatementDecodeError",
+                    slot: 3,
+                    committed: false,
+                });
+                return yield* db.query("SELECT VALUE name FROM person:ada");
+            }),
+        );
+        expect(exit).toEqual(Exit.succeed([["Ada"]]));
     });
 
     test("execute classifies the declared THROW", async () => {

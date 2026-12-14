@@ -109,6 +109,48 @@ The two exits keep the request outcome separate from the storage outcome.
 Check both. A successful release means the native `free()` completed. Other
 processes can still compete for the directory.
 
+### Bounding the wait for startup
+
+A native open can take longer than a request deadline. If waiting must be
+interruptible, give `ownedNodeStorage` a second argument, a dedicated application
+scope for startup work. Keep this scope separate from the observer and the
+client. The owning application must retain it until every outstanding native
+acquisition settles.
+
+```ts
+import { ownedNodeStorage } from "@surrealdb/node";
+import { Effect, Layer, Scope } from "effect";
+import { Surreal } from "surrealdb";
+import { SurrealClient } from "surrealdb/promise";
+
+async function connect(startup: Scope.Scope, observer: Scope.Scope) {
+    const owner = await Effect.runPromise(
+        Scope.provide(ownedNodeStorage({ storage: "surrealkv://demo" }, startup), observer),
+    );
+    const result = await SurrealClient.connect(
+        Surreal.layer().pipe(Layer.provideMerge(owner.layer)),
+        { timeout: 1500 },
+    ).then(
+        client => ({ ok: true as const, client }),
+        cause => ({ ok: false as const, cause }),
+    );
+    return { result, owner };
+}
+```
+
+Create both scopes at application startup. If the connection succeeds,
+close the client when its work finishes. While the native connect
+is pending, a timeout or abort ends the caller's wait. After acquisition,
+including notification setup, the ordinary shutdown budget still applies.
+A native call already in progress can still hold a file lock. The supervisor releases a late result exactly once. Wait for
+`owner.awaitReleased("5 seconds")` before reusing the directory. On
+`pending`, keep the observer and check again. Close the observer after
+handling the receipt, then close the startup scope during application
+shutdown. Closing the startup scope joins native work and can wait without
+a deadline if the addon never answers. A closed startup scope, or using the
+observer itself as the startup scope, refuses the acquisition before opening
+the store. The original one-argument form retains its original wait behavior.
+
 ### Shutdown and storage
 
 `db.close()` ends client dispatch and never rejects. An interrupted caller can

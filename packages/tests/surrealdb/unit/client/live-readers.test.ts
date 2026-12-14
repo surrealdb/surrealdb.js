@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber, Stream } from "effect";
+import { LiveQueryId } from "../../../../sdk/src/Brand.ts";
 import type { LiveEvent } from "../../../../sdk/src/Live.ts";
 import type { LiveNotification } from "../../../../sdk/src/transport/Transport.ts";
 import { closed, created, person, setup, thenEnd } from "./live-fakes.ts";
@@ -118,7 +119,7 @@ describe("F18: the first event after a restart follows a GAP, whatever the buffe
 });
 
 describe("F19: every reader is given every event, as each iterator of 2.2.2 was", () => {
-    test("two readers each get all six events", async () => {
+    const twoReaders = async (attached: boolean) => {
         const release = Effect.runSync(Deferred.make<void>());
         const six = [1, 2, 3, 4, 5, 6].map(created);
         const { operations, provide } = setup([
@@ -127,7 +128,9 @@ describe("F19: every reader is given every event, as each iterator of 2.2.2 was"
         const seen = await Effect.runPromise(
             provide(
                 Effect.gen(function* () {
-                    const handle = yield* operations.live(person);
+                    const handle = yield* attached
+                        ? operations.liveOf(LiveQueryId("018f0f4e-0000-7000-8000-0000000000aa"))
+                        : operations.live(person);
                     const a = yield* Effect.forkScoped(take(handle.events, 6), {
                         startImmediately: true,
                     });
@@ -141,7 +144,9 @@ describe("F19: every reader is given every event, as each iterator of 2.2.2 was"
             ),
         );
         expect(seen).toStrictEqual({ a: [1, 2, 3, 4, 5, 6], b: [1, 2, 3, 4, 5, 6] });
-    });
+    };
+    test("two readers each get all six events", () => twoReaders(false));
+    test("two readers of an attached query each get all six events", () => twoReaders(true));
 
     test("the first reader is given what came before anyone read; a later one, what comes after", async () => {
         const release = Effect.runSync(Deferred.make<void>());

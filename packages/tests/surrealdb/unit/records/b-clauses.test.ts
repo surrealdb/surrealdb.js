@@ -77,6 +77,9 @@ describe("update and upsert, each way of writing a record", () => {
             "UPSERT ONLY $bind__0 REPLACE $bind__1",
             "UPSERT ONLY $bind__0 PATCH $bind__1",
         ]);
+        expect(got[0]?.bindings).toEqual({ bind__0: ada, bind__1: { name: "Ada" } });
+        expect(got[1]?.bindings).toEqual({ bind__0: ada, bind__1: { age: 37 } });
+        expect(got[2]?.bindings).toEqual({ bind__0: ada, bind__1: { name: "Ada" } });
         expect(got[3]?.bindings).toEqual({
             bind__0: ada,
             bind__1: [{ op: "add", path: "/age", value: 38 }],

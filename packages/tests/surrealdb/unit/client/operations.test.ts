@@ -83,6 +83,8 @@ describe("the SurrealQL of each operation", () => {
             "CREATE $bind__0",
         ]);
         expect(sent(calls[0]).bindings).toEqual({ bind__0: ada, bind__1: content });
+        expect(sent(calls[1]).bindings).toEqual({ bind__0: ada, bind__1: content });
+        expect(sent(calls[2]).bindings).toEqual({ bind__0: person, bind__1: content });
     });
 
     test("insert, delete and relate", async () => {
@@ -100,6 +102,7 @@ describe("the SurrealQL of each operation", () => {
             "RELATE ONLY $bind__0->$bind__1->$bind__2",
             "RELATE ONLY $bind__0->$bind__1->$bind__2 CONTENT $bind__3",
         ]);
+        expect(sent(calls[0]).bindings).toEqual({ bind__0: person, bind__1: [{ name: "Ada" }] });
     });
 
     test("relate with a list on either side makes many edges: no ONLY, each list bound whole (ruling 11)", async () => {
@@ -629,6 +632,10 @@ describe("the clauses of each operation (2.2.2's builder methods)", () => {
         expect(got[2]?.bindings).toEqual({
             bind__0: ada,
             bind__1: [{ op: "remove", path: "/age" }],
+        });
+        expect(got[3]?.bindings).toEqual({
+            bind__0: person,
+            bind__1: [{ op: "add", path: "/name", value: "Ada" }],
         });
     });
 

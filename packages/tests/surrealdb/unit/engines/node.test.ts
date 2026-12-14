@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -18,6 +19,7 @@ import {
     SurrealTransport,
 } from "surrealdb";
 import nodePackage from "../../../../node/package.json";
+import { acquireSupervised } from "../../../../node/src-ts/acquire.ts";
 import { NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";
 import { against, engineSuite } from "./suite.ts";
 
@@ -64,6 +66,129 @@ describe("NodeEngine", () => {
         );
         const error = await Effect.runPromise(Effect.flip(owner.awaitReleased(-1)));
         expect(error).toMatchObject({ _tag: "NodeStorageReleaseError", reason: "invalid-timeout" });
+    });
+
+    test("closing the client scope cannot hand a released engine to the caller", async () => {
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                for (const alreadyClosed of [true, false]) {
+                    const startup = yield* Scope.make();
+                    const client = yield* Scope.make();
+                    if (alreadyClosed) yield* Scope.close(client, Exit.void);
+                    const pending = yield* Deferred.make<object>();
+                    const opening = yield* Deferred.make<void>();
+                    const released: object[] = [];
+                    const task = yield* Effect.forkChild(
+                        Scope.provide(
+                            acquireSupervised(
+                                Effect.andThen(
+                                    Deferred.succeed(opening, undefined),
+                                    Deferred.await(pending),
+                                ),
+                                startup,
+                                (resource) =>
+                                    Effect.sync(() => {
+                                        released.push(resource);
+                                    }),
+                            ),
+                            client,
+                        ),
+                    );
+                    if (!alreadyClosed) {
+                        yield* Deferred.await(opening);
+                        yield* Scope.close(client, Exit.void);
+                    }
+                    for (let i = 0; i < 32; i++) yield* Effect.yieldNow;
+                    const ended = task.pollUnsafe();
+                    const resource = {};
+                    yield* Deferred.succeed(pending, resource);
+                    yield* Scope.close(startup, Exit.void);
+                    const result = yield* Fiber.await(task);
+                    expect(Exit.isSuccess(result)).toBe(false);
+                    expect(ended).toBeDefined();
+                    expect(released).toEqual(alreadyClosed ? [] : [resource]);
+                }
+            }),
+        );
+    });
+
+    test("an interrupted client leaves the late acquisition with its supervisor", async () => {
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                for (const success of [true, false]) {
+                    const startup = yield* Scope.make();
+                    const pending = yield* Deferred.make<object, string>();
+                    const opening = yield* Deferred.make<void>();
+                    const held = Effect.andThen(
+                        Deferred.succeed(opening, undefined),
+                        Deferred.await(pending),
+                    );
+                    const released: object[] = [];
+                    const acquire = acquireSupervised(held, startup, (resource) =>
+                        Effect.sync(() => {
+                            released.push(resource);
+                        }),
+                    );
+                    const task = yield* Effect.forkChild(Effect.scoped(acquire));
+                    yield* Deferred.await(opening);
+                    yield* Fiber.interrupt(task);
+                    expect(Exit.hasInterrupts(yield* Fiber.await(task))).toBe(true);
+                    expect(released).toEqual([]);
+                    const resource = {};
+                    if (success) yield* Deferred.succeed(pending, resource);
+                    else yield* Deferred.fail(pending, "refused");
+                    yield* Scope.close(startup, Exit.void);
+                    expect(released.length).toBe(success ? 1 : 0);
+                    if (success) expect(released[0]).toBe(resource);
+                }
+            }),
+        );
+    });
+
+    test("an open that wins the race is released by the client exactly once", async () => {
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const startup = yield* Scope.make();
+                const client = yield* Scope.make();
+                const resource = {};
+                let releases = 0;
+                const acquired = yield* Scope.provide(
+                    acquireSupervised(Effect.succeed(resource), startup, () =>
+                        Effect.sync(() => {
+                            releases++;
+                        }),
+                    ),
+                    client,
+                );
+                expect(acquired).toBe(resource);
+                yield* Scope.close(startup, Exit.void);
+                expect(releases).toBe(0);
+                yield* Scope.close(client, Exit.void);
+                expect(releases).toBe(1);
+            }),
+        );
+    });
+
+    test("an observer cannot be its own supervisor or start work after supervisor close", async () => {
+        await Effect.runPromise(
+            Effect.gen(function* () {
+                const ended = yield* Scope.make();
+                yield* Scope.close(ended, Exit.void);
+                for (const closed of [false, true]) {
+                    const scope = yield* Scope.make();
+                    const owner = yield* Scope.provide(
+                        ownedNodeStorage({ storage: "memory" }, closed ? ended : scope),
+                        scope,
+                    );
+                    const refusal = yield* Effect.flip(Effect.scoped(Layer.build(owner.layer)));
+                    expect(refusal.attempts).toBe(0);
+                    expect((yield* Effect.flip(owner.awaitReleased("1 second"))).reason).toBe(
+                        "not-opened",
+                    );
+                    yield* Scope.close(scope, Exit.void);
+                }
+            }),
+        );
     });
 
     test("a storage owner confirms release before a directory is reused", async () => {

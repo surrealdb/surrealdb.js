@@ -251,6 +251,7 @@ describe("GeometryCollection", () => {
         const coll = new GeometryCollection([point, line]);
         const json = coll.toJSON();
         expect(json.type).toBe("GeometryCollection");
+        expect(json.geometries).toEqual([point.toJSON(), line.toJSON()]);
         expect(json.geometries).toHaveLength(2);
     });
 

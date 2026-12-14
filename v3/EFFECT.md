@@ -137,6 +137,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Effect.uninterruptible`
 - `Effect.uninterruptibleMask`
 - `Effect.void`
+- `Effect.withFiber`
 - `Effect.withSpan`
 - `Effect.withTracer`
 - `Effect.yieldNow`
@@ -318,6 +319,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `SubscriptionRef.make`
 - `SubscriptionRef.set`
 - `Tracer.NativeSpan`
+- `Tracer.Tracer`
 - `Tracer.make`
 - `Types.Equals`
 - `Types.Invariant`

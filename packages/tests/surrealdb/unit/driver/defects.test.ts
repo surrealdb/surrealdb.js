@@ -143,3 +143,42 @@ describe("the register", () => {
         expect(rows.length).toBeGreaterThan(0);
     });
 });
+
+describe("the trace of the structural decisions", () => {
+    const document = (name: string) => readFileSync(resolve(root, "v3", name), "utf8");
+    const decisions = Array.from(
+        document("DECISIONS.md").matchAll(/^\*\*(\d+)\. /gm),
+        (match) => match[1],
+    );
+    const record =
+        document("TRACE.md").split("## The record\n")[1]?.split("## The remediation wave")[0] ?? "";
+    const rows = record.split("\n").filter((line) => /^\| (?:\d+ )?\|/.test(line));
+
+    test("every numbered decision has at least one row", () => {
+        const seen = new Set(rows.map((line) => line.split("|")[1]?.trim()).filter(Boolean));
+        expect(decisions).toHaveLength(38);
+        expect([...seen].sort()).toEqual([...decisions].sort());
+    });
+
+    test("each runtime obligation names a row in the record", () => {
+        const table =
+            document("TYPES.md")
+                .split("## What types do not prove\n")[1]
+                ?.split("## The reviewer")[0] ?? "";
+        const names = Array.from(table.matchAll(/^\| (`[^`]+`) \|/gm), (match) => match[1] ?? "");
+        expect(names).toHaveLength(22);
+        expect(names.filter((name) => !record.includes(name))).toEqual([]);
+    });
+
+    test("a trace row has evidence and an explicit current state", () => {
+        const missing = rows.filter((line) => {
+            const fields = line.split("|");
+            return (
+                fields.length < 7 ||
+                !fields.at(-3)?.trim() ||
+                !/^(proved|review|declared)\b/.test(fields.at(-2)?.trim() ?? "")
+            );
+        });
+        expect(missing.map((line) => line.slice(0, 80))).toEqual([]);
+    });
+});

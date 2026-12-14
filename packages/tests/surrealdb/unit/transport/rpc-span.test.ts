@@ -15,8 +15,10 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
+import { Surreal } from "surrealdb";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
+import { connect as openClient } from "../../../../sdk/src/promise/index.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { connect } from "../../../../sdk/src/transport/WebSocket.ts";
@@ -146,5 +148,65 @@ describe("each call a transport carries runs in its own span", () => {
             traced.every((span) => span.attributes.get("network.protocol.name") === "http"),
         ).toBe(true);
         expect(traced.every((span) => span.status._tag === "Ended")).toBe(true);
+    });
+
+    test("a client span encloses the timed HTTP RPC on both entries", async () => {
+        const codec = new CborCodec({});
+        for (const entry of ["effect", "promise"]) {
+            const { spans, tracer } = recording();
+            const fetch: Fetch = (_input, init) => {
+                const raw = init.body;
+                if (!(raw instanceof ArrayBuffer))
+                    return Promise.reject(new Error("expected CBOR"));
+                const body = codec.decode<{ readonly id: unknown; readonly method: string }>(
+                    new Uint8Array(raw),
+                );
+                const result =
+                    body.method === "version"
+                        ? "surrealdb-3.3.5"
+                        : [{ status: "OK", time: "1ms", result: "answer-text" }];
+                return Promise.resolve(
+                    new Response(exactBuffer(codec.encode({ id: body.id, result })), {
+                        headers: { "Content-Type": CBOR_MEDIA_TYPE },
+                    }),
+                );
+            };
+            const layer = Surreal.layer().pipe(
+                Layer.provide(HttpTransport.layer("http://127.0.0.1:8000/rpc", { fetch })),
+                Layer.merge(Layer.succeed(Tracer.Tracer, tracer)),
+            );
+            const text = "RETURN $value";
+            const options = { bindings: { value: secret } };
+            if (entry === "promise") {
+                await using db = await openClient(layer);
+                expect(await db.query(text, options)).toEqual(["answer-text"]);
+            } else {
+                const query = Effect.flatMap(Surreal, (db) => db.query(text, options));
+                expect(await Effect.runPromise(Effect.provide(query, layer))).toEqual([
+                    "answer-text",
+                ]);
+            }
+            const calls = spans.filter((span) => span.name === "surrealdb.query");
+            expect(calls).toHaveLength(1);
+            const rpcs = rpcSpans(spans);
+            expect(rpcs).toHaveLength(1);
+            const [call] = calls;
+            const [rpc] = rpcs;
+            if (!call || !rpc) return;
+            expect(rpc.name).toBe("surrealdb.rpc.query");
+            expect(rpc.traceId).toBe(call.traceId);
+            expect(rpc.parent._tag === "Some" && rpc.parent.value.spanId).toBe(call.spanId);
+            expect(call.status._tag).toBe("Ended");
+            expect(rpc.status._tag).toBe("Ended");
+            if (call.status._tag !== "Ended" || rpc.status._tag !== "Ended") return;
+            expect(call.status.startTime <= rpc.status.startTime).toBe(true);
+            expect(rpc.status.startTime <= rpc.status.endTime).toBe(true);
+            expect(rpc.status.endTime <= call.status.endTime).toBe(true);
+            for (const span of [call, rpc]) {
+                const recorded = JSON.stringify([span.name, ...span.attributes]);
+                for (const value of [text, secret, "answer-text", "127.0.0.1"])
+                    expect(recorded).not.toContain(value);
+            }
+        }
     });
 });

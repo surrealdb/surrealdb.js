@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -88,6 +89,54 @@ describe("WasmEngine.layerWorker", () => {
         );
         expect(exit._tag).toBe("Failure");
         expect(JSON.stringify(exit)).toContain("SurrealConnectError");
+    });
+
+    test("an interrupted handshake terminates a silent worker without waiting for a reply", async () => {
+        let terminated = 0;
+        const requested = Deferred.makeUnsafe<void>();
+        const worker = new Worker(new URL("./fixtures/silent-close-worker.ts", import.meta.url), {
+            type: "module",
+        });
+        const terminate = worker.terminate.bind(worker);
+        worker.terminate = () => {
+            terminated++;
+            terminate();
+        };
+        const posted: string[] = [];
+        worker.postMessage = (message: { readonly kind: string }) => {
+            posted.push(message.kind);
+            if (message.kind === "connect") Deferred.doneUnsafe(requested, Exit.void);
+        };
+        try {
+            const result = await Effect.runPromise(
+                Effect.gen(function* () {
+                    const opening = yield* Effect.forkChild(
+                        Effect.scoped(
+                            Layer.build(
+                                WasmEngine.layerWorker({
+                                    storage: "memory",
+                                    createWorker: () => worker,
+                                }),
+                            ),
+                        ),
+                    );
+                    yield* Deferred.await(requested);
+                    const stopping = yield* Effect.forkChild(Fiber.interrupt(opening));
+                    for (let i = 0; i < 32; i++) yield* Effect.yieldNow;
+                    const closed = terminated;
+                    // Let a broken implementation finish without leaving a background worker.
+                    if (!closed) worker.dispatchEvent(new Event("error"));
+                    yield* Fiber.join(stopping);
+                    return { closed, exit: yield* Fiber.await(opening) };
+                }),
+            );
+            expect(result.closed).toBe(1);
+            expect(Exit.hasInterrupts(result.exit)).toBe(true);
+            expect(posted).toEqual(["connect"]);
+            expect(terminated).toBe(1);
+        } finally {
+            if (!terminated) terminate();
+        }
     });
 
     test("closing waits five seconds at most for a worker that does not answer, then terminates it", async () => {

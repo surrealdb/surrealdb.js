@@ -112,6 +112,7 @@ describe("the same bytes as the row writer", () => {
     });
 
     test("a key missing from some rows", () => {
+        expect(column([{ a: 1 }, {}], "a")?.flags).toBe(0b01);
         expect(same([{ a: 1, b: "x" }, { a: 2 }, { a: 3, b: "z" }])).toEqual([
             { a: 1, b: "x" },
             { a: 2 },
@@ -504,6 +505,8 @@ describe("what a block must not change about a value", () => {
         // A block writes its columns itself and never reaches the encoder's walk, so a visitor
         // would apply to a short array and not a long one. It declines to block instead.
         expect(visiting.block(rows)).toBeUndefined();
+        // The fallback must still apply the visitor through the ordinary codec.
+        expect(visiting.decode<string[]>(visiting.encode(["row"]))).toEqual(["ROW"]);
     });
 });
 

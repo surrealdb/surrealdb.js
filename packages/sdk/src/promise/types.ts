@@ -689,14 +689,18 @@ export interface PromiseClient<S> extends PromiseSession<S>, AsyncDisposable {
         "transfer",
         (options?: SqlExportOptions & CallOptions) => SurrealIterable<Uint8Array, ExportFailure>
     >;
-    /** A SurrealML model's bytes, as the server sends them. */
+    /** A SurrealML model's bytes, as the server sends them.
+     * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+     */
     readonly exportModelStream: Gate<
         S,
         Capability.Endpoints,
         "endpoints",
         (options: MlExportOptions & CallOptions) => SurrealIterable<Uint8Array, ModelExportFailure>
     >;
-    /** A SurrealML model's bytes. */
+    /** A SurrealML model's bytes.
+     * @deprecated SurrealDB 4.0 removed SurrealML. This endpoint is for compatible older servers.
+     */
     readonly exportModel: Gate<
         S,
         Capability.Endpoints,

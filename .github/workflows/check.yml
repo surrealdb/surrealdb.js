@@ -32,6 +32,41 @@ jobs:
       - name: Checking Code Quality
         run: bun run qc
 
+  effect-candidate:
+    name: Effect compatibility (4.2.1)
+    runs-on: ubuntu-latest
+    env:
+      SDK_EFFECT_CANDIDATE: "4.2.1"
+    steps:
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - name: Code Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+      - name: Install the candidate alongside the unchanged floor controls
+        run: |
+          bun ci
+          npm view effect@latest version > "$RUNNER_TEMP/effect-current"
+          read -r current < "$RUNNER_TEMP/effect-current"
+          if [[ "$current" != "$SDK_EFFECT_CANDIDATE" ]]; then
+            echo "::error::Effect $current needs qualification. Update the candidate and its installed-version test together."
+            exit 1
+          fi
+          bun add --no-save --ignore-scripts "effect@$SDK_EFFECT_CANDIDATE"
+          git diff --exit-code -- package.json bun.lock
+      - name: Build and verify both declaration surfaces and the offline suite
+        run: |
+          bun run build
+          bun run v3:imports
+          bun run v3:rules
+          bun run v3:target
+          bun run v3:types
+          bun run v3:types:built
+          bun run v3:unit
+
   # The gates of the 3.0 port. Each is a command in the root package.json; v3/TRACE.md says which
   # rows each proves. The type tests are checked against the source here and against the built
   # declarations under every compiler of the matrix in the typecheck job.
@@ -86,23 +121,26 @@ jobs:
       - name: Tests that need no server
         run: bun run v3:unit
 
+      - name: Exact CBOR strings through the built SDK and SQON
+        run: bun scripts/v3-cbor-vectors.mjs
+
       # The 3.0 column is measured; the 2.2.2 column is read from the committed v3/SIZE.md.
       - name: The size of three programs beside 2.2.2
         run: bun run v3:size
 
-      # Full history above includes the built package tag. Only this cut compares with alpha.7.
+      # Full history above includes the built package tag. Compare both workloads with the last released package.
       - name: Compare CBOR number decoding and round trips
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.8')
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
         run: bun scripts/v3-codec-bench.mjs
 
       - name: Install Node for delivery qualification
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.9')
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.19.0
 
-      - name: Compare delivery against the released alpha.8 package
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.9')
+      - name: Compare delivery against the released alpha.10 package
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
         env:
           TMPDIR: ${{ runner.temp }}
         run: node scripts/v3-delivery-bench.mjs
@@ -1006,7 +1044,7 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Compare the rc.2 and rc.7 content mappers
+      - name: Compare the rc.2 and rc.9 content mappers
         if: env.QUALIFY_MAPPER == 'true'
         shell: bash
         env:

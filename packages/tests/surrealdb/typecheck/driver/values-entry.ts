@@ -19,3 +19,15 @@ type None<T> = [T] extends [never] ? true : false;
 type Missing = Exclude<keyof typeof Sqon, keyof typeof Core>;
 
 export type ValuesEntry = [Assert<None<Missing>>];
+
+/** Consumer results remain usable even if all export names still exist. */
+export function utilityResults(core: typeof Core): void {
+    const equal: boolean = core.equals(1, 1n);
+    const ident: string = core.escapeIdent("name");
+    const number: string = core.escapeNumber(42n);
+    const key: string = core.escapeIdPart("key");
+    const bound: string = core.escapeRangeBound(new core.BoundIncluded(1));
+    const json: { n: number } = core.jsonify({ n: 1 });
+    const text: string = core.toSurqlString(1);
+    void [equal, ident, number, key, bound, json, text];
+}

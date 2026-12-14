@@ -22,6 +22,8 @@ type Call = Effect.Effect<void, EngineCallFailure>;
 
 // ---- Each engine takes its own kind of storage, not an address (decision 34).
 
+// @ts-expect-error The startup supervisor must be an application scope.
+ownedNodeStorage({ storage: "memory" }, { timeout: 1 });
 declare const owned: Effect.Success<ReturnType<typeof ownedNodeStorage>>;
 // @ts-expect-error observing native release requires a scope that outlives the client
 export const unscopedOwner: Effect.Effect<typeof owned> = ownedNodeStorage({ storage: "memory" });

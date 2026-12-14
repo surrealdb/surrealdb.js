@@ -1,4 +1,7 @@
 [install]
+# Match the workspace layout used by the SDK declaration entry paths and
+# Expo's Babel configuration on both fresh and frozen installs.
+linker = "hoisted"
 # Only install package versions published at least 7 days ago
 minimumReleaseAge = 604800
 

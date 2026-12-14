@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
-import { type ServerFeature, serverFeatures } from "../../../../sdk/src/index.ts";
+import { type ServerFeature, Surreal, serverFeatures } from "../../../../sdk/src/index.ts";
 import { connect } from "../../../../sdk/src/transport/WebSocket.ts";
 import { run } from "../transport/clock.ts";
 import { fakeServer } from "../transport/fake-server.ts";
@@ -33,6 +33,21 @@ const supported = (version: string) => {
 
 describe("supports, by the version gates of 2.2.2", () => {
     test("each feature is supported from its version, and surreal-ml only before 4.0", async () => {
+        // Verify the service forwards the transport's gates, including a negative answer.
+        const server = fakeServer({ version: "surrealdb-3.3.0" });
+        const service = await run(
+            Effect.provide(
+                Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    return [db.supports("query-streaming"), db.supports("query-trace")];
+                }),
+                Surreal.layerWebSocket(url, {
+                    transport: { dial: server.dial },
+                    reconnect: Schedule.recurs(0),
+                }),
+            ),
+        );
+        expect(service).toEqual([true, false]);
         expect(await supported("surrealdb-2.3.0")).toEqual({
             sessions: false,
             api: false,

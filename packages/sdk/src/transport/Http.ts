@@ -238,6 +238,11 @@ const envelope = (
         );
     });
 
+/** Internal: only the paired HTTP service installs this ceiling. */
+export const scopedQueryBytes = Context.Reference<number | undefined>("surrealdb/HttpQueryBytes", {
+    defaultValue: () => undefined,
+});
+
 /** Makes the HTTP transport of one address. It holds what it learned of the server's formats. */
 export const make = (url: HttpUrl, options: HttpOptions = {}): HttpConnection => {
     const fetch: Fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -275,7 +280,7 @@ export const make = (url: HttpUrl, options: HttpOptions = {}): HttpConnection =>
         session: HttpSession = {},
         callOptions: { readonly timeout?: Duration.Input } = {},
     ): Effect.Effect<unknown, HttpCallError> =>
-        Effect.suspend((): Effect.Effect<unknown, HttpCallError> => {
+        Effect.withFiber((fiber): Effect.Effect<unknown, HttpCallError> => {
             if (isLocal(call.method, call.params)) return Effect.succeed(undefined);
             const formats = formatsFor(offered, negotiation);
             const params = paramsOf(call.method, call.params, session);
@@ -289,6 +294,15 @@ export const make = (url: HttpUrl, options: HttpOptions = {}): HttpConnection =>
                 });
             } catch (cause) {
                 return Effect.fail(new SurrealEncodeError({ path: "", cause }));
+            }
+            const limit = call.method === "query" ? fiber.getRef(scopedQueryBytes) : undefined;
+            if (limit !== undefined && (limit === 0 || body.byteLength > limit)) {
+                return Effect.fail(
+                    new SurrealEncodeError({
+                        path: "request.body",
+                        cause: { reason: "query-body-too-large", limit, bytes: body.byteLength },
+                    }),
+                );
             }
             // Set when `fetch` is called: from then on the request may have reached the server.
             let started = false;

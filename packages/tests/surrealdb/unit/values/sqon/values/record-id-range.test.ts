@@ -39,6 +39,14 @@ describe("RecordIdRange", () => {
         expect(a.equals(b)).toBe(false);
     });
 
+    test("equal endpoints with different bound kinds give different record id ranges", () => {
+        const range = new RecordIdRange("users", new BoundIncluded(1), new BoundExcluded(100));
+        const begin = new RecordIdRange("users", new BoundExcluded(1), new BoundExcluded(100));
+        const end = new RecordIdRange("users", new BoundIncluded(1), new BoundIncluded(100));
+        expect(range.equals(begin)).toBe(false);
+        expect(range.equals(end)).toBe(false);
+    });
+
     test("not equals with non-RecordIdRange", () => {
         const range = new RecordIdRange("users", new BoundIncluded(1), new BoundExcluded(100));
         expect(range.equals("not a range")).toBe(false);

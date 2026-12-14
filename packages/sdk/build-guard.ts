@@ -1,5 +1,5 @@
 /**
- * The two checks of `build.ts` that keep one copy of the 3.0 client (decision 4), as functions,
+ * The checks of `build.ts` that keep one copy of the 3.0 client (decision 4), as functions,
  * so that `packages/tests/surrealdb/unit/driver/build.test.ts` can show each refusing an entry that
  * breaks it.
  *
@@ -111,4 +111,42 @@ export const repeatedDeclarations = (
     // a name it passes on from the core is the core's own, not a second copy.
     const inCore = new Set(declaredIn(coreText, true));
     return [...new Set(declaredIn(entryText, false).filter((name) => inCore.has(name)))];
+};
+
+/** Compare the JavaScript entry names with the values consumers see in the
+ * bundled declarations. Interfaces and type-only re-exports have no JS slot. */
+export const exportDifferences = (
+    entries: ReadonlyMap<string, ReadonlyArray<string>>,
+): ReadonlyArray<string> => {
+    const program = ts.createProgram([...entries.keys()], {
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        target: ts.ScriptTarget.ESNext,
+        types: [],
+    });
+    const checker = program.getTypeChecker();
+    const differences: string[] = [];
+    for (const [path, names] of entries) {
+        const file = program.getSourceFile(path);
+        const module = file && checker.getSymbolAtLocation(file);
+        if (!module) {
+            differences.push(`${path}: missing declaration module`);
+            continue;
+        }
+        const declared = new Set<string>();
+        for (const symbol of checker.getExportsOfModule(module)) {
+            if (symbol.declarations?.some(ts.isTypeOnlyExportDeclaration)) continue;
+            const target =
+                symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+            if (target.flags & ts.SymbolFlags.Value) declared.add(symbol.name);
+        }
+        const built = new Set(names);
+        for (const name of declared) {
+            if (!built.has(name)) differences.push(`${path}: no runtime export for ${name}`);
+        }
+        for (const name of built) {
+            if (!declared.has(name)) differences.push(`${path}: no declaration for ${name}`);
+        }
+    }
+    return differences.sort();
 };

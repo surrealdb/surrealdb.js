@@ -7,19 +7,19 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
-if (read("packages/sdk/package.json").version !== "3.0.0-alpha.9") {
-    console.log("The delivery comparison applies only to alpha.9.");
+if (read("packages/sdk/package.json").version !== "3.0.0-alpha.11") {
+    console.log("The delivery comparison applies only to alpha.11.");
     process.exit(0);
 }
 assert.equal(process.version, "v22.19.0");
-const ref = "70de1065e40199191bbd9c413303ca3bde903831";
+const ref = "552dc5898f698d1fb88a94f3911cf4f7eef04f67";
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const old = {
-    "package.json": "5c536f5aae3ce8227acefa0db0a646706210334a66e15fd22c77325863a43500",
-    "dist/index.mjs": "34b73717cf1288e20b1281a3650a9112c820e662897cd327fe52f96d12cc9286",
-    "dist/promise.mjs": "3b2acce6275a24a727d460ef81988054c02bb607cbd0a7652315d595a4c5a5ae",
+    "package.json": "b2dfdba521fab2018bdc29dacc74b0f91598bcf43cd594413d2d0305b88667b3",
+    "dist/index.mjs": "896d2c09a7125920d05968e70f43ec38eaeebbf3ab67a4ba72a79a889f13549d",
+    "dist/promise.mjs": "a8fc72ab517d9463c4e16975c00bd53987a15d6bd649a97410c2a13fa3d65633",
 };
-// Eight alpha.8 pilot processes. Three relative median absolute deviations,
+// Reuse the original limits from eight alpha.8 pilot processes. Three relative median absolute deviations,
 // clamped to 10–20% CPU, 15–25% wall and 5–10% RSS. The local installed
 // graph and this hosted workspace graph are separate comparisons.
 const limits = {
@@ -116,7 +116,7 @@ try {
         "Queue measures accept to answer. Wait includes reconnect and a held dial of 2 ms. Reconnect measures accept to observed connected. Abort measures interruption to settlement.",
         "Each process verified exact frames, 984 retries, 1969 commits including one applied without an answer, 1968 cancels and no open sockets, remaining listeners or transactions.",
         "",
-        "| Path.width.metric | alpha.8 | alpha.9 | Paired % | Interval % | Limit % | Evidence |",
+        "| Path.width.metric | alpha.10 | alpha.11 | Paired % | Interval % | Limit % | Evidence |",
         "|---|---:|---:|---:|---|---:|---|",
     ];
     for (const key of Object.keys(pairs[0][0])) {

@@ -51,6 +51,11 @@ type Five =
 
 declare const open: Effect.Effect<NativeEngine, SurrealConnectError, Scope.Scope>;
 declare const implementation: ReturnType<typeof engineLayer>;
+export const startupOwner: Types.Equals<
+    Parameters<typeof ownedNodeStorage>[1],
+    Scope.Scope | undefined
+> = true;
+
 declare const node: ReturnType<typeof NodeEngine.layer>;
 declare const local: ReturnType<typeof WasmEngine.layerLocal>;
 declare const worker: ReturnType<typeof WasmEngine.layerWorker>;

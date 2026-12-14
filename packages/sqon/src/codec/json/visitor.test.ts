@@ -26,13 +26,18 @@ class Custom {
 }
 
 test("codec visitor hooks round-trip custom values", () => {
+    const input = { prop: new Custom("foobar") };
+    let rootVisits = 0;
     const codec = new JsonCodec({
-        valueEncodeVisitor: (x) => (x instanceof Custom ? x.encode() : x),
+        valueEncodeVisitor: (x) => {
+            if (x === input) rootVisits++;
+            return x instanceof Custom ? x.encode() : x;
+        },
         valueDecodeVisitor: (x) => (Custom.isCustomShape(x) ? Custom.decode(x) : x),
     });
 
-    const input = { prop: new Custom("foobar") };
     const enc = codec.encode(input);
+    expect(rootVisits).toBe(1);
     const dec = codec.decode<typeof input>(enc);
 
     expect(enc).toEqual({ prop: { $custom: { property: "foobar" } } });

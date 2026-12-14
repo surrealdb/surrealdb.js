@@ -4,6 +4,60 @@ Commit ids here that no branch holds name the history before `v3-effect` was squ
 
 What the strict wire check of decision 26 costs a request that passes it. `v3/SIZE.md` beside this file is written by a script; this one is written by hand from the two benchmarks below, and is measured again when the codecs change.
 
+## Alpha.11 comparison
+
+The current comparison uses the [alpha.10 Git package](https://github.com/benpsnyder/surrealdb.js/tree/552dc5898f698d1fb88a94f3911cf4f7eef04f67)
+and this build with one Effect 4.1.7 peer. The original cost experiment below
+has a different question and machine. The new measurements use a shared
+Linux x86-64 host, AMD EPYC 7773X, Bun 1.4.5 and Node 22.19.0.
+
+- `bun scripts/v3-codec-bench.mjs` ran 24 alternating pairs per cell.
+  Default decode and round trips for one and 64 rows on both CBOR dialects
+  had paired median CPU and elapsed changes between −3.9% and +4.4%.
+  All 16 comparisons were inside their existing limits. On identical bytes
+  preserving integral floats cost 11.9% to 21.4% over the default in this build.
+- `node scripts/v3-delivery-bench.mjs` ran twice. Each run compared 24
+  alternating process pairs. The first run left five wide intervals for
+  batches of 32. The repeat left one, abort p95. Pooling all 48 pairs
+  gave median changes from −4.34% to +3.21% across the 48 metrics.
+  The interval between the 17th and 32nd ordered changes stayed inside
+  the original limit on every metric. Queue p95 at width 32 had the
+  largest median increase, +3.21%, with an interval of −3.09% to +8.29%.
+  Peak RSS medians were 184,310 and 183,814 KiB. Each process verified
+  exact frames, 984 retries and no retained sockets or transactions.
+- `bun run bench:wire` and `bun run bench:shaped` in `packages/sqon` ran
+  six pairs each against the two source versions and their own lockfiles,
+  alternating order. The benchmark files were byte-identical. The shaped
+  payload held 942,249 bytes for 10,000 rows, 25.3% below CBOR v2.
+  Individual deltas varied widely. Treat the medians as observations,
+  not as a general speed improvement.
+- `bun run v3:size` reports 120.1, 130.5 and 124.4 KiB gzipped for a minimal
+  WebSocket client, the schema program and the Promise facade. Each grew
+  0.4 KiB from the corresponding alpha.10 measurement. See [SIZE.md](SIZE.md).
+- The [mapper job](../.github/workflows/check.yml) compared rc.2 to rc.9 on
+  Node 26.13.1. Ten process pairs per input size passed all 15 limits.
+  The hashes still agreed at 1, 32 and 1,000 files.
+
+| Source workload | Path | Alpha.10 median ms | Alpha.11 median ms | Median paired change |
+| --- | --- | ---: | ---: | ---: |
+| Wire with tags | CBOR encode | 101.54 | 93.53 | −8.09% |
+| Wire with tags | CBOR v2 encode | 105.88 | 97.62 | −5.49% |
+| Wire with tags | Shaped encode | 45.71 | 42.66 | −7.52% |
+| Wire with tags | JSON encode | 40.08 | 45.78 | +3.22% |
+| Wire with tags | CBOR decode | 40.89 | 38.95 | −0.19% |
+| Wire with tags | JSON decode | 28.19 | 28.29 | −2.75% |
+| Eight fields | CBOR decode | 31.18 | 33.46 | +10.17% |
+| Eight fields | CBOR v2 decode | 34.29 | 36.59 | +10.79% |
+| Eight fields | Shaped decode | 24.98 | 25.05 | −0.61% |
+| Eight fields | CBOR encode | 87.41 | 86.58 | −0.64% |
+| Eight fields | CBOR v2 encode | 78.95 | 77.74 | −0.32% |
+| Eight fields | Shaped block | 30.54 | 29.50 | −4.04% |
+| Eight fields | Shaped encode | 31.42 | 29.91 | −9.48% |
+| Eight fields | Columnar write | 20.38 | 20.20 | −6.23% |
+| Eight fields | Row write | 25.30 | 23.16 | −8.34% |
+
+## Historical strict wire experiment
+
 ## Method
 
 - **Before:** `@surrealdb/sqon` at `0c670aa`, the last commit without the check. **After:** this branch after the record id key rule, with the two speed fixes in its commit (a JSON key is assigned unless it is `__proto__`, and a safe integer is taken as a record id key without being made a `bigint`).

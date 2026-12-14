@@ -117,7 +117,7 @@ describe("the start of a session (decision 23)", () => {
             Effect.succeed(method === "signin" ? "token-2" : null),
         );
         await Effect.runPromise(restore(start, call));
-        expect(calls).toEqual([["signin", [{ user: "root", pass: "secret" }]]]);
+        expect(calls).toStrictEqual([["signin", [{ user: "root", pass: "secret" }]]]);
         expect(asked).toBe(1);
     });
 
@@ -206,6 +206,7 @@ describe("sign-in", () => {
         const { using } = client(answering("signin", "header.payload.signature"));
         const exit = await using((db) => db.signin(root));
         const tokens = Exit.isSuccess(exit) ? exit.value : undefined;
+        expect(Redacted.isRedacted(tokens?.access)).toBe(true);
         expect(`${tokens?.access}`).not.toContain("payload");
         expect(JSON.stringify(tokens)).not.toContain("payload");
         expect(inspect(tokens)).not.toContain("payload");
@@ -345,7 +346,7 @@ describe("what a session shows of itself", () => {
 describe("reset and revoke", () => {
     test("reset clears the session once the server has answered", async () => {
         const { calls, held, using } = client(answered("signin", "t"));
-        await using((db) =>
+        const exit = await using((db) =>
             Effect.gen(function* () {
                 yield* db.use({ namespace: Namespace("app"), database: Database("main") });
                 yield* db.set("who", "ada");
@@ -353,6 +354,7 @@ describe("reset and revoke", () => {
                 yield* db.reset;
             }),
         );
+        expect(Exit.isSuccess(exit)).toBe(true);
         expect(calls.at(-1)?.method).toBe("reset");
         const after = await held();
         expect(after).toMatchObject({
@@ -371,10 +373,8 @@ describe("reset and revoke", () => {
         );
         const exit = await using((db) => Effect.andThen(db.signin(root), db.revoke()));
         expect(Exit.isSuccess(exit)).toBe(true);
-        expect(calls.at(-1)).toMatchObject({
-            method: "revoke",
-            params: [{ access: "a-1", refresh: "r-1" }],
-        });
+        expect(calls.at(-1)?.method).toBe("revoke");
+        expect(calls.at(-1)?.params).toStrictEqual([{ access: "a-1", refresh: "r-1" }]);
         expect((await held())?.refresh).toBeUndefined();
         expect((await held())?.access).toBeDefined();
     });

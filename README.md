@@ -55,7 +55,7 @@ View the SDK documentation [here](https://surrealdb.com/docs/sdk/javascript).
 
 ## Packages
 
-This monorepo publishes several npm packages. Most applications only need **`surrealdb`** - install engine or utility packages when your use case requires them.
+The registry links identify the upstream packages. Use the fork refs below to run these examples. Install engine and utility packages only as needed.
 
 | Package | npm | Description | Readme |
 | --- | --- | --- | --- |
@@ -68,9 +68,17 @@ This monorepo publishes several npm packages. Most applications only need **`sur
 
 ### Quick start
 
+This alpha is distributed as a Git package in the fork. Once the alpha.11
+tag is available, install the built entry and its peers together.
+
 ```sh
-bun add surrealdb effect
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11 effect@4.1.7 typescript@7.0.2
 ```
+
+For pnpm or Bun, the package.json dependency for `surrealdb` is
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11"`. The
+`v3-effect-alpha.11` tag instead holds the entire source workspace.
+Use just one SDK and one Effect installation throughout the application.
 
 The client has two ways in, which run the same client.
 
@@ -114,8 +122,9 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "^3.0.0-0",
-        "@surrealdb/node": "^4.0.0",
+        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11",
+        "effect": "4.1.7",
+        "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases
         "@surrealdb/node-native": "4.0.0"
     }

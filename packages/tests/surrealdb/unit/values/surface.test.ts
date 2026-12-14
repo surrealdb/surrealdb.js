@@ -91,6 +91,8 @@ describe("toSurrealqlString", () => {
 
 describe("kindOf", () => {
     test("names the kind a column of each value would hold", () => {
+        // Comparing a kind only to its own enum would miss a changed wire number.
+        expect(Kind.Bool).toBe(0x01);
         const cases: ReadonlyArray<readonly [unknown, Kind]> = [
             [true, Kind.Bool],
             [1, Kind.Int],

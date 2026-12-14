@@ -5,13 +5,13 @@
     "": {
       "name": "sdk-mapper",
       "dependencies": {
-        "effect-surrealkit": "github:benpsnyder/surrealkit#0d5274c59b7ae51ec60a478b5af99ba034fb6080",
+        "effect-surrealkit": "github:benpsnyder/surrealkit#b44faa843e1e6e2f95c07c30d3f317d2c6fb99fb",
       },
     },
   },
   "packages": {
     "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
-    "effect-surrealkit": ["effect-surrealkit@github:benpsnyder/surrealkit#0d5274c", { "peerDependencies": { "@surrealdb/node": "^4.0.0", "effect": "^4.1.7", "surrealdb": "^3.0.0-alpha.6" }, "optionalPeers": ["@surrealdb/node"], "bin": { "effect-surrealkit": "dist/cli.js" } }, "benpsnyder-surrealkit-0d5274c", "sha512-yVoLGSELmCXaGwxKZka+uMFxb1soBKqlJCtdhZGO1IDwiS2vlCTiak87W4Uyoa1w+jTN4JSgq3AIZ8BrKmhrrA=="],
+    "effect-surrealkit": ["effect-surrealkit@github:benpsnyder/surrealkit#b44faa8", { "peerDependencies": { "@surrealdb/node": "^4.0.0", "effect": "^4.1.7", "surrealdb": "^3.0.0-alpha.10" }, "optionalPeers": ["@surrealdb/node"], "bin": { "effect-surrealkit": "dist/cli.js" } }, "benpsnyder-surrealkit-b44faa8", "sha512-6J+gmF60kNIGVKrC4mPlfhYmRCZ/tJkmxO6kYHOcbJ+KbE0b/bvQzuyP+SewGo43oR0HK5ClG15J5Bn0ybbk2A=="],
   }
 }

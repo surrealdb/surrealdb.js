@@ -178,7 +178,11 @@ export * as Other from "./Other.ts"
     });
 
     test("the installed package has the tags this repository relies on", () => {
-        expect(effect.version).toBe("4.1.7");
+        // The normal workspace stays on the exact minimum. A second CI job
+        // installs the explicit candidate without changing the manifest or lock.
+        expect(effect.version).toBe(
+            process.env.SDK_EFFECT_CANDIDATE === "4.2.1" ? "4.2.1" : "4.1.7",
+        );
         const tagsFor = (specifier: string) => {
             const file = effect.fileOf(specifier);
             if (file === undefined) throw new Error(`${specifier} not found`);
@@ -266,7 +270,7 @@ describe("rule 2: stable only", () => {
 
     test("rejects a module, a name and a member that do not exist", () => {
         expect(stable(`import * as Nope from "effect/Nope";`)).toEqual([
-            'imports "effect/Nope", which effect 4.1.7 does not have',
+            `imports "effect/Nope", which effect ${effect.version} does not have`,
         ]);
         expect(stable(`import { Nope } from "effect";`)).toEqual([
             'imports { Nope } from "effect", which has no such export',
@@ -581,7 +585,7 @@ describe("rule 2: the module's tag, the export map, untagged names and indexed a
 
     test("a module the package's export map does not let Node load is refused", () => {
         expect(stable(`import { Effect } from "effect/index";\nEffect.map;`)).toEqual([
-            'imports "effect/index", which the export map of effect 4.1.7 does not let Node load',
+            `imports "effect/index", which the export map of effect ${effect.version} does not let Node load`,
         ]);
         expect(stable(`import * as Data from "effect/Data";\nData.TaggedError;`)).toEqual([]);
     });

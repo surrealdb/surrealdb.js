@@ -6,9 +6,17 @@ The SurrealDB JavaScript SDK, 3.0: an Effect-native client for remote and embedd
 
 ## Install
 
+This alpha is distributed as a Git package in the fork. Once the alpha.11
+tag is available, install the built entry and its peers together.
+
 ```sh
-bun add surrealdb effect
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11 effect@4.1.7 typescript@7.0.2
 ```
+
+For pnpm or Bun, the package.json dependency for `surrealdb` is
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11"`. The
+`v3-effect-alpha.11` tag instead holds the entire source workspace.
+Use just one SDK and one Effect installation throughout the application.
 
 `effect` is a peer dependency. The package is ESM only.
 
@@ -138,6 +146,39 @@ const one = yield* db.create(new RecordId("person", "ada"), {
 
 Native `run` is available on a client or session. To call a function inside an interactive transaction, send a bound query such as ``tx.query(surql`RETURN fn::write(${value})`)`` on the handle. The function then participates in the transaction. The server's native function operation cannot guarantee that on the tested releases.
 
+### Limit the body of one HTTP query
+
+Use `HttpQueryBudget.layer` to opt in. Its service belongs to that HTTP
+client. A plain HTTP client, a WebSocket client and an embedded engine
+do not provide it. A bounded operation over the Promise facade uses
+`runEffect` on the client that owns the service.
+
+```ts
+import { BoundQuery, HttpQueryBudget } from "surrealdb";
+import { SurrealClient } from "surrealdb/promise";
+
+const layer = HttpQueryBudget.layer("http://127.0.0.1:8000/rpc");
+const db = await SurrealClient.connect(layer);
+try {
+    const op = HttpQueryBudget.send({
+        statement: new BoundQuery("RETURN 1"),
+        mode: "atomic",
+        maxBytes: 4096,
+    });
+    console.log(await db.runEffect(op));
+} finally {
+    await db.close();
+}
+```
+
+For the Effect API, provide that same layer to `op`. Use `"query"` for a
+single ordinary query or `"atomic"` for one transaction. The latter never
+splits a transaction. The limit is a positive safe integer. It includes
+the encoded RPC envelope, statement and bindings. A body over the limit
+fails with `SurrealEncodeError` at `request.body` before fetch. This is a
+send limit. The body must first be encoded, and the limit excludes headers,
+handshakes and replies. It does not cap memory or unrelated calls.
+
 ### Statement execution and transaction ownership
 
 Inside an Effect returned by a typed statement's `bind` or `decode`, read `yield* statementTarget` to distinguish `"session"` from `"transaction"`. A transaction result is provisional until the opener commits. The observation is `"unknown"` outside the hook. Plain protocol-v1 producers keep the same arguments.
@@ -170,6 +211,17 @@ const program = Effect.provide(query, layer);
 ```
 
 With this option, integral floats including negative zero read back as `Float`. The `surrealdb/schema` entry provides `FloatSchema` for that class and `FloatFromNumber` to construct one from a primitive. Non-integral floats remain primitive numbers, so a general numeric result may need both schemas. Read the number with `value.value` after checking `value instanceof Float`. Fractions, infinities and NaN stay primitive. `ShapedCodec` accepts the same option. The embedded engines use the default codec. Plain JSON loses the numeric kind and `JsonCodec` rejects a `Float` without a custom encoder.
+
+### Exact CBOR strings
+
+The SDK and SQON codecs, versions 1 and 2, preserve the exact length of
+indefinite byte strings and UTF-8 text. The external `@surrealdb/cbor`
+2.0.0-alpha.4 decoder, used directly, returned padded values on the two
+[reported examples](https://github.com/surrealdb/surrealdb.js/issues/746).
+Use the public `CborCodec` for SDK values. From the built workspace, run
+`bun scripts/v3-cbor-vectors.mjs` for the application paths, or add
+`--standalone` to run the exact checks on the external dependency alone.
+The standalone probe fails on that version. Repeat it when the pin changes.
 
 ## Transactions
 

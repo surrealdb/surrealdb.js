@@ -188,6 +188,9 @@ export const openWorker = (
             // A close that ended a call the worker's engine still runs does not wait for the
             // engine's close, which waits for that call: the worker is terminated next.
             () => release(left, Effect.asVoid(ask("close", {})), closeLimit),
+            // The worker and its listeners are already scoped. While the
+            // handshake waits, interruption can terminate the worker directly.
+            { interruptible: true },
         );
 
         const native: NativeEngine = {
