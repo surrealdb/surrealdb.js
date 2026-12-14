@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { expectedOmissions, omissionChanges } from "../../../../../scripts/v3-browser-scope.ts";
 import {
     findingsOf,
     judge,
@@ -99,4 +100,24 @@ test("each set is judged against the findings of its own files, and every findin
         0,
     );
     expect(judged).toBe(chromiumFindings.size);
+});
+
+test("an unknown omission and an obsolete host-only entry both fail the scope check", () => {
+    const expected = new Map([
+        ["host", "requires a process"],
+        ["now-portable", "former reason"],
+    ]);
+    expect(omissionChanges(expected, ["host", "new"])).toEqual({
+        added: ["new"],
+        stale: ["now-portable"],
+    });
+    expect(omissionChanges(expected, [...expected.keys()])).toEqual({ added: [], stale: [] });
+});
+test("each excluded file exists and has a reviewed host requirement", () => {
+    for (const set of ["unit", "integration"] as const) {
+        for (const [file, reason] of expectedOmissions(set)) {
+            expect(existsSync(join(suites, file))).toBe(true);
+            expect(reason.length).toBeGreaterThan(12);
+        }
+    }
 });

@@ -10,9 +10,8 @@
  *
  * proto.yaml holds the same values as protobuf, which no codec of this package speaks.
  */
+
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import {
     BigDecimal,
     BoundExcluded,
@@ -53,6 +52,8 @@ import {
     Uuid,
 } from "@surrealdb/sqon";
 import { parse } from "yaml";
+import { fromHex, hexOf } from "../../runtime/suites/bytes.ts";
+import { vectorText } from "../../runtime/suites/fixtures.ts";
 
 // ---- typed JSON, as spec/README.md defines it --------------------------------------------
 
@@ -103,18 +104,8 @@ function field(json: Json, key: string): Json {
 const text = (json: Json): string => (typeof json === "string" ? json : broken("not text"));
 const list = (json: Json): readonly Json[] => (isArray(json) ? json : broken("not a list"));
 
-function protocolDir(): string {
-    for (let dir = import.meta.dir; dir !== dirname(dir); dir = dirname(dir)) {
-        const candidate = join(dir, "node_modules", "@surrealdb", "protocol");
-        if (existsSync(candidate)) return candidate;
-    }
-    return broken("@surrealdb/protocol is not installed");
-}
-
 function load(file: string): Vector[] {
-    const parsed: unknown = parse(
-        readFileSync(join(protocolDir(), "spec", "vectors", file), "utf8"),
-    );
+    const parsed: unknown = parse(vectorText(file));
     if (!isJson(parsed)) return broken(`${file} is not JSON`);
     return list(field(parsed, "vectors")).map((entry) => {
         const kind = field(entry, "kind");
@@ -130,8 +121,8 @@ function load(file: string): Vector[] {
     });
 }
 
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
-const unhex = (digits: string) => new Uint8Array(Buffer.from(digits, "hex"));
+const hex = (bytes: Uint8Array) => hexOf(bytes);
+const unhex = (digits: string) => fromHex(digits);
 
 /** The sized numbers of cbor.2, by their typed JSON key */
 const SIZED = {

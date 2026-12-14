@@ -20,6 +20,7 @@
  * Nothing here needs a content mapper or TypeScript 7.1: these are ordinary declarations, and a
  * consumer on TypeScript 5.9 compiles against them.
  */
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { type Bindings, render } from "./BoundQuery.ts";
 import type { Exactly } from "./body.ts";
@@ -145,11 +146,30 @@ export const statement = <
 // Running a statement
 // ---------------------------------------------------------------------------------------------
 
+type Target = "session" | "transaction" | "unknown";
+const CurrentTarget = Context.Reference<Target>("surrealdb/StatementTarget", {
+    defaultValue: () => "unknown",
+});
+
+/**
+ * Where the SDK is executing an Effect returned by a statement's `bind` or `decode`.
+ * A result inside an interactive transaction is provisional until the owner commits.
+ * A session used inside a transaction body still runs its own calls on the session.
+ * Outside these hooks the answer is `"unknown"`. This is diagnostic information only.
+ * It carries neither a transaction handle nor permission to retry a write.
+ */
+export const statementTarget: Effect.Effect<Target> = Effect.service(CurrentTarget);
+
 /** What a hook gave, as an Effect: a plain record becomes its value or its error. */
 const worked = <A, E extends Tagged, R>(
     work: Ok<A> | Err<E> | Effect.Effect<A, E, R>,
+    route: Route,
 ): Effect.Effect<A, E, R> => {
-    if (Effect.isEffect(work)) return work;
+    if (Effect.isEffect(work)) {
+        return Effect.provideService(CurrentTarget)(
+            route.transaction === undefined ? "session" : "transaction",
+        )(work);
+    }
     return work.ok ? Effect.succeed(work.value) : Effect.fail(work.error);
 };
 
@@ -233,7 +253,10 @@ export type ExecuteBodyFailure = CallFailure | HookFailure | Classified;
  */
 export const executeBody = (route: Route) =>
     operation("execute")(function* (statement: AnyStatement, ...args: ReadonlyArray<unknown>) {
-        const bindings = yield* worked(statement.bind(...args));
+        // A binding can do work. Refuse an expired transaction before invoking it.
+        // The normal admission at send still checks the lease after binding.
+        if (route.transaction !== undefined) yield* route.admit;
+        const bindings = yield* worked(statement.bind(...args), route);
         const text = yield* render(statement.text, bindings);
         const classify = statement.classify;
         const results = yield* Effect.flatMap(
@@ -244,7 +267,7 @@ export const executeBody = (route: Route) =>
                 classify !== false && isServerFailure(error) ? classify(error) : error,
             ),
         );
-        return yield* worked(statement.decode(results));
+        return yield* worked(statement.decode(results), route);
     });
 
 /** `execute` on one session or transaction, with its public type. */

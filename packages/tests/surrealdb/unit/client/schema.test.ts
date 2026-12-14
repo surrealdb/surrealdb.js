@@ -3,10 +3,12 @@
  * value survives the wire, which a type cannot show. That each decodes into the core's own brand is
  * proved in `typecheck/client/schema.ts`.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import { Effect, Exit, Redacted, Schema, SchemaParser } from "effect";
 import * as SurrealSchema from "../../../../sdk/src/schema/index.ts";
+import { fromHex, hexOf } from "../../runtime/suites/bytes.ts";
 
 const decodes = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, input: unknown) =>
     Exit.isSuccess(Effect.runSyncExit(SchemaParser.decodeUnknownEffect(schema)(input)));
@@ -66,12 +68,12 @@ describe("decision 26: NoneAsAbsent reads NONE as an absent field", () => {
 
     test("the protocol's vector of NONE and NULL in an object: NONE is absent, NULL stays", () => {
         // none-and-null-in-object: { a: NONE, b: NULL }
-        const wire = codec.decode<unknown>(new Uint8Array(Buffer.from("a26161c6f66162f6", "hex")));
+        const wire = codec.decode<unknown>(fromHex("a26161c6f66162f6"));
         const read = decode(wire);
         expect(read).toEqual({ b: null });
         expect(Object.hasOwn(read, "a")).toBe(false);
         // Encoded again, the absent field is not sent at all, not sent as NONE.
-        const sent = Buffer.from(codec.encode(encode(read))).toString("hex");
+        const sent = hexOf(codec.encode(encode(read)));
         expect(sent).toBe("a16162f6");
     });
 

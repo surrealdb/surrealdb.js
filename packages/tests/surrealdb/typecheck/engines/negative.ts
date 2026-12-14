@@ -9,7 +9,7 @@ import type {
     EngineShapes,
     NativeEngine,
 } from "../../../../node/src-ts/embedded/engine.ts";
-import { NodeEngine } from "../../../../node/src-ts/index.ts";
+import { NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";
 import { WasmEngine } from "../../../../wasm/src-ts/index.ts";
 import type {
     Answers,
@@ -21,6 +21,14 @@ type Layer = Transport.EngineTransportLayer;
 type Call = Effect.Effect<void, EngineCallFailure>;
 
 // ---- Each engine takes its own kind of storage, not an address (decision 34).
+
+declare const owned: Effect.Success<ReturnType<typeof ownedNodeStorage>>;
+// @ts-expect-error observing native release requires a scope that outlives the client
+export const unscopedOwner: Effect.Effect<typeof owned> = ownedNodeStorage({ storage: "memory" });
+// @ts-expect-error an incomplete release must be handled before treating a directory as free
+export const infallibleRelease: Effect.Effect<void> = owned.awaitReleased("1 second");
+// @ts-expect-error a Node storage owner cannot open a browser database
+ownedNodeStorage({ storage: "indxdb://web" });
 
 export const nodeInMemory: Layer = NodeEngine.layer({ storage: "memory" });
 export const nodeOnDisk: Layer = NodeEngine.layer({ storage: "surrealkv:///var/lib/app" });

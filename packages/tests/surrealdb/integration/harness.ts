@@ -37,10 +37,12 @@ import { committedLayers } from "../conformance/layers.ts";
 import {
     type Engine,
     engines,
+    inPage,
     runId,
     type Server,
     server as startServer,
     stopAfterFile,
+    uploadPort,
 } from "./harness-host.ts";
 import { type Expected, judge } from "./judge.ts";
 import { startHookLimit } from "./limits.ts";
@@ -109,6 +111,8 @@ export type Needs<Names extends Capability.Name> =
 /** One test. It fails with the client's own errors; an `expect` that fails is a defect. */
 export interface IntegrationTest<Names extends Capability.Name> {
     readonly name: string;
+    /** Requires streaming request bodies. Chromium will only send these over HTTP/2. */
+    readonly uploadStream?: boolean;
     readonly run: Effect.Effect<void, SurrealError, Needs<Names>>;
     /**
      * The failure this test is known to fail with, on every target or on the targets named:
@@ -170,7 +174,11 @@ export type Availability<Target extends TargetName> =
     | {
           readonly _tag: "Ready";
           /** The server is there for `ws` and `http`; an engine is given none and needs none. */
-          readonly layer: (server: Server | undefined, database: Database) => TargetLayer<Target>;
+          readonly layer: (
+              server: Server | undefined,
+              database: Database,
+              stream?: boolean,
+          ) => TargetLayer<Target>;
       }
     | { readonly _tag: "NotBuilt"; readonly reason: string };
 
@@ -181,6 +189,14 @@ export const root = Auth.provider(
 );
 
 const config = (database: Database): HttpConfig => ({ namespace, database, auth: root });
+
+/** Only the four request-stream tests need an HTTP/2 upload in a page.
+ * Keep /rpc and all other endpoint calls on the server being tested. */
+const upload = (input: URL, init: RequestInit) =>
+    fetch(
+        input.pathname === "/import" ? new URL(`https://127.0.0.1:${uploadPort}/import`) : input,
+        init,
+    );
 
 const notBuilt = (reason: string) => ({ _tag: "NotBuilt", reason }) as const;
 
@@ -240,13 +256,27 @@ const remote = (
 } => ({
     ws: {
         _tag: "Ready",
-        layer: (server, database) =>
-            server === undefined ? noServer() : layers.layerWebSocket(server.ws, config(database)),
+        layer: (server, database, stream) =>
+            server === undefined
+                ? noServer()
+                : layers.layerWebSocket(
+                      server.ws,
+                      stream && uploadPort
+                          ? { ...config(database), transport: { endpoints: { fetch: upload } } }
+                          : config(database),
+                  ),
     },
     http: {
         _tag: "Ready",
-        layer: (server, database) =>
-            server === undefined ? noServer() : layers.layerHttp(server.http, config(database)),
+        layer: (server, database, stream) =>
+            server === undefined
+                ? noServer()
+                : layers.layerHttp(
+                      server.http,
+                      stream && uploadPort
+                          ? { ...config(database), transport: { fetch: upload } }
+                          : config(database),
+                  ),
     },
 });
 
@@ -332,6 +362,13 @@ export const run = <Names extends Capability.Name>(definition: Suite<Names>): vo
                     notRunnable(each.name, gated);
                     continue;
                 }
+                if (inPage && each.uploadStream && !uploadPort) {
+                    notRunnable(
+                        each.name,
+                        "Chromium request streams require SURREAL_CHROMIUM_HTTP2=1",
+                    );
+                    continue;
+                }
                 const mark = each.failing;
                 const expected: Expected | undefined =
                     mark === undefined || "reason" in mark ? mark : mark[target];
@@ -344,7 +381,7 @@ export const run = <Names extends Capability.Name>(definition: Suite<Names>): vo
                     // An embedded engine needs no server, so none is started for it.
                     const running = remote ? await server() : undefined;
                     const layer: Layer.Layer<Surreal, StartupFailure | SurrealConnectError> =
-                        available.layer(running, database);
+                        available.layer(running, database, each.uploadStream);
                     const info: TargetInfo = {
                         name: target,
                         namespace,

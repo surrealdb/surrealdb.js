@@ -450,6 +450,28 @@ const TransactionService = Context.Service<Transaction<RegionBound>, Leases>(
     "surrealdb/Transaction",
 );
 
+const handles = new WeakSet<object>();
+
+/**
+ * Whether the Effect SDK issued this exact handle to a transaction body. An
+ * adapter taking an untyped argument can refuse a session or a copy before
+ * calling it. This observation does not narrow the region or establish that
+ * the lease is still open. Every handle operation checks its own lease.
+ */
+export const isTransactionHandle = (value: unknown): boolean =>
+    typeof value === "object" && value !== null && handles.has(value);
+
+/**
+ * Whether this Effect runs with the SDK context of an interactive transaction body.
+ * A library can use this to refuse opening a second transaction. A captured context
+ * can still contain a revoked lease. Only a call on the handle can check admission.
+ * This observation supplies no transaction, session or right to issue a call.
+ */
+export const inTransactionScope: Effect.Effect<boolean> = Effect.map(
+    Effect.serviceOption(TransactionService),
+    (held) => Option.isSome(held) && issued.has(held.value),
+);
+
 /**
  * Where the calls of one transaction go: its client's transport, its session, the transaction,
  * and its check. It is a `Route` of `Route.ts` whose transaction is known, so the handle is the
@@ -739,6 +761,7 @@ export const withTransactionOn =
                         schedule === undefined
                             ? Object.freeze(calls)
                             : observed(calls, observe, observeReported(evidence));
+                    handles.add(handle);
                     // A body that throws before it gives its Effect fails here, as a defect, and
                     // is cancelled like any other failure.
                     const exit = yield* Effect.exit(

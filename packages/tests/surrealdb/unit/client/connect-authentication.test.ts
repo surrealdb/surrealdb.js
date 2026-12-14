@@ -5,6 +5,7 @@
  * `Effect` that waits. What a provider may not give at all does not compile
  * (`typecheck/client/access-auth.ts`), so 2.2.2's "returning something unusable" is a type test.
  */
+
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,6 +16,7 @@ import { SurrealAuthResolverError } from "../../../../sdk/src/errors.ts";
 import { Auth, type ProvidedAuth } from "../../../../sdk/src/Session.ts";
 import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
+import { inspect } from "../../runtime/suites/inspect.ts";
 import { ok, scripted } from "./scripted.ts";
 
 /** Starts a client whose provider is `provider`, runs two queries, and gives what was sent. */
@@ -131,6 +133,6 @@ describe("providers returning any authentication", () => {
         );
         expect(Exit.isFailure(exit)).toBe(true);
         expect(JSON.stringify(exit)).not.toContain("s3cr3t");
-        expect(Bun.inspect(exit)).not.toContain("s3cr3t");
+        expect(inspect(exit)).not.toContain("s3cr3t");
     });
 });

@@ -139,6 +139,33 @@ describe("decision 14: a loop closes its scope when it ends", () => {
         expect(pulled).toBe(false);
     }, 1000);
 
+    test("closing the owning scope discards buffered rows", async () => {
+        const ended: string[] = [];
+        const owner = Effect.runSync(Scope.make());
+        const iter = iterate(makeRunner().within(owner), watched(ended, Stream.make(1, 2)))[
+            Symbol.asyncIterator
+        ]();
+        expect(await iter.next()).toEqual({ done: false, value: 1 });
+        await Effect.runPromise(Scope.close(owner, Exit.void));
+        expect(await reason(iter.next())).toHaveProperty("name", "AbortError");
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+        expect(ended).toEqual(["ended"]);
+    });
+
+    test("an abort between buffered rows rejects once with the signal's reason", async () => {
+        const ended: string[] = [];
+        const controller = new AbortController();
+        const iter = iterate(makeRunner(), watched(ended, Stream.make(1, 2)), {
+            signal: controller.signal,
+        })[Symbol.asyncIterator]();
+        await iter.next();
+        const why = new Error("stop");
+        controller.abort(why);
+        expect(await reason(iter.next())).toBe(why);
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+        expect(ended).toEqual(["ended"]);
+    });
+
     test("closing the owning scope interrupts a pull that waits", async () => {
         const ended: Array<string> = [];
         const started = Promise.withResolvers<void>();

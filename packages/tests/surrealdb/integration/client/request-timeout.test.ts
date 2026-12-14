@@ -7,22 +7,20 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/request-timeout.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -37,8 +35,8 @@ const layerOf = (transport: "ws" | "http") => {
         requestTimeout: limit,
     };
     return transport === "ws"
-        ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-        : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+        ? Surreal.layerWebSocket(server.ws, config)
+        : Surreal.layerHttp(server.http, config);
 };
 
 /** How a query of one second ended, with `around` applied to it. */

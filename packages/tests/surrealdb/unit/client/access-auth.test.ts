@@ -5,6 +5,7 @@
  * `authenticate(tokens)`: what it sends, what the session holds after it, and that a server
  * before 3.0 is sent nothing.
  */
+
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -21,6 +22,7 @@ import { signinParams } from "../../../../sdk/src/internal/sessions.ts";
 import { Auth, type Credentials, type ProvidedAuth } from "../../../../sdk/src/Session.ts";
 import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
+import { inspect } from "../../runtime/suites/inspect.ts";
 import { scripted } from "./scripted.ts";
 
 const cases: ReadonlyArray<readonly [string, Credentials, Record<string, unknown>]> = [
@@ -75,7 +77,7 @@ describe("a sign-in with an access method", () => {
     test("a bearer key does not print", () => {
         const credentials: Credentials = { access: AccessName("api"), key: Redacted.make("k-1") };
         expect(JSON.stringify(credentials)).not.toContain("k-1");
-        expect(Bun.inspect(credentials)).not.toContain("k-1");
+        expect(inspect(credentials)).not.toContain("k-1");
     });
 });
 

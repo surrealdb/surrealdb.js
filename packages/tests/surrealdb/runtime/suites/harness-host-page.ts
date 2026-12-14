@@ -50,3 +50,19 @@ export const server: typeof Host.server = async () => {
     }
     return given;
 };
+
+export const inPage: typeof Host.inPage = true;
+
+export const unusedPort: typeof Host.unusedPort = async () => {
+    const port = Number(query.get("unusedPort"));
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+        throw new Error("Expected a closed loopback port");
+    return port;
+};
+
+export const uploadPort: typeof Host.uploadPort = Number(query.get("uploadPort")) || undefined;
+if (
+    uploadPort !== undefined &&
+    (!Number.isInteger(uploadPort) || uploadPort < 1 || uploadPort > 65535)
+)
+    throw new Error("Invalid local upload port");

@@ -7,10 +7,12 @@
  * is `unknown` unless the call has a decoder (decision 10).
  */
 import { expect } from "bun:test";
+import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AccessName, RecordId, Surreal, SurrealUnsuccessfulApiError } from "surrealdb";
 import { run, suite, Target } from "../../harness.ts";
+import { inPage } from "../../harness-host.ts";
 import type { ServerGate } from "../../server-version.ts";
 
 /** `DEFINE API` and `api::invoke`: SurrealDB 3.0.0 and later. */
@@ -294,7 +296,7 @@ run(
                 }),
             },
             {
-                name: "a handler's headers arrive by api::invoke and through /api alike",
+                name: "invocation carries handler headers a cross-origin endpoint can hide",
                 server: definedApis,
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -305,7 +307,50 @@ run(
                     const invoked = yield* db.api().get("/tea");
                     const reached = yield* db.api({ endpoint: true }).get("/tea");
                     expect(invoked.headers["x-why"]).toBe("tea");
-                    expect(reached.headers["x-why"]).toBe("tea");
+                    expect(reached.status).toBe(200);
+                    expect(reached.body).toEqual(invoked.body);
+                    if (inPage) expect(reached.headers["x-why"]).toBeUndefined();
+                    else expect(reached.headers["x-why"]).toBe("tea");
+                    // Choose invocation up front when a header is required. Replaying a
+                    // write for an unavailable header could execute the handler twice.
+                    expect(reached.headers["x-why"] ?? invoked.headers["x-why"]).toBe("tea");
+                }),
+            },
+            {
+                name: "a binary upload returns a receipt in the body even when the header is hidden",
+                server: definedApis,
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    yield* db.query(`
+                        DEFINE TABLE receipt SCHEMALESS;
+                        DEFINE API '/upload' FOR post
+                            MIDDLEWARE api::req::body('cbor'), api::res::body('cbor')
+                            THEN {
+                                CREATE receipt;
+                                RETURN { status: 200, headers: { 'x-receipt': 'received' },
+                                    body: { receipt: 'received', payload: $request.body.bytes } };
+                            };
+                    `);
+                    const bytes = new Uint8Array([0, 1, 127, 128, 255]);
+                    const invoked = yield* db.api().post("/upload", {
+                        body: new CborCodec({}).encode({ bytes }),
+                        headers: { "content-type": "application/cbor" },
+                    });
+                    const reached = yield* db
+                        .api({ endpoint: true })
+                        .post("/upload", { body: { bytes } });
+                    expect(invoked).toMatchObject({ status: 200 });
+                    expect(invoked.headers["x-receipt"]).toBe("received");
+                    if (inPage) expect(reached.headers["x-receipt"]).toBeUndefined();
+                    else expect(reached.headers["x-receipt"]).toBe("received");
+                    for (const response of [invoked, reached]) {
+                        expect(response.status).toBe(200);
+                        expect(response.body).toEqual({
+                            receipt: "received",
+                            payload: bytes.buffer,
+                        });
+                    }
+                    expect(yield* db.query("RETURN count(SELECT * FROM receipt)")).toEqual([2]);
                 }),
             },
             {

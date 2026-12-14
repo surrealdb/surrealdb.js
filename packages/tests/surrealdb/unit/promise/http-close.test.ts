@@ -52,7 +52,7 @@ describe("F17: closing over HTTP settles a stalled call", () => {
             (error: unknown) => error,
         );
         // Let the call reach fetch.
-        while (queried === 0) await Bun.sleep(1);
+        while (queried === 0) await new Promise<void>((resolve) => setTimeout(resolve, 1));
         await db.close();
         const outcome = await stalled;
         expect(outcome).toBeInstanceOf(Core.SurrealCallTerminatedError);

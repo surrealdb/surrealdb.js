@@ -7,22 +7,20 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/layer-config.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Database, Namespace, Surreal } from "surrealdb";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const fields = {
     url: Config.String("SURREAL_URL"),
@@ -49,7 +47,7 @@ describe("Surreal.layerConfig against a server", () => {
                 Layer.provide(
                     ConfigProvider.layer(
                         ConfigProvider.fromEnvRecord({
-                            SURREAL_URL: `${scheme}://127.0.0.1:${server.port}`,
+                            SURREAL_URL: `${scheme}://127.0.0.1:${new URL(server.http).port}`,
                             SURREAL_NAMESPACE: "configured",
                             SURREAL_DATABASE: scheme,
                             SURREAL_USER: "root",

@@ -36,6 +36,25 @@ function roundTrip<T>(value: T): unknown {
 }
 
 describe("CborCodec", () => {
+    // RFC 8949 appendix A, also #746. A partial match misses trailing writer capacity.
+    for (const version of [1, 2] as const) {
+        test(`CBOR ${version} joins exactly the bytes and text of indefinite strings`, () => {
+            const reader = new CborCodec({ version });
+            const bytes = reader.decode(new Uint8Array([95, 66, 1, 2, 67, 3, 4, 5, 255]));
+            const expected = new Uint8Array([1, 2, 3, 4, 5]);
+            expect(bytesOf(bytes).byteLength).toBe(5);
+            expect(bytesOf(bytes)).toEqual(expected);
+            expect(bytesOf(reader.decode(reader.encode(bytes)))).toEqual(expected);
+
+            const text = reader.decode(
+                new Uint8Array([127, 101, 115, 116, 114, 101, 97, 100, 109, 105, 110, 103, 255]),
+            );
+            expect(text).toHaveLength(9);
+            expect(text).toBe("streaming");
+            expect(reader.decode<unknown>(reader.encode(text))).toBe("streaming");
+        });
+    }
+
     describe("primitives", () => {
         test("null", () => {
             expect(roundTrip(null)).toBeNull();

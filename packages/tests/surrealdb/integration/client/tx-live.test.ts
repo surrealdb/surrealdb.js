@@ -6,11 +6,11 @@
  * This file needs the `surreal` binary and the network, so it is under `integration/`, which
  * `bun run v3:unit` does not run, and `bun run v3:integration` does.
  *
- * It starts a server in memory on a free port, and stops it after. Each test builds the transport
+ * The integration harness owns the server. Each test builds the transport
  * lane's WebSocket layer, or an HTTP transport over its module, and runs `Transaction.ts` and
  * `Live.ts` on it with the session's own calls as the handle (`parts.ts`).
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { RecordId, Table, Uuid } from "@surrealdb/sqon";
 import {
     Context,
@@ -24,7 +24,6 @@ import {
     type Scope,
     Stream,
 } from "effect";
-import getPort from "get-port";
 import { surql } from "../../../../sdk/src/BoundQuery.ts";
 import { AccessToken, Database, LiveQueryId, Namespace } from "../../../../sdk/src/Brand.ts";
 import type * as Capability from "../../../../sdk/src/Capability.ts";
@@ -53,6 +52,7 @@ import {
 } from "../../../../sdk/src/transport/Transport.ts";
 import * as WebSocket from "../../../../sdk/src/transport/WebSocket.ts";
 import { failureOf, successOf } from "../../unit/client/tx-live-fakes.ts";
+import { runId, type Server, server, stopAfterFile } from "../harness-host.ts";
 import {
     liveBindings,
     mislabelledConflicts,
@@ -63,42 +63,13 @@ import {
     testOn,
 } from "../server-version.ts";
 
-const namespace = Namespace("txlive");
+const namespace = Namespace(`txlive_${runId}`);
 const database = Database("txlive");
-let server: ReturnType<typeof Bun.spawn> | undefined;
-let port = 0;
-
+let endpoint: Server;
+stopAfterFile();
 beforeAll(async () => {
-    port = await getPort();
-    server = Bun.spawn(
-        [
-            // The server under test: the one `server-version.ts` reads, so a gate and the run agree.
-            process.env.SURREAL_EXECUTABLE_PATH ?? "surreal",
-            "start",
-            "--user",
-            "root",
-            "--pass",
-            "root",
-            "--bind",
-            `127.0.0.1:${port}`,
-            "memory",
-        ],
-        { stdout: "ignore", stderr: "ignore" },
-    );
-    for (let attempt = 0; attempt < 100; attempt++) {
-        const healthy = await fetch(`http://127.0.0.1:${port}/health`).then(
-            (response) => response.ok,
-            () => false,
-        );
-        if (healthy) return;
-        await Bun.sleep(100);
-    }
-    throw new Error("the server did not start");
+    endpoint = await server();
 }, 20_000);
-
-afterAll(() => {
-    server?.kill();
-});
 
 // What the HTTP route below says the server has: what a server before 3.0 lacks, it does not claim.
 const features: ReadonlyArray<ServerFeature> = serverBefore("3.0.0")
@@ -126,7 +97,7 @@ const tables = [
  */
 const overWebSocket = Effect.gen(function* () {
     const context = yield* Layer.build(
-        WebSocket.layer(`ws://127.0.0.1:${port}/rpc`, { reconnect: Schedule.recurs(0) }),
+        WebSocket.layer(endpoint.ws, { reconnect: Schedule.recurs(0) }),
     );
     const shape = Context.get(context, SurrealTransport);
     if (shape.ready !== undefined) yield* shape.ready;
@@ -209,7 +180,7 @@ describe("transaction([...]) against the server", () => {
     );
 
     test("over HTTP, which has no interactive transactions, the batch works the same", async () => {
-        const http = Http.make(`http://127.0.0.1:${port}/rpc`);
+        const http = Http.make(endpoint.http);
         const signin = await Effect.runPromise(
             http.request({ method: "signin", params: [{ user: "root", pass: "root" }] }),
         );

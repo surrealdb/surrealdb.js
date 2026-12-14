@@ -42,6 +42,7 @@ import {
     Uuid,
     writeBlock,
 } from "@surrealdb/sqon";
+import { sameBytes } from "../../../../runtime/suites/bytes.ts";
 import { at, bytesOf, defined, field, fields, instance, items } from "../narrow.ts";
 
 const codec = new ShapedCodec();
@@ -59,7 +60,7 @@ function same(rows: unknown[]): unknown[] {
     const viaRow = writeBlock(shape, rows, encode);
     const viaColumn = columns.write(encode);
 
-    expect(Buffer.from(viaColumn).equals(Buffer.from(viaRow))).toBe(true);
+    expect(sameBytes(viaColumn, viaRow)).toBe(true);
     return new BlockReader().read(new ShapedBlock(viaColumn), codec.dynamic);
 }
 
@@ -415,7 +416,7 @@ describe("what a block must not change about a value", () => {
         const value: Record<string, unknown> = { other: 2 };
         Object.defineProperty(value, "hidden", { value: 4, enumerable: false });
 
-        const text = Buffer.from(codec.encode(value)).toString("latin1");
+        const text = Array.from(codec.encode(value), (byte) => String.fromCharCode(byte)).join("");
         expect(text).toContain("other");
         expect(text).not.toContain("hidden");
     });
@@ -593,7 +594,7 @@ describe("the two writers agree on random rows", () => {
             const viaRow = writeBlock(shape, rows, encode);
             const viaColumn = columns.write(encode);
 
-            if (!Buffer.from(viaColumn).equals(Buffer.from(viaRow))) {
+            if (!sameBytes(viaColumn, viaRow)) {
                 throw new Error(`seed ${seed}: the writers disagree`);
             }
 
@@ -626,7 +627,7 @@ describe("the codec uses it", () => {
         // The block the codec sends is the one the row writer would have produced
         const shape = defined(deriveShape(rows));
         const viaRow = writeBlock(shape, rows, encode);
-        expect(Buffer.from(defined(block)).subarray(7)).toEqual(Buffer.from(viaRow));
+        expect(defined(block).subarray(7)).toEqual(viaRow);
     });
 
     test("and the rows survive a round trip through it", () => {

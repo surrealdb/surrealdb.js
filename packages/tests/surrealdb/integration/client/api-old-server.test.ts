@@ -7,14 +7,14 @@
  * Needs the `surreal` binary of a server before 3.0.0, for example:
  * `SURREAL_EXECUTABLE_PATH=/path/to/surreal-2.3 bun test ./integration/client/api-old-server.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testBetween } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 const any2x: ServerGate = { from: "2.0.0", reason: "the suite runs on 2.x and later" };
 const definedApis: ServerGate = {
@@ -27,9 +27,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -40,8 +38,8 @@ const layerOf = (transport: "ws" | "http") => {
         auth: Auth.provider(Effect.succeed(root)),
     };
     return transport === "ws"
-        ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-        : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+        ? Surreal.layerWebSocket(server.ws, config)
+        : Surreal.layerHttp(server.http, config);
 };
 
 /** The tag of each form's failure: `api::invoke` first, then the endpoint. */

@@ -11,24 +11,22 @@
  * `packages/tests/surrealdb`: `bun test ./integration/client/first-handshake.test.ts`.
  */
 /// <reference lib="esnext.disposable" />
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { Redacted } from "effect";
 import type { WebSocketUrl } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 describe("decision 24: the first handshake is no restore", () => {
     test("a client connected with no auth, then signed in, has no restore to report", async () => {
-        const url: WebSocketUrl = `ws://127.0.0.1:${server.port}/rpc`;
+        const url: WebSocketUrl = server.ws;
         await using db = await Facade.SurrealClient.connect(url);
         expect(await db.restored()).toEqual([]);
         await db.signin({ username: "root", password: Redacted.make("root") });

@@ -7,7 +7,7 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/streaming-views.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,9 +15,9 @@ import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import type * as Capability from "../../../../sdk/src/Capability.ts";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { streaming, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 const RECORDS = 120;
 const root = { username: "root", password: Redacted.make("root") } as const;
@@ -27,9 +27,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 let database = 0;
 
@@ -50,7 +48,7 @@ const seeded = <A, E>(
                         body(db),
                     ),
                 ),
-                Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                Surreal.layerWebSocket(server.ws, {
                     namespace: Namespace("views"),
                     database: Database(name),
                     auth: Auth.provider(Effect.succeed(root)),

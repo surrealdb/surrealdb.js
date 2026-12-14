@@ -76,6 +76,35 @@ describe("a ref of the Node engine is named apart from the SDK's", () => {
     });
 });
 
+test("the WASM package keeps its worker and requires its own tag", () => {
+    const tag = "surrealdb-wasm-4.0.0";
+    expect(parseArgs(["HEAD", "--package", "wasm", "--tag", tag])).toEqual({
+        ok: true,
+        pkg: "wasm",
+        tag,
+        ref: "HEAD",
+    });
+    expect(isRefName(tag, "4.0.0", commit, "wasm")).toBe(true);
+    expect(isRefName(tag, "4.0.0", commit, "node")).toBe(false);
+    expect(isRefName(tag, "4.0.0", commit, "sdk")).toBe(false);
+    expect(isRefName("surrealdb-node-4.0.0", "4.0.0", commit, "wasm")).toBe(false);
+    expect(packages.wasm.builds).toEqual([
+        "build:sqon",
+        "build:connection",
+        "build:sdk",
+        "build:wasm",
+    ]);
+    const manifest = JSON.parse(
+        readFileSync(resolve(root, packages.wasm.directory, "package.json"), "utf8"),
+    );
+    expect(manifest.name).toBe("@surrealdb/wasm");
+    const packed = refManifest(manifest);
+    expect(manifestProblems(packed)).toEqual([]);
+    expect(packed).toHaveProperty("peerDependencies", manifest.peerDependencies);
+    expect(packed).toHaveProperty("exports", manifest.exports);
+    expect(manifest.exports["./worker"].default).toBe("./dist/worker-agent.mjs");
+});
+
 describe("the command line", () => {
     test("the SDK is the default, and --package node asks for the engine", () => {
         expect(parseArgs(["HEAD"])).toEqual({ ok: true, ref: "HEAD", pkg: "sdk", tag: undefined });
@@ -94,9 +123,9 @@ describe("the command line", () => {
     });
 
     test("an unknown package, an option with no value, a second commit and no commit are refused", () => {
-        expect(parseArgs(["HEAD", "--package", "wasm"])).toEqual({
+        expect(parseArgs(["HEAD", "--package", "browser"])).toEqual({
             ok: false,
-            problem: "--package is sdk or node, not wasm",
+            problem: "unknown package: browser (expected sdk, node or wasm)",
         });
         expect(parseArgs(["HEAD", "--package"])).toEqual({
             ok: false,

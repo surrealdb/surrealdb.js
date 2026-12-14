@@ -52,6 +52,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Duration.fromInput`
 - `Duration.fromInputUnsafe`
 - `Duration.infinity`
+- `Duration.isNegative`
 - `Duration.millis`
 - `Duration.min`
 - `Duration.seconds`
@@ -184,6 +185,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Metric.FiberRuntimeMetricsService`
 - `Option.filter`
 - `Option.getOrUndefined`
+- `Option.isNone`
 - `Option.isSome`
 - `Option.map`
 - `Option.none`
@@ -230,6 +232,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Schema.Int`
 - `Schema.Null`
 - `Schema.Number`
+- `Schema.Record`
 - `Schema.RedactedFromValue`
 - `Schema.String`
 - `Schema.Struct`

@@ -3,23 +3,21 @@
  * server: the key is exchanged for a token, and the session is then the user the key was granted
  * for.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { AccessName, Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -39,7 +37,7 @@ const value = <A, E>(exit: Exit.Exit<A, E>): A => {
 // server does with a bearer grant's token over HTTP is left to a test of its own.
 describe.each(["ws"] as const)("a bearer key, over %s", (transport) => {
     testOn(bearerAccess)("is exchanged for a token, as the user it was granted for", async () => {
-        const url = `127.0.0.1:${server.port}/rpc`;
+        const url = `127.0.0.1:${new URL(server.http).port}/rpc`;
         const namespace = Namespace("bearer");
         const database = Database(`bearer_${transport}`);
         const config = { namespace, database, auth: Auth.provider(Effect.succeed(root)) };

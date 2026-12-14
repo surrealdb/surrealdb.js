@@ -888,31 +888,39 @@ jobs:
       - name: Run the browser test
         run: bun run v3:runtime:wasm-browser
 
-  # The suites in headless Chromium (v3/GOAL.md, check 11): each test file that needs no module
-  # and no global of Node or Bun is bundled for the browser, unchanged, and run in one page by
-  # scripts/v3-runtime-chromium-suites.ts, with vitest's expect at the version it pins, installed
-  # into a temporary folder. The browser is the runner's Google Chrome. The unit set is the unit
-  # and fault suites. The integration set is the files of integration/ whose only need of Node or
-  # Bun is the harness's host: the script starts the server, the newest 3.3 release the integration
-  # job tests, and gives the page its addresses; the targets over ws and over http run there.
+  # The browser suites are required. The runner checks every omitted file
+  # against the reviewed list and fails on a new or obsolete exclusion.
   chromium-suites:
-    name: Suites in Chromium (${{ matrix.set }})
+    name: Suites in Chromium (${{ matrix.label }})
     runs-on: ubuntu-latest
-    # Experimental until its exit code is clean on every push: it is extra coverage for check 11,
-    # and the suites under Bun in the test job are the gate. The integration set gates once it has
-    # passed on 25 pushes in a row, as the Node suites did before they gated.
-    continue-on-error: true
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        set: [unit, integration]
+        include:
+          - {set: unit, label: unit}
+          - {set: integration, label: integration, server: v3.3.5}
+          - {set: integration, label: 'integration v4.0.2', server: v4.0.2}
     steps:
-      - name: Install SurrealDB v3.3.5
+      - name: Install SurrealDB ${{ matrix.server }}
+        if: matrix.set == 'integration'
+        env:
+          SERVER: ${{ matrix.server }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version "$SERVER"
+          surreal version
+
+      - name: Install Node for the loopback HTTP/2 upload fixture
+        if: matrix.set == 'integration'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.19.0
+
+      - name: Install test certificate tools
         if: matrix.set == 'integration'
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://install.surrealdb.com | sh -s -- --version v3.3.5
-          surreal version
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libnss3-tools openssl
 
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -932,6 +940,8 @@ jobs:
           bun run build:sdk
 
       - name: Run the suites in the page
+        env:
+          SURREAL_CHROMIUM_HTTP2: ${{ matrix.set == 'integration' && '1' || '0' }}
         run: bun run v3:runtime:chromium:suites ${{ matrix.set }}
 
   # Check 14 of v3/GOAL.md (decision 11): packages/tests/surrealdb/mapper imports a .surql file

@@ -3,7 +3,7 @@
  * `newSession` signed in with its provider shows the token the server gave, and `use` shows what
  * the server answered it selected, not what the caller asked.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -18,17 +18,15 @@ import {
     Namespace,
     Surreal,
 } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, sessions, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -42,7 +40,7 @@ const over = <A, E>(program: Effect.Effect<A, E, Surreal | Capability.All>) =>
         Effect.scoped(
             Effect.provide(
                 program,
-                Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                Surreal.layerWebSocket(server.ws, {
                     auth: Auth.provider(Effect.succeed(root)),
                 }),
             ),
@@ -213,7 +211,7 @@ describe("the session view (N03), over HTTP", () => {
                             who,
                         };
                     }),
-                    Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerHttp(server.http, {
                         auth: Auth.provider(Effect.succeed(root)),
                     }),
                 ),

@@ -1,12 +1,12 @@
 /**
- * `bun run v3:package-ref <commit> [--package sdk|node] [--tag <name>]`: a built package at the
+ * `bun run v3:package-ref <commit> [--package sdk|node|wasm] [--tag <name>]`: a built package at the
  * root of a commit of its own, so that Bun, which cannot install a package from a subdirectory of
  * a git repository, and pnpm both install it from git with no build step. `--package sdk`, the
- * default, packs `surrealdb`; `--package node` packs `@surrealdb/node`, the Node engine.
+ * default, packs `surrealdb`. The other choices pack `@surrealdb/node` or `@surrealdb/wasm`.
  *
  * From a source archive of that commit it installs from the lockfile, builds
- * what the package needs (`build:sqon`, `build:connection`, `build:sdk`, and `build:node` for the
- * engine), drops the manifest's scripts and development dependencies, and packs the package's
+ * what the package needs (`build:sqon`, `build:connection`, `build:sdk`, and the selected
+ * engine build), drops the manifest's scripts and development dependencies, and packs the package's
  * directory with `bun pm pack`. It then writes, in this repository's object store, a commit with
  * no parent whose tree is exactly the packed package: the contents of the tarball's `package/`
  * folder. It prints that commit.
@@ -21,6 +21,7 @@
  */
 import {
     copyFileSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -47,6 +48,12 @@ export const packages = {
         builds: ["build:sqon", "build:connection", "build:sdk", "build:node"],
         prefix: "surrealdb-node",
     },
+    wasm: {
+        name: "@surrealdb/wasm",
+        directory: "packages/wasm",
+        builds: ["build:sqon", "build:connection", "build:sdk", "build:wasm"],
+        prefix: "surrealdb-wasm",
+    },
 } as const;
 
 export type PackageName = keyof typeof packages;
@@ -56,7 +63,7 @@ const isPackageName = (name: string): name is PackageName => Object.hasOwn(packa
 /**
  * The two names a package ref may have: `<prefix>-<version>` for a released alpha, and
  * `<prefix>-<version>-<12-hex commit>` for a commit not yet released. The prefix is `surrealdb`
- * for the SDK and `surrealdb-node` for the Node engine.
+ * for the SDK, `surrealdb-node` for Node and `surrealdb-wasm` for WebAssembly.
  */
 export const refNames = (version: string, commit: string, pkg: PackageName = "sdk") => ({
     released: `${packages[pkg].prefix}-${version}`,
@@ -85,7 +92,7 @@ export type Request =
       }
     | { readonly ok: false; readonly problem: string };
 
-/** Reads `<commit> [--package sdk|node] [--tag <name>]`, in any order. */
+/** Reads `<commit> [--package sdk|node|wasm] [--tag <name>]`, in any order. */
 export const parseArgs = (args: ReadonlyArray<string>): Request => {
     let ref: string | undefined;
     let tag: string | undefined;
@@ -103,7 +110,10 @@ export const parseArgs = (args: ReadonlyArray<string>): Request => {
             } else if (isPackageName(value)) {
                 pkg = value;
             } else {
-                return { ok: false, problem: `--package is sdk or node, not ${value}` };
+                return {
+                    ok: false,
+                    problem: `unknown package: ${value} (expected sdk, node or wasm)`,
+                };
             }
         } else if (arg.startsWith("--")) {
             return { ok: false, problem: `${arg} is not an option` };
@@ -214,7 +224,9 @@ if (import.meta.main) {
     const request = parseArgs(process.argv.slice(2));
     if (!request.ok) {
         console.error(`v3:package-ref  ${request.problem}`);
-        console.error("usage: bun run v3:package-ref <commit> [--package sdk|node] [--tag <name>]");
+        console.error(
+            "usage: bun run v3:package-ref <commit> [--package sdk|node|wasm] [--tag <name>]",
+        );
         process.exit(2);
     }
     const { ref, pkg, tag } = request;
@@ -235,7 +247,7 @@ if (import.meta.main) {
         run(["git", "archive", "--format=tar", "--output", archive, commit], root);
         run(["tar", "-xf", archive, "-C", source], work);
         const directory = join(source, packed.directory);
-        if (pkg === "node") copyFileSync(join(source, "LICENSE"), join(directory, "LICENSE"));
+        if (pkg !== "sdk") copyFileSync(join(source, "LICENSE"), join(directory, "LICENSE"));
         const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
         const version: string = manifest.version;
         if (tag !== undefined) {
@@ -277,6 +289,10 @@ if (import.meta.main) {
         const tree = join(unpacked, "package");
         if (!readFileSync(join(tree, "LICENSE")).equals(readFileSync(join(source, "LICENSE")))) {
             console.error("v3:package-ref  the packed license differs from the source license");
+            throw new Stop(1);
+        }
+        if (pkg === "wasm" && !existsSync(join(tree, "dist", "worker-agent.mjs"))) {
+            console.error("v3:package-ref  the WASM package is missing its worker");
             throw new Stop(1);
         }
         const problems = manifestProblems(

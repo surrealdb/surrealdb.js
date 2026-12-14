@@ -121,3 +121,11 @@ export const server = async (flags: ReadonlyArray<string> = []): Promise<Server>
     stop();
     throw new Error(`surreal did not answer on port ${port}`);
 };
+
+/** Whether Fetch is running in the cross-origin suites page. */
+export const inPage: boolean = false;
+
+export const unusedPort = (): Promise<number> => getPort();
+
+/** Only a browser needs a separate HTTP/2 endpoint for request streams. */
+export const uploadPort: number | undefined = undefined;

@@ -75,7 +75,7 @@
     },
     "packages/node": {
       "name": "@surrealdb/node",
-      "version": "4.0.0",
+      "version": "4.1.0",
       "devDependencies": {
         "@surrealdb/node-native": "4.0.0",
         "dts-bundle-generator": "^9.5.1",
@@ -90,7 +90,7 @@
     },
     "packages/sdk": {
       "name": "surrealdb",
-      "version": "3.0.0-alpha.9",
+      "version": "3.0.0-alpha.10",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "uuidv7": "^1.0.1",
@@ -108,7 +108,7 @@
     },
     "packages/sqon": {
       "name": "@surrealdb/sqon",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "uuidv7": "^1.0.1",

@@ -3,7 +3,7 @@
  * a user whose tokens last five seconds is signed in again `expiryMargin` before its token
  * expires, and is still allowed what the user is allowed after the first token has expired.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -12,17 +12,15 @@ import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { sessions, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 const brief = { username: "brief", password: Redacted.make("brief") } as const;
@@ -39,14 +37,8 @@ const over = <A, E>(scheme: "ws" | "http", program: Effect.Effect<A, E, Surreal 
     Effect.runPromiseExit(
         Effect.scoped(
             scheme === "ws"
-                ? Effect.provide(
-                      program,
-                      Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config),
-                  )
-                : Effect.provide(
-                      program,
-                      Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config),
-                  ),
+                ? Effect.provide(program, Surreal.layerWebSocket(server.ws, config))
+                : Effect.provide(program, Surreal.layerHttp(server.http, config)),
         ),
     );
 
@@ -59,7 +51,7 @@ const defineBrief = () =>
                         "DEFINE USER OVERWRITE brief ON ROOT PASSWORD 'brief' ROLES OWNER DURATION FOR TOKEN 5s",
                     ),
                 ),
-                Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                Surreal.layerWebSocket(server.ws, {
                     auth: Auth.provider(Effect.succeed(root)),
                 }),
             ),
@@ -115,7 +107,7 @@ describe("renewal before expiry of a fork against the server, over WebSocket", (
                             const [info] = yield* forked.query("INFO FOR ROOT");
                             return { seen, info };
                         }),
-                        Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config),
+                        Surreal.layerWebSocket(server.ws, config),
                     ),
                 ),
             );
@@ -144,7 +136,7 @@ describe("renewal before expiry against the caller's own sign-in", () => {
                             "DEFINE NAMESPACE IF NOT EXISTS renewal; USE NS renewal; DEFINE DATABASE IF NOT EXISTS renewal; DEFINE USER OVERWRITE first ON ROOT PASSWORD 'first' ROLES OWNER DURATION FOR TOKEN 6s; DEFINE USER OVERWRITE second ON ROOT PASSWORD 'second' ROLES OWNER DURATION FOR TOKEN 1h",
                         ),
                     ),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerWebSocket(server.ws, {
                         auth: Auth.provider(Effect.succeed(root)),
                     }),
                 ),
@@ -179,14 +171,8 @@ describe("renewal before expiry against the caller's own sign-in", () => {
             const exit = await Effect.runPromiseExit(
                 Effect.scoped(
                     scheme === "ws"
-                        ? Effect.provide(
-                              program,
-                              Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, options),
-                          )
-                        : Effect.provide(
-                              program,
-                              Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, options),
-                          ),
+                        ? Effect.provide(program, Surreal.layerWebSocket(server.ws, options))
+                        : Effect.provide(program, Surreal.layerHttp(server.http, options)),
                 ),
             );
             const got = value(exit);

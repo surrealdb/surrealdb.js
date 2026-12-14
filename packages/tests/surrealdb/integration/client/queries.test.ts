@@ -17,7 +17,7 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/queries.test.ts`, or `bun run v3:integration` from the root.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -40,17 +40,15 @@ import {
     surql,
     Table,
 } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { sessions, streaming, structuredErrors, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 const namespace = Namespace("queries");
@@ -64,8 +62,8 @@ type ClientLayer =
 const layerOf = (transport: Transport, database: Database): ClientLayer => {
     const config = { namespace, database, auth: Auth.provider(Effect.succeed(root)) };
     return transport === "ws"
-        ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-        : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+        ? Surreal.layerWebSocket(server.ws, config)
+        : Surreal.layerHttp(server.http, config);
 };
 
 /**
@@ -156,7 +154,7 @@ describe.each(["ws", "http"] as const)("query (2.x query.test.ts), over %s", (tr
                                 const single = yield* Stream.runCollect(db.queryRows("RETURN 7"));
                                 return { rows: Array.from(rows), single: Array.from(single) };
                             }),
-                            Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                            Surreal.layerWebSocket(server.ws, {
                                 namespace,
                                 database: Database(`test${++databases}`),
                                 auth: Auth.provider(Effect.succeed(root)),
@@ -442,7 +440,7 @@ describe("sessions (2.x sessions.test.ts), over WebSocket", () => {
                                 const closed = [yield* other.closed, yield* fork.closed];
                                 return { isolated, ids, closed };
                             }),
-                            Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                            Surreal.layerWebSocket(server.ws, {
                                 namespace,
                                 database: Database(`test${++databases}`),
                                 auth: Auth.provider(Effect.succeed(root)),

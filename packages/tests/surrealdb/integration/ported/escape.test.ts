@@ -15,10 +15,13 @@ import * as Exit from "effect/Exit";
 import {
     BoundExcluded,
     BoundIncluded,
+    DateTime,
     escapeIdent,
     RecordId,
     RecordIdRange,
+    StringRecordId,
     Surreal,
+    Table,
     TextCodec,
     toSurqlString,
 } from "surrealdb";
@@ -26,6 +29,8 @@ import { run, suite } from "../harness.ts";
 import { serverBefore } from "../server-version.ts";
 
 const NAMES = [
+    "ordinary_name",
+    "entry:archive",
     "hello-world",
     "back\\slash",
     "trailing\\",
@@ -62,6 +67,20 @@ run(
                 }),
             },
             {
+                name: "a bound Table is a value, not the name in DEFINE TABLE",
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    for (const name of ["bound_name", "bound:archive"]) {
+                        const defined = yield* Effect.exit(
+                            db.query("DEFINE TABLE $name", { bindings: { name: new Table(name) } }),
+                        );
+                        expect(Exit.isFailure(defined)).toBe(true);
+                        const [info] = yield* db.query("INFO FOR DB");
+                        expect(tablesOf(info)).not.toContain(name);
+                    }
+                }),
+            },
+            {
                 name: "record ids reach the server unchanged",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -79,6 +98,7 @@ run(
 // Keys where the record id key rule differs from the table name rule.
 const KEYS = [
     "8pkgf59qqokxbqjtured",
+    "1foo",
     "1abc",
     "1e10",
     "1E5",
@@ -142,6 +162,38 @@ run(
     suite({
         name: "record id keys",
         tests: [
+            {
+                name: "a compound key retains its record, date and strings in both record forms",
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    const date = new DateTime("2024-01-02T03:04:05.123456789Z");
+                    const inner = new RecordId("entry", "1foo");
+                    for (const id of [
+                        new RecordId("reading", [inner, date, "2024-01-02", "entry:foo"]),
+                        new RecordId("book entries", [
+                            new RecordId("full name", "O'Brien"),
+                            date,
+                            "C:\\docs",
+                        ]),
+                        new RecordId("reading", { inner, date, name: 'Ada "AJ" Smith' }),
+                    ]) {
+                        const text = id.toString();
+                        const [typed, fromId, fromText, literal] = yield* db.query(
+                            `RETURN $id; RETURN $fromId; RETURN $fromText; RETURN ${toSurqlString(id)};`,
+                            {
+                                bindings: {
+                                    id,
+                                    fromId: new StringRecordId(id),
+                                    fromText: new StringRecordId(text),
+                                },
+                            },
+                        );
+                        for (const value of [typed, fromId, fromText, literal]) {
+                            expect(id.equals(value)).toBe(true);
+                        }
+                    }
+                }),
+            },
             {
                 name: "render as the server displays them and parse back",
                 run: Effect.gen(function* () {

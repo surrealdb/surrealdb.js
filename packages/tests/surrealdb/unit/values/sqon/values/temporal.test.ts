@@ -2,6 +2,7 @@
  * Ported from 2.x `packages/tests/surrealdb/unit/sqon/values/temporal.test.ts`, against `@surrealdb/sqon`.
  * A value a decoder returns is checked by `../narrow.ts`, not asserted to a type.
  */
+
 import { describe, expect, test } from "bun:test";
 import {
     BigDecimal,
@@ -20,13 +21,14 @@ import {
     UnsupportedValueError,
     Value,
 } from "@surrealdb/sqon";
+import { fromHex, hexOf } from "../../../../runtime/suites/bytes.ts";
 import { instance } from "../narrow.ts";
 
 const v1 = new CborCodec({});
 const v2 = new CborCodec({ version: 2 });
 
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
-const bytes = (text: string) => new Uint8Array(Buffer.from(text, "hex"));
+const hex = (bytes: Uint8Array) => hexOf(bytes);
+const bytes = (text: string) => fromHex(text);
 
 describe("PlainDate", () => {
     test("reads and writes YYYY-MM-DD", () => {

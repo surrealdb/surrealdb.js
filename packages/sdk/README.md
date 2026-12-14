@@ -138,6 +138,18 @@ const one = yield* db.create(new RecordId("person", "ada"), {
 
 Native `run` is available on a client or session. To call a function inside an interactive transaction, send a bound query such as ``tx.query(surql`RETURN fn::write(${value})`)`` on the handle. The function then participates in the transaction. The server's native function operation cannot guarantee that on the tested releases.
 
+### Statement execution and transaction ownership
+
+Inside an Effect returned by a typed statement's `bind` or `decode`, read `yield* statementTarget` to distinguish `"session"` from `"transaction"`. A transaction result is provisional until the opener commits. The observation is `"unknown"` outside the hook. Plain protocol-v1 producers keep the same arguments.
+
+A library can use `yield* inTransactionScope` to decline a nested transaction. This reports the surrounding Effect context. A session call made there still targets the session. Neither observation grants a lease or decides whether a write committed. Pass the transaction handle explicitly to join its work and leave retries and finalization with the opener. An adapter can use `isTransactionHandle(value)` to reject a session or a copied method before dispatch. It recognizes only the original Effect handle issued by this SDK instance. A retained handle still has to pass its lease check at execution.
+
+### Table names and compound record keys
+
+For a table definition, use `escapeIdent` in the identifier position. For example, ``db.query(`DEFINE TABLE ${escapeIdent("entry:archive")}`)`` defines one table named `entry:archive`. Continue to bind data values. A bound `Table` is a value and the server refuses it here. A bound string works on the tested 3.x and 4.x servers, while 2.x requires the identifier.
+
+For a compound key, keep nested records as `RecordId`, dates as `DateTime` and strings as strings. Bind the record directly, or pass it to `new StringRecordId(id)` for its text form. If you already have record text, `TextCodec.parseRecordId(text)` produces the typed record to bind. The server's string record parser on 3.x and 4.x accepts a nested record such as `entry:1foo` in an array key and refuses the nested r-string spelling `r"entry:1foo"`.
+
 ### Integral floats
 
 Bind `new Float(2)` to send the SurrealDB float `2f`. A plain `2` still sends an integer. By default both read back as the JavaScript number `2`. To keep the distinction on HTTP or WebSocket, give the transport a preserving codec for each format it offers.

@@ -12,15 +12,15 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `SURREAL_EXECUTABLE_PATH=<a 4.0 binary> bun test ./integration/client/trace.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import { RecordId } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import { Auth, Database, dedupeTrace, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 const traced: ServerGate = {
     from: "4.0.0",
@@ -32,9 +32,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -65,8 +63,8 @@ const seeded = <A, E>(
     };
     const layer =
         transport === "ws"
-            ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-            : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+            ? Surreal.layerWebSocket(server.ws, config)
+            : Surreal.layerHttp(server.http, config);
     return Effect.runPromise(
         Effect.scoped(
             Effect.provide(
@@ -160,7 +158,7 @@ describe("query trace on a stream against the server", () => {
                             ),
                         ),
                     ),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config),
+                    Surreal.layerWebSocket(server.ws, config),
                 ),
             ),
         );
@@ -200,7 +198,7 @@ describe("query trace on a stream against the server", () => {
                             Stream.runCollect(db.queryStatements(QUERY, { trace: ["relations"] })),
                         ),
                     ),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config),
+                    Surreal.layerWebSocket(server.ws, config),
                 ),
             ),
         );

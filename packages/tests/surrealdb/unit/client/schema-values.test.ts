@@ -5,9 +5,8 @@
  * schema must also carry it through its text. The vectors of the second CBOR format carry the
  * sized numbers, which plain CBOR widens.
  */
+
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import {
     CborCodec,
     DateTime,
@@ -43,6 +42,8 @@ import {
 import { type Schema, SchemaParser } from "effect";
 import { parse } from "yaml";
 import * as SurrealSchema from "../../../../sdk/src/schema/index.ts";
+import { fromHex } from "../../runtime/suites/bytes.ts";
+import { vectorText } from "../../runtime/suites/fixtures.ts";
 
 interface Vector {
     readonly name: string;
@@ -51,18 +52,8 @@ interface Vector {
     readonly formats?: ReadonlyArray<string>;
 }
 
-const protocolDir = (): string => {
-    for (let dir = import.meta.dir; dir !== dirname(dir); dir = dirname(dir)) {
-        const candidate = join(dir, "node_modules", "@surrealdb", "protocol");
-        if (existsSync(candidate)) return candidate;
-    }
-    throw new Error("@surrealdb/protocol is not installed");
-};
-
 const load = (file: string, format: string): ReadonlyArray<Vector> => {
-    const read: { readonly vectors: ReadonlyArray<Vector> } = parse(
-        readFileSync(join(protocolDir(), "spec", "vectors", file), "utf8"),
-    );
+    const read: { readonly vectors: ReadonlyArray<Vector> } = parse(vectorText(file));
     return read.vectors.filter(
         (vector) =>
             vector.kind !== "reject" &&
@@ -162,7 +153,7 @@ const valuesIn = (value: unknown, found: Array<readonly [Entry, unknown]>): void
  * `datetime-pre-epoch-last-nanosecond` and `datetime-year-9999` prove both fixed (decision 26).
  */
 
-const unhex = (text: string) => new Uint8Array(Buffer.from(text, "hex"));
+const unhex = (text: string) => fromHex(text);
 
 const suite = (file: string, format: string, codec: CborCodec) => {
     const vectors = load(file, format);

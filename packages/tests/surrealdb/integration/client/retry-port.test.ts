@@ -9,11 +9,12 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/retry-port.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import {
     mislabelledConflicts,
@@ -22,7 +23,6 @@ import {
     structuredErrors,
     testOn,
 } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 
@@ -30,9 +30,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 let database = 0;
 
@@ -45,7 +43,7 @@ const fresh = () => {
             Effect.scoped(
                 Effect.provide(
                     Effect.flatMap(Effect.service(Surreal), body),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerWebSocket(server.ws, {
                         namespace: Namespace("retry"),
                         database: Database(name),
                         auth: Auth.provider(Effect.succeed(root)),

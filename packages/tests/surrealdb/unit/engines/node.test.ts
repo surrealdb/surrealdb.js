@@ -2,7 +2,7 @@
  * `NodeEngine.layer` against the addon's engine, in memory and on disk. No server, no network.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Context from "effect/Context";
@@ -11,9 +11,14 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
-import { RecordId, SurrealCallTerminatedError, SurrealTransport } from "surrealdb";
+import {
+    RecordId,
+    SurrealCallTerminatedError,
+    SurrealConnectError,
+    SurrealTransport,
+} from "surrealdb";
 import nodePackage from "../../../../node/package.json";
-import { NodeEngine } from "../../../../node/src-ts/index.ts";
+import { NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";
 import { against, engineSuite } from "./suite.ts";
 
 engineSuite(
@@ -49,6 +54,131 @@ describe("NodeEngine", () => {
             const answer = await against(layer(), call("SELECT VALUE id FROM kept"));
             expect(answer).toMatchObject([{ result: [new RecordId("kept", 1)] }]);
         } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    test("a negative release deadline fails without opening storage", async () => {
+        const owner = await Effect.runPromise(
+            Effect.scoped(ownedNodeStorage({ storage: "memory" })),
+        );
+        const error = await Effect.runPromise(Effect.flip(owner.awaitReleased(-1)));
+        expect(error).toMatchObject({ _tag: "NodeStorageReleaseError", reason: "invalid-timeout" });
+    });
+
+    test("a storage owner confirms release before a directory is reused", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "surrealdb-owner-"));
+        const storage = `surrealkv://${directory}` as const;
+        const scope = await Effect.runPromise(Scope.make());
+        const owner = await Effect.runPromise(Scope.provide(ownedNodeStorage({ storage }), scope));
+        try {
+            const first = await Effect.runPromise(
+                Effect.scoped(
+                    Effect.gen(function* () {
+                        const transport = Context.get(
+                            yield* Layer.build(owner.layer),
+                            SurrealTransport,
+                        );
+                        yield* transport.request({ method: "use", params: ["main", "main"] });
+                        yield* transport.request({ method: "query", params: ["CREATE kept:1"] });
+                        const waiting = yield* Effect.forkChild(owner.awaitReleased("5 seconds"));
+                        yield* Effect.yieldNow;
+                        yield* Fiber.interrupt(waiting);
+                        expect(Exit.hasInterrupts(yield* Fiber.await(waiting))).toBe(true);
+                        const duplicate = yield* Effect.flip(
+                            Effect.scoped(Layer.build(owner.layer)),
+                        );
+                        expect(duplicate).toBeInstanceOf(SurrealConnectError);
+                        return yield* Effect.flip(owner.awaitReleased("10 millis"));
+                    }),
+                ),
+            );
+            expect(first).toMatchObject({ _tag: "NodeStorageReleaseError", reason: "pending" });
+            await Effect.runPromise(owner.awaitReleased("5 seconds"));
+            await Effect.runPromise(owner.awaitReleased("5 seconds"));
+            const duplicate = await Effect.runPromise(
+                Effect.flip(Effect.scoped(Layer.build(owner.layer))),
+            );
+            expect(duplicate).toBeInstanceOf(SurrealConnectError);
+            await Effect.runPromise(owner.awaitReleased("5 seconds"));
+            const answer = await against(
+                NodeEngine.layer({ storage }),
+                Effect.gen(function* () {
+                    const transport = yield* SurrealTransport;
+                    yield* transport.request({ method: "use", params: ["main", "main"] });
+                    return yield* transport.request({
+                        method: "query",
+                        params: ["SELECT VALUE id FROM kept"],
+                    });
+                }),
+            );
+            expect(answer).toMatchObject([{ result: [new RecordId("kept", 1)] }]);
+        } finally {
+            await Effect.runPromise(Scope.close(scope, Exit.void));
+            await Effect.runPromise(owner.awaitReleased("1 second"));
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    test("a closing owner refuses acquisition before its own finalizer runs", async () => {
+        const outcome = await Effect.runPromise(
+            Effect.gen(function* () {
+                const scope = yield* Scope.make();
+                const owner = yield* Scope.provide(ownedNodeStorage({ storage: "memory" }), scope);
+                let accepted: boolean | undefined;
+                yield* Scope.addFinalizer(
+                    scope,
+                    Effect.gen(function* () {
+                        const built = yield* Effect.exit(Effect.scoped(Layer.build(owner.layer)));
+                        accepted = Exit.isSuccess(built);
+                    }),
+                );
+                yield* Scope.close(scope, Exit.void);
+                return accepted;
+            }),
+        );
+        expect(outcome).toBe(false);
+    });
+
+    test("an unused owner refuses acquisition and reports an unconfirmed close after scope exit", async () => {
+        const owner = await Effect.runPromise(
+            Effect.scoped(ownedNodeStorage({ storage: "memory" })),
+        );
+        expect(
+            await Effect.runPromise(Effect.flip(Effect.scoped(Layer.build(owner.layer)))),
+        ).toBeInstanceOf(SurrealConnectError);
+        expect(await Effect.runPromise(Effect.flip(owner.awaitReleased("1 second")))).toMatchObject(
+            { _tag: "NodeStorageReleaseError", reason: "owner-closed" },
+        );
+    });
+
+    test("a failed engine acquisition never reports a released directory", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "surrealdb-owner-refused-"));
+        const scope = await Effect.runPromise(Scope.make());
+        try {
+            const file = join(directory, "file");
+            writeFileSync(file, "not a directory");
+            const owner = await Effect.runPromise(
+                Scope.provide(
+                    ownedNodeStorage({ storage: `surrealkv://${join(file, "db")}` }),
+                    scope,
+                ),
+            );
+            const refusal = await Effect.runPromise(
+                Effect.flip(Effect.scoped(Layer.build(owner.layer))),
+            );
+            expect(refusal).toBeInstanceOf(SurrealConnectError);
+            for (let read = 0; read < 2; read++) {
+                const release = await Effect.runPromise(
+                    Effect.flip(owner.awaitReleased("1 second")),
+                );
+                expect(release).toMatchObject({
+                    _tag: "NodeStorageReleaseError",
+                    reason: "not-opened",
+                });
+            }
+        } finally {
+            await Effect.runPromise(Scope.close(scope, Exit.void));
             rmSync(directory, { recursive: true, force: true });
         }
     });

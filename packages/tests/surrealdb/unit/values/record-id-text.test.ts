@@ -12,8 +12,6 @@
  * the answers SurrealDB 3.3.4 gave.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import {
     BoundIncluded,
     CborCodec,
@@ -27,6 +25,7 @@ import {
 } from "@surrealdb/sqon";
 import fc from "fast-check";
 import { parse } from "yaml";
+import { vectorText } from "../../runtime/suites/fixtures.ts";
 
 const MIN_I64 = -(2n ** 63n);
 const MAX_I64 = 2n ** 63n - 1n;
@@ -40,14 +39,8 @@ interface TextVector {
 }
 
 function protocolVectors(): readonly TextVector[] {
-    for (let dir = import.meta.dir; dir !== dirname(dir); dir = dirname(dir)) {
-        const file = join(dir, "node_modules/@surrealdb/protocol/spec/vectors/cbor.yaml");
-        if (existsSync(file)) {
-            const { vectors }: { vectors: TextVector[] } = parse(readFileSync(file, "utf8"));
-            return vectors;
-        }
-    }
-    throw new Error("@surrealdb/protocol is not installed");
+    const { vectors }: { vectors: TextVector[] } = parse(vectorText("cbor.yaml"));
+    return vectors;
 }
 
 const bytes = (hex: string) =>

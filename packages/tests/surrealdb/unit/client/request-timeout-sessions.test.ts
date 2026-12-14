@@ -5,6 +5,7 @@
  * transport whose `attach` applies none, an engine's. A longer limit lets the slow call answer, a
  * shorter one fails it first, and `"none"` waits without limit. Under the test clock.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import type * as Duration from "effect/Duration";
@@ -20,6 +21,7 @@ import * as Capability from "../../../../sdk/src/Capability.ts";
 import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import type { Fetch } from "../../../../sdk/src/transport/Http.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
+import { nextTurn } from "../../runtime/suites/turn.ts";
 import { run, settle } from "../transport/clock.ts";
 import { answer, fakeServer } from "../transport/fake-server.ts";
 import { scripted } from "./scripted.ts";
@@ -38,7 +40,7 @@ const none: Around = Surreal.withRequestTimeout("none");
 
 /** Lets a promise the test resolved reach the fiber that waits on it. */
 const flush = Effect.andThen(
-    Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))),
+    Effect.promise(() => nextTurn()),
     settle,
 );
 

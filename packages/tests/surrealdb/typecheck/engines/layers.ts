@@ -32,7 +32,11 @@ import type {
     NativeEngine,
     shapesOf,
 } from "../../../../node/src-ts/embedded/engine.ts";
-import type { NodeEngine } from "../../../../node/src-ts/index.ts";
+import type {
+    NodeEngine,
+    NodeStorageReleaseError,
+    ownedNodeStorage,
+} from "../../../../node/src-ts/index.ts";
 import type { WasmEngine } from "../../../../wasm/src-ts/index.ts";
 
 type Channels<L extends Layer.Any> = Transport.Channels<L>;
@@ -190,3 +194,15 @@ export const ids: {
     shapesNeedAScope: true,
     openIsScoped: true,
 };
+
+type OwnerProgram = ReturnType<typeof ownedNodeStorage>;
+type Owner = Effect.Success<OwnerProgram>;
+export const scopedOwner: Types.Equals<
+    OwnerProgram,
+    Effect.Effect<Owner, never, Scope.Scope>
+> = true;
+export const exactOwnedLayer: Types.Equals<Channels<Owner["layer"]>, Expected> = true;
+export const exactStorageRelease: Types.Equals<
+    ReturnType<Owner["awaitReleased"]>,
+    Effect.Effect<void, NodeStorageReleaseError>
+> = true;

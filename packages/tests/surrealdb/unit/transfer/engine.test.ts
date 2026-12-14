@@ -4,6 +4,7 @@
  * (`packages/node/src-ts/engine.ts:222-262` at 2.2.2), through `Capability.Transfer`. A scripted
  * engine stands for the addon here; `integration/transfer.test.ts` runs them on the real ones.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ import {
     NativeRejection,
 } from "../../../../node/src-ts/embedded/engine.ts";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
+import { joinBytes } from "../../runtime/suites/bytes.ts";
 
 const codec = new CborCodec({});
 
@@ -113,9 +115,7 @@ describe("import and export over an embedded engine", () => {
             ),
         );
         expect(answers.text).toBe("DEFINE TABLE a;");
-        expect(new TextDecoder().decode(Buffer.concat([...answers.chunks]))).toBe(
-            "DEFINE TABLE a;",
-        );
+        expect(new TextDecoder().decode(joinBytes([...answers.chunks]))).toBe("DEFINE TABLE a;");
         expect(engine.exports).toEqual([{ tables: ["a"], records: false }, { records: true }]);
     });
 

@@ -6,6 +6,7 @@
  * 1 s, not 5 s more. `unit/client/endpoint-deadline.test.ts` proves the same of the shared
  * renewal; this proves the HTTP transport's path, which is its own.
  */
+
 import { expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Context from "effect/Context";
@@ -24,6 +25,7 @@ import {
     type EndpointRequest,
     SurrealTransport,
 } from "../../../../sdk/src/transport/Transport.ts";
+import { nextTurn } from "../../runtime/suites/turn.ts";
 import { run, settle } from "./clock.ts";
 
 const cbor = new CborCodec({});
@@ -106,9 +108,9 @@ test("over HTTP, a renewed endpoint request's resend gets only what is left of i
             // The refusal comes 4 s into the 5 s limit; the renewal and the resend follow at once.
             yield* TestClock.adjust("4 seconds");
             refuse();
-            yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+            yield* Effect.promise(() => nextTurn());
             yield* settle;
-            yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+            yield* Effect.promise(() => nextTurn());
             yield* settle;
             const resent = imports.length;
             // 1 s more is the end of the request's limit: a resend given 5 s more would still wait.

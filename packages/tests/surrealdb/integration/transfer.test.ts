@@ -4,15 +4,18 @@
  * `Capability.Transfer` and `Capability.Endpoints`, WebSocket and HTTP. 2.2.2 compared each export with a snapshot; here
  * each says what it holds and what it leaves out, so one test reads the same on every server.
  */
+
 import { expect } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import {
+    deliveryOf,
     Namespace,
     Surreal,
     SurrealAlreadyExistsError,
     SurrealEncodeError,
+    SurrealEndpointTerminatedError,
     SurrealHttpError,
     SurrealImportError,
     SurrealThrownError,
@@ -20,7 +23,9 @@ import {
     SurrealUnsupportedFeatureError,
     type TransferProgress,
 } from "surrealdb";
+import { joinBytes } from "../runtime/suites/bytes.ts";
 import { remoteTargets, run, suite } from "./harness.ts";
+import { inPage } from "./harness-host.ts";
 import { serverBefore } from "./server-version.ts";
 
 const encoder = new TextEncoder();
@@ -68,6 +73,25 @@ run(
                 }),
             },
             {
+                name: "a bounded byte upload on HTTP/1.1 after checking the page's stream restriction",
+                run: Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    yield* db.query("DEFINE TABLE trip SCHEMALESS");
+                    const bytes = encoder.encode("OPTION IMPORT;\nCREATE trip:7;");
+                    if (inPage) {
+                        // A transport error alone cannot establish whether the request ran.
+                        const error = yield* failureOf(db.import(new Blob([bytes]).stream()));
+                        expect(error).toBeInstanceOf(SurrealEndpointTerminatedError);
+                        if (error instanceof SurrealEndpointTerminatedError)
+                            expect(deliveryOf(error)).toBe("outcome-unknown");
+                        expect(yield* idsOf("trip")).toEqual([]);
+                    }
+                    yield* db.import(bytes);
+                    expect(yield* idsOf("trip")).toEqual([7]);
+                }),
+            },
+            {
+                uploadStream: true,
                 name: "streamed import",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -302,6 +326,7 @@ run(
         targets: remoteTargets,
         tests: [
             {
+                uploadStream: true,
                 name: "a stream which is being uploaded is cancelled when the import is interrupted",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -315,6 +340,7 @@ run(
                 }),
             },
             {
+                uploadStream: true,
                 name: "a limit of withRequestTimeout ends a slow upload as a timeout, and releases the stream",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -328,6 +354,7 @@ run(
                 }),
             },
             {
+                uploadStream: true,
                 name: "a slow upload is not cut short when no limit is given",
                 run: Effect.gen(function* () {
                     const db = yield* Surreal;
@@ -382,7 +409,7 @@ run(
                     const none = yield* db.export({ records: false });
                     expect(none).not.toContain("kept");
                     const chunks = yield* Stream.runCollect(db.exportStream());
-                    expect(new TextDecoder().decode(Buffer.concat([...chunks]))).toBe(all);
+                    expect(new TextDecoder().decode(joinBytes([...chunks]))).toBe(all);
                 }),
             },
             {

@@ -3,21 +3,25 @@
  * stream, against a scripted transport.
  */
 import { describe, expect, test } from "bun:test";
-import { Effect, Exit, Stream } from "effect";
+import { Deferred, Effect, Exit, Stream } from "effect";
 import { closed, created, drain, person, setup, thenEnd, uuids } from "./live-fakes.ts";
 import { capturedLogs, failed } from "./tx-live-fakes.ts";
 
 describe("the live-query defects of 2.2.2", () => {
     test("D10: what arrives before the events are read is kept, not lost for want of a reader", async () => {
+        const staged = Effect.runSync(Deferred.make<void>());
         const { operations, provide } = setup([
-            thenEnd([created(1), created(2), created(3)], "open"),
+            Stream.concat(
+                Stream.make(created(1), created(2), created(3)),
+                Stream.unwrap(Effect.as(Deferred.succeed(staged, undefined), Stream.never)),
+            ),
         ]);
         const ids = await Effect.runPromise(
             provide(
                 Effect.gen(function* () {
                     const handle = yield* operations.live(person);
                     // Nobody reads while the notifications arrive.
-                    for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+                    yield* Deferred.await(staged);
                     return (yield* Stream.runCollect(Stream.take(handle.events, 3))).map((event) =>
                         event.action === "GAP" ? "gap" : event.id.id,
                     );
@@ -29,12 +33,18 @@ describe("the live-query defects of 2.2.2", () => {
 
     test("D11: 500 buffered events followed by a kill are all delivered, then the end", async () => {
         const notifications = Array.from({ length: 500 }, (_, n) => created(n));
-        const { operations, provide, kills } = setup([thenEnd(notifications, closed("killed"))]);
+        const staged = Effect.runSync(Deferred.make<void>());
+        const { operations, provide, kills } = setup([
+            Stream.ensuring(
+                thenEnd(notifications, closed("killed")),
+                Deferred.succeed(staged, undefined),
+            ),
+        ]);
         const { seen, end } = await Effect.runPromise(
             provide(
                 Effect.gen(function* () {
                     const handle = yield* operations.live(person);
-                    for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+                    yield* Deferred.await(staged);
                     return yield* drain(handle.events);
                 }),
             ),
@@ -71,12 +81,15 @@ describe("the live-query defects of 2.2.2", () => {
 
     test("D13: with no choice made, a full buffer ends the stream with overflow after what it holds, and drops nothing silently", async () => {
         const many = Array.from({ length: 1030 }, (_, n) => created(n));
-        const { operations, provide, kills } = setup([thenEnd(many, "open")]);
+        const staged = Effect.runSync(Deferred.make<void>());
+        const { operations, provide, kills } = setup([
+            Stream.ensuring(thenEnd(many, "open"), Deferred.succeed(staged, undefined)),
+        ]);
         const { seen, end } = await Effect.runPromise(
             provide(
                 Effect.gen(function* () {
                     const handle = yield* operations.live(person);
-                    for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+                    yield* Deferred.await(staged);
                     return yield* drain(handle.events);
                 }),
             ),

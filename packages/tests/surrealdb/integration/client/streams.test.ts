@@ -15,7 +15,7 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/streams.test.ts`, or `bun run v3:integration` from the root.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -33,17 +33,15 @@ import {
     Surreal,
     Table,
 } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { streaming, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 const namespace = Namespace("streams");
@@ -51,7 +49,7 @@ let databases = 0;
 
 /** Streams need `Capability.Streaming`, which the WebSocket layer provides. */
 const layerOf = (database: Database): Layer.Layer<Surreal | Capability.All, StartupFailure> =>
-    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+    Surreal.layerWebSocket(server.ws, {
         namespace,
         database,
         auth: Auth.provider(Effect.succeed(root)),

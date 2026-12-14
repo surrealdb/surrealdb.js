@@ -4,15 +4,15 @@
  * credentials provider could renew its token, as 2.2.2 passed an API call's every status
  * (`isApiStatus`) and never resent one. Over WebSocket and over HTTP, with the provider.
  */
-import { afterAll, beforeAll, expect } from "bun:test";
+import { beforeAll, expect } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 /** `DEFINE API` and its `/api` endpoint: SurrealDB 3.0.0 and later. */
 const definedApis: ServerGate = {
@@ -24,9 +24,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const value = <A, E>(exit: Exit.Exit<A, E>): A => {
     if (Exit.isSuccess(exit)) return exit.value;
@@ -48,8 +46,8 @@ const chargeOnce = async (scheme: "ws" | "http") => {
     } as const;
     const layer =
         scheme === "ws"
-            ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-            : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+            ? Surreal.layerWebSocket(server.ws, config)
+            : Surreal.layerHttp(server.http, config);
     const exit = await Effect.runPromiseExit(
         Effect.scoped(
             Effect.provide(

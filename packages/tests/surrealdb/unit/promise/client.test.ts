@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect, Layer, Schedule, Schema, Stream } from "effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as Core from "surrealdb";
 import {
     SurrealCallTerminatedError,
@@ -431,6 +432,91 @@ describe("decision 14: the client's streams are loops that end with it", () => {
         expect(rejected).toHaveProperty("name", "AbortError");
         expect(ended).toEqual(["ended"]);
         expect(await iterator.next()).toEqual({ done: true, value: undefined });
+    });
+
+    for (const [label, source, timeout] of [
+        ["buffered", Stream.make(1, 2), undefined],
+        ["waiting for the next chunk", Stream.concat(Stream.make(1), Stream.never), undefined],
+        ["timed", Stream.concat(Stream.make(1), Stream.never), 5000],
+    ] as const) {
+        test(`a paused loop refuses the first pull after close and then ends (${label})`, async () => {
+            const ended: string[] = [];
+            const db = await Facade.SurrealClient.connect(rows(ended, source));
+            const iter = db
+                .queryRows("SELECT 1", timeout === undefined ? {} : { timeout })
+                [Symbol.asyncIterator]();
+            expect(await iter.next()).toEqual({ done: false, value: 1 });
+            const closing = db.close();
+            expect(db.close()).toBe(closing);
+            await closing;
+            const [first, later] = await Promise.all([reason(iter.next()), iter.next()]);
+            expect(first).toBeInstanceOf(DOMException);
+            expect(first).toHaveProperty("name", "AbortError");
+            expect(Core.isSurrealError(first)).toBe(false);
+            expect(later).toEqual({ done: true, value: undefined });
+            expect(await iter.return?.()).toEqual(later);
+            expect(ended).toEqual(["ended"]);
+        });
+    }
+
+    test("a sent query stream keeps the transport's termination and delivery", async () => {
+        const failure = new SurrealCallTerminatedError({
+            method: "query_stream",
+            reason: "closed",
+        });
+        const layer = fakeLayerWithAll([], {
+            queryRows: () => Stream.concat(Stream.make(1), Stream.fail(failure)),
+        });
+        await using db = await Facade.SurrealClient.connect(layer);
+        const iter = db.queryRows("SELECT 1")[Symbol.asyncIterator]();
+        expect(await iter.next()).toEqual({ done: false, value: 1 });
+        const error = await reason(iter.next());
+        expect(error).toBe(failure);
+        expect(Core.isSurrealError(error) && Core.deliveryOf(error)).toBe("outcome-unknown");
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+    });
+
+    test("a paused loop preserves the caller's abort reason even when the client closes", async () => {
+        const ended: string[] = [];
+        const db = await Facade.SurrealClient.connect(rows(ended, Stream.make(1, 2)));
+        const controller = new AbortController();
+        const iter = db
+            .queryRows("SELECT 1", { signal: controller.signal })
+            [Symbol.asyncIterator]();
+        expect(await iter.next()).toEqual({ done: false, value: 1 });
+        const stop = new Error("caller cancelled");
+        controller.abort(stop);
+        await db.close();
+        expect(await reason(iter.next())).toBe(stop);
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+        expect(ended).toEqual(["ended"]);
+    });
+
+    test("the loop deadline includes time paused between buffered rows", async () => {
+        const ended: string[] = [];
+        const layer = rows(ended, Stream.make(1, 2, 3)).pipe(Layer.provideMerge(TestClock.layer()));
+        await using db = await Facade.SurrealClient.connect(layer);
+        const iter = db.queryRows("SELECT 1", { timeout: 1000 })[Symbol.asyncIterator]();
+        expect(await iter.next()).toEqual({ done: false, value: 1 });
+        await db.runEffect(TestClock.adjust("999 millis"));
+        expect(await iter.next()).toEqual({ done: false, value: 2 });
+        await db.runEffect(TestClock.adjust("1 millis"));
+        const elapsed = await reason(iter.next());
+        expect(elapsed).toBeInstanceOf(DOMException);
+        expect(elapsed).toHaveProperty("name", "TimeoutError");
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+        expect(ended).toEqual(["ended"]);
+    });
+
+    test("return on a paused loop wins over a post-close pull", async () => {
+        const ended: string[] = [];
+        const db = await Facade.SurrealClient.connect(rows(ended, Stream.make(1, 2)));
+        const iter = db.queryRows("SELECT 1")[Symbol.asyncIterator]();
+        await iter.next();
+        await db.close();
+        expect(await iter.return?.()).toEqual({ done: true, value: undefined });
+        expect(await iter.next()).toEqual({ done: true, value: undefined });
+        expect(ended).toEqual(["ended"]);
     });
 
     test("a loop started after closing rejects at once", async () => {

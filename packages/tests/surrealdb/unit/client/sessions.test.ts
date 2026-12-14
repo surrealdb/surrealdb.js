@@ -8,6 +8,7 @@
  * - The session's state is what its transport holds (N03): it changes only after the server has
  *   answered the call that changes it.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec, RecordId } from "@surrealdb/sqon";
 import * as Cause from "effect/Cause";
@@ -45,6 +46,7 @@ import {
     type CredentialsProvider,
     connection,
 } from "../../../../sdk/src/transport/Transport.ts";
+import { inspect } from "../../runtime/suites/inspect.ts";
 import { scripted } from "./scripted.ts";
 
 const wire = new CborCodec({});
@@ -206,7 +208,7 @@ describe("sign-in", () => {
         const tokens = Exit.isSuccess(exit) ? exit.value : undefined;
         expect(`${tokens?.access}`).not.toContain("payload");
         expect(JSON.stringify(tokens)).not.toContain("payload");
-        expect(Bun.inspect(tokens)).not.toContain("payload");
+        expect(inspect(tokens)).not.toContain("payload");
     });
 
     test("an answer with no token is a protocol error that does not hold the answer", async () => {

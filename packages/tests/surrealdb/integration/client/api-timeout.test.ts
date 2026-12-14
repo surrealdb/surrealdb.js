@@ -7,15 +7,15 @@
  * Needs the `surreal` binary. Run from `packages/tests/surrealdb`:
  * `bun test ./integration/client/api-timeout.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import { Auth, Database, Namespace, Surreal } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 /** `DEFINE API`, `api::invoke` and the `/api` endpoint: SurrealDB 3.0.0 and later. */
 const definedApis: ServerGate = {
@@ -28,9 +28,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 const namespace = Namespace("apis");
@@ -47,8 +45,8 @@ const layerOf = (transport: "ws" | "http") => {
         requestTimeout: limit,
     };
     return transport === "ws"
-        ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config)
-        : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config);
+        ? Surreal.layerWebSocket(server.ws, config)
+        : Surreal.layerHttp(server.http, config);
 };
 
 /** How a call of the slow API ended, by `route`, with `around` applied to it. */

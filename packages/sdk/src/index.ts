@@ -122,6 +122,7 @@ export {
     type Reported,
     type Statement,
     statement,
+    statementTarget,
     type Tagged,
     type ValueOf,
     type Work,
@@ -147,6 +148,7 @@ export {
 } from "./Surreal.ts";
 export * from "./Trace.ts";
 export type * from "./Transaction.ts";
+export { inTransactionScope, isTransactionHandle } from "./Transaction.ts";
 export type {
     ExportFailure,
     ExportOptions,

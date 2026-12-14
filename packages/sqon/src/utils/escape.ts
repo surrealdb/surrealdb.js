@@ -2,7 +2,7 @@ import { InvalidRecordIdError } from "../errors.ts";
 import { isRecordIdNumber, isValidIdPart } from "../internal/validation.ts";
 import { Range, type RecordIdValue, Uuid } from "../value/index.ts";
 import type { Bound } from "./range.ts";
-import { toSurrealqlString } from "./to-surql-string.ts";
+import { keyComponent, toSurrealqlString } from "./to-surql-string.ts";
 
 /**
  * Set of reserved keywords in SurrealQL that cannot be used as bare identifiers.
@@ -199,7 +199,7 @@ export function escapeIdPart(id: RecordIdValue): string {
           ? escapeRidKey(id)
           : typeof id === "bigint" || typeof id === "number"
             ? escapeNumber(id)
-            : toSurrealqlString(id);
+            : keyComponent(id);
 }
 
 /**

@@ -17,15 +17,15 @@ import { openLocal } from "./local.ts";
 import { openWorker } from "./remote.ts";
 
 /**
- * Where the WebAssembly engine keeps its data: in memory, or in the browser's IndexedDB under a
- * name. SurrealDB 4.0 names the browser's store `surrealkv://name` and still accepts the 3.x
- * form `indxdb://name`; an engine of 3.x knows only `indxdb://`, and refuses the other when it
- * starts.
+ * The 4.x engine stores a named SurrealKV database in the browser's origin private
+ * file system (OPFS). It requires a dedicated worker, including for the legacy spelling
+ * `indxdb://name`. Use layerWorker from a page, or layerLocal inside a dedicated worker.
+ * Memory works in both contexts.
  */
 export type WasmStorage = Transport.EngineStorage | `surrealkv://${string}`;
 
 export interface WasmEngineOptions {
-    /** In memory, or in the browser's IndexedDB under a name: see `WasmStorage`. */
+    /** In memory, or under an origin-scoped name. See `WasmStorage`. */
     readonly storage: WasmStorage;
     /** The engine's own options: its capabilities, timeouts and the defaults it creates. */
     readonly engine?: ConnectionOptions;

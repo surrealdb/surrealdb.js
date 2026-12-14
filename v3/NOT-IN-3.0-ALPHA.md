@@ -6,13 +6,15 @@ What the first alpha of 3.0 does not have. A row of `v3/PARITY.md` still marked 
 
 - The regeneration of `bun.lock` with Bun 1.4.5: it waits until the Expo bundle and the Agent Memory build, which are outside this repository, survive the re-resolution it makes.
 
-## Known in 3.0.0-alpha.9
+## Known in 3.0.0-alpha.10
 
 - MEDIUM. Of the 650 `done` rows of `v3/PARITY.md`, 137 were sampled by breaking the code each cites and running its proof; the 33 whose proof did not fail are fixed, and about 510 are not yet sampled.
-- MEDIUM. The [alpha.8 Chromium run](https://github.com/benpsnyder/surrealdb.js/actions/runs/49210070928/job/151390093271) ran 26 of 63 integration files in the page. The new HTTP batch and session isolation fixtures use the shared host and now run in the page too. The candidate run covered 28 of 65 files. Of 496 cases, 276 passed, 218 were skipped and two matched existing browser findings. The other 37 files still require a host or do not bundle.
-- LOW. The Chromium unit and integration suites are still advisory.
+- MEDIUM. Chromium runs 60 of the 70 integration TypeScript files on 3.3.5 and 4.0.2. The ten host-only files require processes, filesystem operations, installed native engines or special server flags. `scripts/v3-browser-scope.ts` checks the precise inventory. The browser suites are required in the fork workflow.
+- MEDIUM. Browser request streams need a supported HTTP transport. Chromium refused streamed imports over HTTP/1.1. Use a bounded byte array or Blob where streaming requests are unavailable. The integration suite covers both the ordinary endpoint and a loopback HTTP/2 relay.
+- MEDIUM. A client can close before a native statement has finished using its files. Use `ownedNodeStorage` in an enclosing scope and await its release before reusing a path. The wait bounds observation, not native startup or execution. Use the [recovery rehearsal](../packages/node/README.md) when moving 3.x data to a new directory.
+- LOW. The standalone `@surrealdb/cbor` 2.0.0-alpha.4 reader returns padded indefinite strings on the two #746 inputs. Both SQON and the built SDK read the exact five bytes and nine characters with their own reader. Keep the direct dependency under separate review.
 - LOW. The mapper classifies declared and undeclared throws, but an engine such as 3.3.4 still supplies only the message of the thrown value. The SDK leaves interpretation to the statement producer.
-- LOW. In a page, a `DEFINE API` handler's response headers cannot be read through `/api`, because SurrealDB 3.3.4's `Access-Control-Expose-Headers` names only its own; by `api::invoke` they arrive. Recorded as a finding of the Chromium run.
+- LOW. A page cannot read response headers a cross-origin endpoint does not expose. A manual redirect can have status zero. `api::invoke` returns the handler headers in its result. A binary handler can also put the receipt in its response body. Both routes have browser assertions.
 - LOW. The HTTP timeout assertion now starts after setup and the live cleanup test checks the surviving registration. The reconnect fixture awaits shutdown before removing storage. Continue to track intermittent failures under load.
 - LOW. A record id key of a `d`, `s`, `u` or `r`, alone or after digits (`t:⟨d⟩`, `t:⟨1d⟩`), prints delimited where the server prints it bare: SurrealDB 2.2.7, 2.3.7 and 2.7.0 misread it inside `r"…"`, as `toSurqlString` writes a record id (decision 26). It can print bare once no supported server is a 2.x.
 - MEDIUM. Native `run` cannot safely join an interactive transaction on the tested 3.3.5, 4.0.2 and nightly servers. Use a bound query or typed statement for a function inside a transaction. See decision 12 and `MIGRATING.md`.

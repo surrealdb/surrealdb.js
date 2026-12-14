@@ -8,7 +8,7 @@
  * Needs the `surreal` binary, so it is under `integration/`, which `bun run v3:unit` does not
  * run, and `bun run v3:integration` does.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -35,17 +35,15 @@ import {
     surql,
     Table,
 } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { returnIsLast, sessions, streaming, structuredErrors, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = { username: "root", password: Redacted.make("root") } as const;
 const namespace = Namespace("client");
@@ -61,12 +59,12 @@ type ClientLayer =
 
 const layerOf = (transport: Transport, database: Database): ClientLayer =>
     transport === "ws"
-        ? Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+        ? Surreal.layerWebSocket(server.ws, {
               namespace,
               database,
               auth: Auth.provider(Effect.succeed(root)),
           })
-        : Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, {
+        : Surreal.layerHttp(server.http, {
               namespace,
               database,
               auth: Auth.provider(Effect.succeed(root)),
@@ -345,7 +343,7 @@ describe.each(["ws", "http"] as const)("over %s", (transport) => {
                             }),
                         );
                     }),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerWebSocket(server.ws, {
                         namespace,
                         database: freshDatabase(),
                         auth: Auth.provider(Effect.succeed(root)),
@@ -451,7 +449,7 @@ describe.each(["ws", "http"] as const)("over %s", (transport) => {
     });
 
     testOn(structuredErrors)("a rejected sign-in fails the layer at once", async () => {
-        const url = server.port;
+        const url = new URL(server.http).port;
         const layer =
             transport === "ws"
                 ? Surreal.layerWebSocket(`ws://127.0.0.1:${url}/rpc`, {
@@ -510,7 +508,7 @@ describe("sessions over WebSocket", () => {
                             const closed = yield* Effect.flip(other.query("RETURN 1"));
                             return { mine, theirs, closed };
                         }),
-                        Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                        Surreal.layerWebSocket(server.ws, {
                             namespace,
                             database,
                             auth: Auth.provider(Effect.succeed(root)),
@@ -531,7 +529,7 @@ describe("sessions over WebSocket", () => {
 
 /** The client over WebSocket with every capability, on a fresh database. */
 const wsLayer = (database: Database) =>
-    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+    Surreal.layerWebSocket(server.ws, {
         namespace,
         database,
         auth: Auth.provider(Effect.succeed(root)),
@@ -963,7 +961,7 @@ describe("the transport's own options reach it", () => {
                             return yield* (yield* Surreal).query("RETURN 1");
                         }),
                     ),
-                    Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerWebSocket(server.ws, {
                         namespace,
                         database,
                         auth: Auth.provider(Effect.succeed(root)),
@@ -987,7 +985,7 @@ describe("the transport's own options reach it", () => {
                             return yield* (yield* Surreal).query("RETURN 1");
                         }),
                     ),
-                    Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, {
+                    Surreal.layerHttp(server.http, {
                         namespace,
                         database,
                         auth: Auth.provider(Effect.succeed(root)),

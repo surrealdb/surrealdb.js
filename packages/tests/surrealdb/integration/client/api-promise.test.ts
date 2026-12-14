@@ -9,7 +9,7 @@
  * `bun test ./integration/client/api-promise.test.ts`.
  */
 /// <reference lib="esnext.disposable" />
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { beforeAll, describe, expect } from "bun:test";
 import { Redacted } from "effect";
 import {
     Database,
@@ -20,9 +20,9 @@ import {
 } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { reason } from "../../unit/promise/support.ts";
+import { inPage, type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { type ServerGate, testOn } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 /** `DEFINE API`, `api::invoke` and the `/api` endpoint: SurrealDB 3.0.0 and later. */
 const definedApis: ServerGate = {
@@ -35,9 +35,7 @@ let server: Server;
 beforeAll(async () => {
     server = await start();
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const root = () => ({ username: "root", password: Redacted.make("root") });
 const namespace = Namespace("promiseapi");
@@ -45,10 +43,10 @@ const namespace = Namespace("promiseapi");
 const connect = (transport: "ws" | "http", database: Database) => {
     const options = { namespace, database, auth: root };
     if (transport === "ws") {
-        const url: WebSocketUrl = `ws://127.0.0.1:${server.port}/rpc`;
+        const url: WebSocketUrl = server.ws;
         return Facade.SurrealClient.connect(url, options);
     }
-    const url: HttpUrl = `http://127.0.0.1:${server.port}/rpc`;
+    const url: HttpUrl = server.http;
     return Facade.SurrealClient.connect(url, options);
 };
 
@@ -78,9 +76,14 @@ describe("api in the Promise facade, against the server", () => {
             const refused = await reason(db.api().get("/secret", { value: true }));
             expect(refused).toBeInstanceOf(SurrealUnsuccessfulApiError);
             expect(refused).toMatchObject({ path: "/secret", status: 403 });
+            const location = `/api/promiseapi/${database}/target`;
+            const invoked = await db.api().post("/moved", { body: { a: 1 } });
+            expect(invoked.status).toBe(307);
+            expect(invoked.headers.location).toBe(location);
             const moved = await db.api({ endpoint: true }).post("/moved", { body: { a: 1 } });
-            expect(moved.status).toBe(307);
-            expect(moved.headers.location).toBe(`/api/promiseapi/${database}/target`);
+            expect(moved.status).toBe(inPage ? 0 : 307);
+            if (inPage) expect(moved.headers.location).toBeUndefined();
+            else expect(moved.headers.location).toBe(location);
             expect(await db.query("RETURN count(SELECT * FROM hit)")).toEqual([0]);
         });
     }

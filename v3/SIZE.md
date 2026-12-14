@@ -4,6 +4,6 @@ Written by `bun run v3:size` (decision 28). Each program is bundled for the brow
 
 | Program | 3.0 gzipped | 3.0 minified | 2.2.2 gzipped | 2.2.2 minified | What the 3.0 program holds |
 | --- | --- | --- | --- | --- | --- |
-| A minimal WebSocket client | 119.6 KiB | 378.1 KiB | 59.0 KiB | 212.9 KiB | `Surreal.layerWebSocket` and one `query`: the WebSocket transport, the connection machine and the client. |
-| The same with a schema | 130.0 KiB | 409.3 KiB | 85.0 KiB | 291.5 KiB | The same client, decoding the answer with an Effect Schema, which the decoder loads with `effect/SchemaParser` when it first runs. 2.2.2 takes the same schema as a Standard Schema. |
-| The Promise facade | 123.9 KiB | 392.5 KiB | 59.0 KiB | 212.9 KiB | `connect` of `surrealdb/promise` over the WebSocket layer, and one `query`. Every call of 2.2.2 returns a Promise, so its minimal client is the comparison. |
+| A minimal WebSocket client | 119.7 KiB | 378.5 KiB | 59.0 KiB | 212.9 KiB | `Surreal.layerWebSocket` and one `query`: the WebSocket transport, the connection machine and the client. |
+| The same with a schema | 130.1 KiB | 409.7 KiB | 85.0 KiB | 291.5 KiB | The same client, decoding the answer with an Effect Schema, which the decoder loads with `effect/SchemaParser` when it first runs. 2.2.2 takes the same schema as a Standard Schema. |
+| The Promise facade | 124.0 KiB | 393.2 KiB | 59.0 KiB | 212.9 KiB | `connect` of `surrealdb/promise` over the WebSocket layer, and one `query`. Every call of 2.2.2 returns a Promise, so its minimal client is the comparison. |

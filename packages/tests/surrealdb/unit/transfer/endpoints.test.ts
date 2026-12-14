@@ -6,6 +6,7 @@
  * is sent, is under its deadline, is aborted when interrupted and is ended when the transport
  * closes.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Context from "effect/Context";
@@ -31,6 +32,7 @@ import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";
 import { type EndpointRequest, SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";
 import { WebSocketTransport } from "../../../../sdk/src/transport/WebSocket.ts";
+import { joinBytes } from "../../runtime/suites/bytes.ts";
 import { run, settle } from "../transport/clock.ts";
 import { fakeServer } from "../transport/fake-server.ts";
 
@@ -529,7 +531,7 @@ describe("a token the server refuses with 401 at an endpoint, over HTTP", () => 
                 );
             }),
         );
-        expect(new TextDecoder().decode(Buffer.concat([...chunks]))).toBe("done");
+        expect(new TextDecoder().decode(joinBytes([...chunks]))).toBe("done");
         expect(bearers).toEqual(["Bearer stale", "Bearer fresh"]);
     });
 
@@ -797,7 +799,7 @@ describe("a token the server refuses with 401 at an endpoint, over WebSocket", (
                 }),
         );
         const chunks = await outcome;
-        expect(new TextDecoder().decode(Buffer.concat([...chunks]))).toBe("done");
+        expect(new TextDecoder().decode(joinBytes([...chunks]))).toBe("done");
         expect(bearers).toEqual(["Bearer stale", "Bearer fresh"]);
     });
 

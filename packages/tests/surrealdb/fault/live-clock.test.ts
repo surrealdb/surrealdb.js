@@ -10,10 +10,12 @@
  * wait takes no time. If the clock gave `setTimeout` the whole delay, or ended early, they fail.
  * The first test is the control: the runtime's own `setTimeout` still has the 2.x defect.
  */
+
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { nextTurn } from "../runtime/suites/turn.ts";
 
 const MAX_TIMER = 2 ** 31 - 1;
 const thirtyDaysInMillis = 30 * 24 * 60 * 60 * 1000;
@@ -56,8 +58,8 @@ const recordTimers = () => {
     };
 };
 
-/** Lets the fiber run up to its next wait. Effect's scheduler uses `setImmediate`, not `setTimeout`. */
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+/** Lets the fiber run up to its next wait. Use a task that is independent of the timers under test. */
+const settle = () => nextTurn();
 
 /** Runs an effect on the live clock, and says whether it has ended. */
 const running = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal) => {

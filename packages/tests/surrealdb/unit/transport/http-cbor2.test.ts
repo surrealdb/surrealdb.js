@@ -11,18 +11,20 @@
  * the ladder learns"; and what a server's pick carries, against the server, in
  * `integration/codec/cbor2.test.ts`.
  */
+
 import { describe, expect, test } from "bun:test";
 import { CborCodec, U8 } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE, CBOR2_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
 import { type Fetch, make } from "../../../../sdk/src/transport/Http.ts";
+import { hexOf } from "../../runtime/suites/bytes.ts";
 
 const url = "http://127.0.0.1:8000/rpc";
 const cbor = new CborCodec({});
 const cbor2 = new CborCodec({ version: 2 });
 
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+const hex = (bytes: Uint8Array) => hexOf(bytes);
 
 interface Seen {
     readonly contentType: string | undefined;

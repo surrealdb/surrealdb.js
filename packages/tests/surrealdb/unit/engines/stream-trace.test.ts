@@ -9,41 +9,13 @@
 import { describe, expect, test } from "bun:test";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
-import {
-    type Capability,
-    Database,
-    Namespace,
-    type QueryChunk,
-    RecordId,
-    Surreal,
-    type SurrealTransport,
-} from "surrealdb";
+import { RecordId } from "surrealdb";
 import { layer, type NativeEngine } from "../../../../node/src-ts/embedded/engine.ts";
-import { NodeEngine } from "../../../../node/src-ts/index.ts";
+import { streamed } from "./streamed.ts";
 
 const codec = new CborCodec({});
 const post1 = new RecordId("post", 1);
 const tobie = new RecordId("person", "tobie");
-
-/** The chunks of one query streamed with every kind of trace asked for, over an engine's layer. */
-const streamed = <E>(
-    engine: Layer.Layer<SurrealTransport | Capability.Streaming, E>,
-    text: string,
-): Promise<ReadonlyArray<QueryChunk>> =>
-    Effect.runPromise(
-        Effect.scoped(
-            Effect.provide(
-                Effect.gen(function* () {
-                    const db = yield* Surreal;
-                    yield* db.use({ namespace: Namespace("main"), database: Database("main") });
-                    return yield* Stream.runCollect(db.queryStream(text, { trace: [] }));
-                }),
-                Surreal.layer().pipe(Layer.provideMerge(engine)),
-            ),
-        ),
-    );
 
 /** An engine whose every streamed query sends these frames, in order, and nothing else. */
 const scripted = (frames: ReadonlyArray<Readonly<Record<string, unknown>>>) => {
@@ -105,33 +77,5 @@ describe("trace on streamed frames (2.x unit/streaming/trace.test.ts)", () => {
         expect(chunks[1]?.kind === "finished" && chunks[1].trace).toEqual({ partial: true });
         // The held value's trace and its finished frame's are one chunk's, in that order.
         expect(chunks[2]?.kind === "single" && chunks[2].trace?.variables).toEqual({ a: 1, b: 2 });
-    });
-
-    test("the addon's engine reports it on the chunk of the frame it came with", async () => {
-        const chunks = await streamed(
-            NodeEngine.layer({ storage: "memory" }),
-            [
-                "CREATE post:1",
-                "RELATE post:1->tagged:a->tag:rust",
-                "LET $a = 1",
-                "SELECT ->tagged->tag AS tags FROM post",
-            ].join("; "),
-        );
-        expect(chunks.map((chunk) => [chunk.kind, chunk.statement])).toEqual([
-            ["rows", 0],
-            ["finished", 0],
-            ["rows", 1],
-            ["finished", 1],
-            ["single", 2],
-            ["rows", 3],
-            ["finished", 3],
-        ]);
-        expect(chunks[4]?.kind === "single" && chunks[4].trace?.variables).toEqual({ a: 1 });
-        expect(chunks[5]?.kind === "rows" && chunks[5].trace?.relations).toEqual([
-            { in: post1, edge: new RecordId("tagged", "a"), out: new RecordId("tag", "rust") },
-        ]);
-        // A frame which reported none gives a chunk with none, rather than the last one.
-        expect(chunks[0]).not.toHaveProperty("trace");
-        expect(chunks[6]).not.toHaveProperty("trace");
     });
 });

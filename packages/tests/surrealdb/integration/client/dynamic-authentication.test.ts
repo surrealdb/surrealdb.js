@@ -4,7 +4,7 @@
  * at a restore and before its token expires. Its cases of credentials resolved for each request
  * and of a call made as someone else have none; the file's row of `v3/PARITY.md` says why.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,9 +23,9 @@ import {
     Surreal,
     SurrealAuthResolverError,
 } from "../../../../sdk/src/index.ts";
+import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { serverBefore } from "../server-version.ts";
-import { type Server, start } from "./server.ts";
 
 let server: Server;
 const namespace = Namespace("dynamic");
@@ -55,7 +55,7 @@ beforeAll(async () => {
                         UPSERT user:alice;
                     `),
                 ),
-                Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, {
+                Surreal.layerWebSocket(server.ws, {
                     auth: Auth.provider(
                         Effect.succeed({ username: "root", password: Redacted.make("root") }),
                     ),
@@ -64,9 +64,7 @@ beforeAll(async () => {
         ),
     );
 }, startHookLimit);
-afterAll(async () => {
-    await server.stop();
-});
+stopAfterFile();
 
 const alice = (access: string): ProvidedAuth => ({
     access: AccessName(access),
@@ -91,14 +89,8 @@ const over = <A, E>(
     return Effect.runPromiseExit(
         Effect.scoped(
             scheme === "ws"
-                ? Effect.provide(
-                      program,
-                      Surreal.layerWebSocket(`ws://127.0.0.1:${server.port}/rpc`, config),
-                  )
-                : Effect.provide(
-                      program,
-                      Surreal.layerHttp(`http://127.0.0.1:${server.port}/rpc`, config),
-                  ),
+                ? Effect.provide(program, Surreal.layerWebSocket(server.ws, config))
+                : Effect.provide(program, Surreal.layerHttp(server.http, config)),
         ),
     );
 };
