@@ -46,6 +46,11 @@ const WIDE_TAGS: ReadonlyMap<number, Wide> = new Map([
  */
 const INTEGER_ARRAY_TAGS: ReadonlySet<number> = new Set([190, 191]);
 
+// These tags hold user values. Other tag payloads (including geometry coordinates
+// and the number inside F16/F32) are metadata consumed by their own strict readers.
+const VALUE_TAGS: ReadonlySet<number> = new Set([8, 49, 50, 51, 56]);
+type FloatReader = ((value: number) => unknown) | undefined;
+
 const I64_MAX = 2n ** 63n - 1n;
 
 const BREAK = 0xff;
@@ -54,15 +59,21 @@ const BREAK = 0xff;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
 /** The one item `reader` holds, read by the protocol's rules */
-export function decodeStrict(reader: StrictReader, tags: TagReaders): unknown {
-    const value = item(reader, tags, Wide.No);
+export function decodeStrict(reader: StrictReader, tags: TagReaders, floats: FloatReader): unknown {
+    const value = item(reader, tags, Wide.No, floats);
 
     if (!reader.atEnd) throw new UnsupportedValueError("CBOR bytes follow the item");
 
     return value;
 }
 
-function item(r: StrictReader, tags: TagReaders, wide: Wide, integers = false): unknown {
+function item(
+    r: StrictReader,
+    tags: TagReaders,
+    wide: Wide,
+    floats: FloatReader,
+    parentTag?: number,
+): unknown {
     const [major, info] = r.readMajor();
 
     switch (major) {
@@ -95,11 +106,20 @@ function item(r: StrictReader, tags: TagReaders, wide: Wide, integers = false): 
             return info === 31 ? text(r) : decodeText(r.readBytes(Number(r.readMajorLength(info))));
         case 4: {
             const out: unknown[] = [];
+            const integers = parentTag !== undefined && INTEGER_ARRAY_TAGS.has(parentTag);
             const element = () => {
+                // A visitor must never turn an invalid direct record key into a valid one.
+                if (parentTag === 8 && out.length === 1) {
+                    const head = r.peekUint8();
+                    if (head >= 0xf9 && head <= 0xfb) {
+                        throw new InvalidNumberError("A record id key cannot be a float");
+                    }
+                }
                 const value = item(
                     r,
                     tags,
                     out.length === 0 && wide === Wide.First ? Wide.Item : Wide.No,
+                    floats,
                 );
                 if (integers && r.isFloat) {
                     throw new InvalidNumberError("A float where the CBOR tag holds integers");
@@ -118,12 +138,12 @@ function item(r: StrictReader, tags: TagReaders, wide: Wide, integers = false): 
         case 5: {
             const out: Record<string, unknown> = {};
             if (info === 31) {
-                while (r.peekUint8() !== BREAK) entry(r, tags, out);
+                while (r.peekUint8() !== BREAK) entry(r, tags, out, floats);
                 r.skip();
                 return out;
             }
             const length = Number(r.readMajorLength(info));
-            for (let i = 0; i < length; i++) entry(r, tags, out);
+            for (let i = 0; i < length; i++) entry(r, tags, out, floats);
             return out;
         }
         case 6: {
@@ -132,17 +152,32 @@ function item(r: StrictReader, tags: TagReaders, wide: Wide, integers = false): 
             if (read === undefined) {
                 throw new UnsupportedValueError(`CBOR tag ${tag} is not a tag of the protocol`);
             }
-            return read(item(r, tags, WIDE_TAGS.get(tag) ?? Wide.No, INTEGER_ARRAY_TAGS.has(tag)));
+            return read(
+                item(
+                    r,
+                    tags,
+                    WIDE_TAGS.get(tag) ?? Wide.No,
+                    floats && VALUE_TAGS.has(tag) ? floats : undefined,
+                    tag,
+                ),
+            );
         }
-        case 7:
-            return simple(r, info);
+        case 7: {
+            const value = simple(r, info);
+            return floats && typeof value === "number" ? floats(value) : value;
+        }
     }
 
     return major satisfies never;
 }
 
 /** One key and its value, into `out` */
-function entry(r: StrictReader, tags: TagReaders, out: Record<string, unknown>): void {
+function entry(
+    r: StrictReader,
+    tags: TagReaders,
+    out: Record<string, unknown>,
+    floats: FloatReader,
+): void {
     // A key is text: its head is read here, so that a key of another kind is never read
     const [major, info] = r.readMajor();
     if (major !== 3) {
@@ -154,7 +189,7 @@ function entry(r: StrictReader, tags: TagReaders, out: Record<string, unknown>):
         throw new UnsupportedValueError(`The CBOR map repeats the key ${JSON.stringify(key)}`);
     }
 
-    const value = item(r, tags, Wide.No);
+    const value = item(r, tags, Wide.No, floats);
     if (key === "__proto__") {
         // An assignment would set the object's prototype instead of a key
         Object.defineProperty(out, key, {

@@ -21,7 +21,7 @@ import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import type { ApiOptions, DefaultPaths, SurrealApi } from "./Api.ts";
 import { chunksOfAnswer, type QueryStats, readAnswers, type StatementAnswer } from "./answers.ts";
-import { type Bindings, BoundQuery, render, surql } from "./BoundQuery.ts";
+import { type Bindings, BoundQuery, render } from "./BoundQuery.ts";
 import type { Exactly } from "./body.ts";
 import * as Capability from "./Capability.ts";
 import {
@@ -71,6 +71,7 @@ import {
     sameConnection,
     send,
 } from "./Route.ts";
+import type { Session } from "./Session.ts";
 import { type Execute, executeOn } from "./Statement.ts";
 import { type StatementResult, statementsOf } from "./StatementResult.ts";
 import { mergeTraces, type QueryTrace, readTrace, type TraceKind, traceKindsOf } from "./Trace.ts";
@@ -182,10 +183,9 @@ export interface RelateFields extends WriteClauses {
 export interface RelateOptions extends RelateFields, WithoutDecoder {}
 
 /**
- * `run`'s options: the version of the function, as 2.2.2's `run(name, version, args)` took it, for
- * a SurrealML model, `ml::name<version>(...)`. Named apart from `version`, the `VERSION` clause of
- * the record operations, a `DateTime`. Digits and dots; another fails with
- * `SurrealEncodeError` before anything is sent.
+ * `functionVersion` names a SurrealML model version (before 4.0) or a silo version.
+ * It is required on those calls. Other functions ignore the RPC version, so passing one
+ * to them fails with `SurrealEncodeError` before dispatch.
  */
 export interface RunFields {
     readonly functionVersion?: string;
@@ -458,19 +458,6 @@ export interface Queryable<in out R = never> {
         <D extends AnyDecoder>(options: WithDecoder<D>): Answer<D, CallFailure, R>;
         (): Effect.Effect<unknown, CallFailure, R>;
     };
-    /** Calls a function defined in the database, or a built-in one. */
-    readonly run: {
-        <D extends AnyDecoder>(
-            name: string,
-            args: ReadonlyArray<unknown>,
-            options: RunFields & WithDecoder<D>,
-        ): Answer<D, CallFailure, R>;
-        <const O extends RunOptions = RunOptions>(
-            name: string,
-            args?: ReadonlyArray<unknown>,
-            options?: RunOptions & O & NoIndexSignature<O> & OnlyKeysOf<O, RunOptions>,
-        ): Effect.Effect<unknown, CallFailure, R>;
-    };
     /**
      * The custom API endpoints the database defines (`DEFINE API`), typed by `TPaths`. Building
      * the value sends nothing; each of its calls is an operation of this session or transaction.
@@ -535,10 +522,60 @@ interface AnyDecoderServices {
 }
 
 /** The name of a function `run` may call: a built-in one, or `fn::` and its path (2.2.2). */
-const functionName = /^[a-zA-Z0-9_:]+$/;
+const functionName = /^[a-zA-Z0-9_]+(?:::[a-zA-Z0-9_]+)*$/;
 
 /** What 2.2.2 took for a function's version (`query/run.ts`): digits and dots. */
-const functionVersion = /^[0-9.]+$/;
+const functionVersion = /^[0-9]+(?:\.[0-9]+)*$/;
+
+/** A version on an ordinary function would be ignored by the server. */
+const validVersion = (name: string, version: string | undefined): boolean => {
+    const model = name.startsWith("ml::");
+    const silo = name.startsWith("silo::");
+    if (version === undefined) return !model && !silo;
+    if (typeof version !== "string" || !functionVersion.test(version)) return false;
+    return model || (silo && version.split(".").length === 3);
+};
+
+/** Native run returns a single value. It has no transaction scope on the server. */
+export const runOn = (route: Route): Session["run"] => {
+    const run = operation("run")(function* (
+        name: string,
+        args: ReadonlyArray<unknown> = [],
+        options?: AnyOptions,
+    ) {
+        const version = options?.functionVersion;
+        if (!Array.isArray(args)) {
+            return yield* new SurrealEncodeError({
+                path: "args",
+                cause: { reason: "not-a-list", args },
+            });
+        }
+        if (typeof name !== "string" || !functionName.test(name)) {
+            return yield* new SurrealEncodeError({
+                path: "name",
+                cause: { reason: "invalid-function-name", name },
+            });
+        }
+        if (!validVersion(name, version)) {
+            return yield* new SurrealEncodeError({
+                path: "version",
+                cause: { reason: "invalid-function-version", version },
+            });
+        }
+        if (name.startsWith("ml::")) yield* requireFeature(route, "surreal-ml");
+        const decode = yield* decoderOf(options);
+        const result = yield* send(route, "run", [name, version ?? null, args]);
+        return yield* decode(result, 0);
+    });
+    const checked = run satisfies Exactly<
+        typeof run,
+        DecoderOutput,
+        CallFailure | SurrealUnsupportedFeatureError | SurrealDecodeError,
+        AnyDecoderServices
+    >;
+    // Type assertion at the overload boundary: the checked body reads the caller's decoder.
+    return checked as Session["run"];
+};
 
 /**
  * The calls of one session or transaction. `R` is what each call needs from its surroundings: it
@@ -778,40 +815,6 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         return yield* one(new BoundQuery("SELECT * FROM ONLY $auth"), options);
     });
 
-    const run = operation("run")(function* (
-        name: string,
-        args: ReadonlyArray<unknown> = [],
-        options?: AnyOptions,
-    ) {
-        const version = options?.functionVersion;
-        // A caller without the types may pass 2.2.2's `run(name, version, args)`: the arguments
-        // are a list, and anything else is refused, unsent, where it would have thrown.
-        if (!Array.isArray(args)) {
-            return yield* new SurrealEncodeError({
-                path: "args",
-                cause: { reason: "not-a-list", args },
-            });
-        }
-        if (!functionName.test(name)) {
-            return yield* new SurrealEncodeError({
-                path: "name",
-                cause: { reason: "invalid-function-name", name },
-            });
-        }
-        if (version !== undefined && !functionVersion.test(version)) {
-            return yield* new SurrealEncodeError({
-                path: "version",
-                cause: { reason: "invalid-function-version", version },
-            });
-        }
-        // The name and the version are text, checked above; every argument is a binding.
-        let call = new BoundQuery(version === undefined ? `${name}(` : `${name}<${version}>(`);
-        args.forEach((arg, index) => {
-            call = index === 0 ? surql`${call}${arg}` : surql`${call}, ${arg}`;
-        });
-        return yield* one(call.append(")"), options);
-    });
-
     // Each body is checked first: what the compiler infers of its answer, its error and its
     // services must be exactly what the widest of its forms declares (`body.ts`).
     type Out = DecoderOutput;
@@ -864,7 +867,6 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         delete: remove satisfies Exactly<typeof remove, Out, Decoding, AnyDecoderServices>,
         relate: relate satisfies Exactly<typeof relate, Out, Decoding, AnyDecoderServices>,
         auth: auth satisfies Exactly<typeof auth, Out, Decoding, AnyDecoderServices>,
-        run: run satisfies Exactly<typeof run, Out, Decoding, AnyDecoderServices>,
     };
     // Each type assertion below gives one checked body the public type of its operation: the
     // overloads, and the route's `R`, which no body needs at run time.
@@ -888,7 +890,6 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         delete: checked.delete as Queryable<R>["delete"],
         relate: checked.relate as Queryable<R>["relate"],
         auth: checked.auth as Queryable<R>["auth"],
-        run: checked.run as Queryable<R>["run"],
         api: <TPaths>(options?: ApiOptions) => apiOf<TPaths, R>(route, options),
     } satisfies Queryable<R>;
     return Object.freeze(calls);

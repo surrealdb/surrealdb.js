@@ -23,6 +23,7 @@ const answering = () =>
         Layer.provide(
             TestTransport.layer({
                 script: {
+                    run: () => Effect.succeed(99),
                     query: () => Effect.succeed([{ status: "OK", time: "1ms", result: 99 }]),
                 },
             }),

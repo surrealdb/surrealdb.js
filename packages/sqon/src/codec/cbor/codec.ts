@@ -40,6 +40,7 @@ import {
 } from "../../utils/symbols.ts";
 import type { DateTimeTuple } from "../../value/datetime.ts";
 import { FileRef } from "../../value/file.ts";
+import { floatValue, readFloat } from "../../value/float.ts";
 import {
     BigDecimal,
     DateTime,
@@ -47,6 +48,7 @@ import {
     Duration,
     F16,
     F32,
+    Float,
     Future,
     GeometryCollection,
     GeometryLine,
@@ -175,6 +177,11 @@ export interface CborCodecOptions extends CodecOptions {
      * Defaults to 1.
      */
     version?: 1 | 2;
+    /**
+     * Read integral floats as Float so they can be sent back without changing kind.
+     * Off by default. Includes -0, whose sign a JS Set would otherwise discard.
+     */
+    preserveIntegralFloats?: boolean;
 }
 
 /**
@@ -245,9 +252,13 @@ export class CborCodec implements ValueCodec<Uint8Array> {
 
     #options: CborCodecOptions;
     #reader: StrictReader | undefined;
+    readonly #float: ((value: number) => unknown) | undefined;
 
     constructor(options: CborCodecOptions) {
         this.#options = options;
+        if (options.preserveIntegralFloats === true) {
+            this.#float = (value) => readFloat(value, options.valueDecodeVisitor);
+        }
     }
 
     /**
@@ -281,7 +292,7 @@ export class CborCodec implements ValueCodec<Uint8Array> {
         try {
             // A type assertion at a boundary: 2.x lets the caller name what the bytes hold, and
             // nothing here checks it
-            return decodeStrict(reader, this.tagged) as T;
+            return decodeStrict(reader, this.tagged, this.#float) as T;
         } finally {
             this.#reader = outer;
         }
@@ -296,23 +307,22 @@ export class CborCodec implements ValueCodec<Uint8Array> {
             );
         }
 
+        // Primitive numbers have no value-class markers. Keep the visitor above this path.
+        if (typeof value === "number") {
+            if (Object.is(value, -0)) return encodeFloat(-0);
+            if (Number.isInteger(value) && (value > POW_2_53 || value < -POW_2_53)) {
+                const buf = new Uint8Array(9);
+                buf[0] = 251; // float64 (0xfb)
+                new DataView(buf.buffer, buf.byteOffset, 9).setFloat64(1, value, false);
+                return new Encoded(buf);
+            }
+            return strict(value);
+        }
+
         if (value && hasSymbol(value, SIZED_NUMBER_SYMBOL)) {
             return this.#encodeSized(value as SizedNumber);
         }
-
-        // An integer to JavaScript, but a float to SurrealDB
-        if (Object.is(value, -0)) return encodeFloat(-0);
-
-        if (
-            typeof value === "number" &&
-            Number.isInteger(value) &&
-            (value > POW_2_53 || value < -POW_2_53)
-        ) {
-            const buf = new Uint8Array(9);
-            buf[0] = 251; // float64 (0xfb)
-            new DataView(buf.buffer, buf.byteOffset, 9).setFloat64(1, value, false);
-            return new Encoded(buf);
-        }
+        if (value instanceof Float) return encodeFloat(floatValue(value));
 
         if (value && hasSymbol(value, PLAIN_DATE_SYMBOL))
             return this.#encodeDate(value as PlainDate);
@@ -447,7 +457,7 @@ export class CborCodec implements ValueCodec<Uint8Array> {
                 return this.#decodeValue(new RecordIdRange(v[0], v[1].begin, v[1].end));
             }
             // The key was the item read last, so the reader still knows whether it was a float
-            if (typeof v[1] === "number" && this.#reader?.isFloat) {
+            if (v[1] instanceof Float || (typeof v[1] === "number" && this.#reader?.isFloat)) {
                 throw new InvalidNumberError("A record id key cannot be a float");
             }
             return this.#decodeValue(new RecordId(v[0], this.#recordIdKey(v[1])));

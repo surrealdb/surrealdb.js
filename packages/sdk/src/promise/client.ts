@@ -304,10 +304,13 @@ class QueryableFacade {
         this.one("delete", [what], options);
     readonly relate = (from: unknown, edge: unknown, to: unknown, options?: CallOptions & object) =>
         this.one("relate", [from, edge, to], options);
+    // A transaction exposes this to JavaScript only. Its core handle refuses after admission.
     readonly run = (name: string, args?: ReadonlyArray<unknown>, options?: CallOptions & object) =>
         this.one(
             "run",
-            options === undefined && args === undefined ? [name] : [name, args ?? []],
+            options === undefined && args === undefined
+                ? [name]
+                : [name, args === undefined ? [] : args],
             options,
         );
     readonly api = (options?: object) =>

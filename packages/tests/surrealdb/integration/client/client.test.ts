@@ -544,6 +544,53 @@ const runWs = <A, E>(program: Effect.Effect<A, E, Surreal | Capability.All | Sco
     );
 
 describe("transactions and live queries through the client's own layer, over WebSocket", () => {
+    testOn(sessions)(
+        "native run uses its own session and a bound function query rolls back",
+        async () => {
+            const exit = await runWs(
+                Effect.gen(function* () {
+                    const db = yield* Surreal;
+                    yield* db.query(
+                        "DEFINE FUNCTION fn::local() { RETURN 1; }; DEFINE NAMESPACE run_other",
+                    );
+                    const other = yield* db.newSession({
+                        namespace: Namespace("run_other"),
+                        database: Database("separate"),
+                        auth: Auth.provider(Effect.succeed(root)),
+                    });
+                    // SurrealDB 3.0.0 can create the selected database on session setup.
+                    yield* other.query(
+                        "DEFINE DATABASE IF NOT EXISTS separate; DEFINE FUNCTION fn::local() { RETURN 2; }",
+                    );
+                    const first = yield* db.run("fn::local", [], { decoder: Schema.Number });
+                    const second = yield* other.run("fn::local", [], { decoder: Schema.Number });
+                    yield* db.query(
+                        "CREATE sample:one SET n=1; DEFINE FUNCTION fn::write($n: int) { UPDATE sample:one SET n=$n; RETURN $n; }",
+                    );
+                    const cancelled = yield* Effect.flip(
+                        db.withTransaction((tx) =>
+                            Effect.gen(function* () {
+                                const [value] = yield* tx.query(surql`RETURN fn::write(${42})`);
+                                const [staged] = yield* tx.query(
+                                    "SELECT VALUE n FROM ONLY sample:one",
+                                );
+                                return yield* Effect.fail({ value, staged });
+                            }),
+                        ),
+                    );
+                    const [after] = yield* db.query("SELECT VALUE n FROM ONLY sample:one");
+                    return { first, second, cancelled, after };
+                }),
+            );
+            expect(value(exit)).toEqual({
+                first: 1,
+                second: 2,
+                cancelled: { value: 42, staged: 42 },
+                after: 1,
+            });
+        },
+    );
+
     testOn(returnIsLast)(
         "transaction([...]) applies the batch and answers each query's result",
         async () => {

@@ -17,6 +17,7 @@ import {
     F16,
     F32,
     FileRef,
+    Float,
     Geometry,
     GeometryCollection,
     GeometryLine,
@@ -227,6 +228,23 @@ describe("a schema refuses what is not its value", () => {
             const result = SchemaParser.decodeUnknownResult(schema)("not a value");
             expect(result._tag).toBe("Failure");
         }
+    });
+
+    test("a float schema distinguishes a preserved float from a plain integer", () => {
+        const codec = new CborCodec({ preserveIntegralFloats: true });
+        const decode = SchemaParser.decodeUnknownSync(SurrealSchema.FloatSchema);
+        const fromNumber = SchemaParser.decodeUnknownSync(SurrealSchema.FloatFromNumber);
+        const asNumber = SchemaParser.encodeUnknownSync(SurrealSchema.FloatFromNumber);
+        for (const number of [2, -0]) {
+            const input = fromNumber(number);
+            expect(input).toBeInstanceOf(Float);
+            const received = decode(codec.decode(codec.encode(input)));
+            expect(asNumber(received)).toBe(number);
+        }
+        expect(SchemaParser.decodeUnknownResult(SurrealSchema.FloatSchema)(2)._tag).toBe("Failure");
+        expect(SchemaParser.decodeUnknownResult(SurrealSchema.FloatFromNumber)("2")._tag).toBe(
+            "Failure",
+        );
     });
 
     test("a number that does not fit a width is refused", () => {

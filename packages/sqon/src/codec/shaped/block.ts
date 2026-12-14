@@ -11,6 +11,8 @@ export type { DynamicDecoder };
 export interface ReadOptions {
     /** Whether a datetime reads back as a native `Date`, the codec's `useNativeDates` */
     nativeDates?: boolean;
+    /** Preserve the kind of integral floats in fixed columns, as in dynamic slices. */
+    preserveIntegralFloats?: boolean;
     /** The codec's `valueDecodeVisitor`, which the CBOR path runs from each tag handler */
     visit?: ((value: unknown) => unknown) | undefined;
 }
@@ -68,6 +70,7 @@ export class BlockReader {
         const ctx: ReadContext = {
             dynamic,
             nativeDates: options.nativeDates === true,
+            preserveIntegralFloats: options.preserveIntegralFloats === true,
             visit: options.visit ?? identity,
             table(name) {
                 let table = tables.get(name);
@@ -151,6 +154,7 @@ export function decodeRow(
     return readRow(shape, bytes, {
         dynamic,
         nativeDates: options.nativeDates === true,
+        preserveIntegralFloats: options.preserveIntegralFloats === true,
         visit: options.visit ?? identity,
         table: (name) => new Table(name),
     });

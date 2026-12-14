@@ -371,7 +371,7 @@ export const details: {
     >;
     readonly usage: Types.Equals<
         UsageReason,
-        "transaction-ended" | "other-connection" | "session-closed"
+        "function-in-transaction" | "transaction-ended" | "other-connection" | "session-closed"
     >;
     readonly protocol: Types.Equals<
         ProtocolReason,
@@ -394,6 +394,7 @@ export const details: {
         | "let"
         | "unset"
         | "query"
+        | "run"
         | "query_stream"
         | "query_cancel"
         | "gql"

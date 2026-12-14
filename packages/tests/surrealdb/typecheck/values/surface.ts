@@ -21,6 +21,7 @@ import type {
     DynamicDecoder,
     DynamicEncoder,
     FlatBufferCodec,
+    Float,
     IntervalParts,
     JsonCodec,
     Jsonify,
@@ -65,6 +66,7 @@ type ValueExports =
     | "F32"
     | "FileRef"
     | "FlatBufferCodec"
+    | "Float"
     | "Future"
     | "Geometry"
     | "GeometryCollection"
@@ -174,12 +176,20 @@ export function codecOptions(): void {
             }
         >
     >();
-    holds<Equals<keyof CborCodecOptions, keyof CodecOptions | "version">>();
+    holds<
+        Equals<keyof CborCodecOptions, keyof CodecOptions | "version" | "preserveIntegralFloats">
+    >();
+    holds<Equals<CborCodecOptions["preserveIntegralFloats"], boolean | undefined>>();
     holds<Equals<CborCodecOptions["version"], 1 | 2 | undefined>>();
     holds<Equals<CborCodecOptions["valueEncodeVisitor"], Visitor>>();
     holds<Equals<CborCodecOptions["valueDecodeVisitor"], Visitor>>();
     // A shaped codec speaks cbor.2, so it takes no version
-    holds<Equals<keyof ShapedCodecOptions, keyof CodecOptions | "blockThreshold">>();
+    holds<
+        Equals<
+            keyof ShapedCodecOptions,
+            keyof CodecOptions | "blockThreshold" | "preserveIntegralFloats"
+        >
+    >();
     holds<Equals<ShapedCodecOptions["blockThreshold"], number | undefined>>();
     holds<Equals<keyof TextCodecOptions, "useNativeDates">>();
     holds<Equals<TextCodecOptions["useNativeDates"], boolean | undefined>>();
@@ -228,6 +238,7 @@ export function valueShapes(): void {
 
 export function jsonified(): void {
     // What `jsonify` gives for each kind of value, as its type says
+    holds<Equals<Jsonify<Float>, number>>();
     holds<Equals<Jsonify<U64>, string>>();
     holds<Equals<Jsonify<U8>, number>>();
     holds<Equals<Jsonify<DateTime>, string>>();

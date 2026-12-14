@@ -90,6 +90,11 @@ jobs:
       - name: The size of three programs beside 2.2.2
         run: bun run v3:size
 
+      # Full history above includes the built package tag. Only this cut compares with alpha.7.
+      - name: Compare CBOR number decoding and round trips
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.8')
+        run: bun scripts/v3-codec-bench.mjs
+
 
   # Publish SDK runs this same dry run before releasing to npm and JSR. Running it
   # here too means an import JSR cannot publish fails the PR, not the release.
@@ -694,6 +699,12 @@ jobs:
           bun run build:sdk
           bun run build:node
           bun run build:wasm
+
+      # The TypeScript suite matches only .test.ts. Run these JavaScript checks once
+      # against the built packages to exercise calls without the public types.
+      - name: Check untyped transaction calls and numeric identity
+        if: matrix.set == 'unit'
+        run: node --test packages/tests/surrealdb/unit/client/run-transaction.test.mjs packages/tests/surrealdb/unit/values/float-bundle.test.mjs
 
       - name: Run the suites under Node
         run: bun run v3:runtime:node:suites ${{ matrix.set }}

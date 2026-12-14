@@ -229,8 +229,8 @@ const one = await db.create(new RecordId("person", "ada"), {
 | `SurrealQueryable#upsert` | `db.upsert(what, { content, decoder })` | `await db.upsert(what, { content, decoder })` | done |
 | `SurrealQueryable#delete` | `db.delete(what, { decoder })`: answers what it deleted, as 2.x does; `output` asks for another answer | `await db.delete(what, { decoder })` | done |
 | `SurrealQueryable#relate` | `db.relate(from, edge, to, { content, decoder })`, one `RecordId` on each side. 2.x's lists of `from` and `to` are kept: `db.relate([a, b], new Table("knows"), [c])` makes an edge from each to each, in a table, and answers the list | `await db.relate(from, edge, to, { content, decoder })` | done |
-| `SurrealQueryable#run` | `db.run(name, args, { decoder })`. A name that is not a function's fails with `SurrealEncodeError` before anything is sent | `await db.run(name, args, { decoder })` | done |
-| `SurrealQueryable#run(name, version, args)` | `db.run(name, args, { functionVersion })`: the version is an option; one that is not digits and dots fails with `SurrealEncodeError` before anything is sent | `await db.run(name, args, { functionVersion })` | done |
+| `SurrealQueryable#run` | `db.run(name, args, { decoder })` on a client or session. In a transaction use a bound query. | `await db.run(name, args, { decoder })` on a client or session | done |
+| `SurrealQueryable#run(name, version, args)` | `db.run(name, args, { functionVersion })` on a client or session. Use versions only for models or silo functions. | `await db.run(name, args, { functionVersion })` | done |
 | `SurrealQueryable#gql` | `gql(text, { bindings, decoder })`, with the forms and the answer of `query` | `await db.gql(text, options?)` | done |
 | `SurrealQueryable#gql(...).responses()` | `gqlAnswers(text, { bindings })`: each statement's result or the server's failure for it, as `queryAnswers` gives for SurrealQL | `await db.gqlAnswers(text, options?)` | done |
 | `SurrealSession#pgsql`, `SurrealSession#mysql` | `pgsql(statements, { variables, ...options })` and `mysql`, answering `SqlResult`; `SurrealUnsupportedFeatureError` before 4.0 | `await session.pgsql(statements, options?)`, `await session.mysql(...)` | done |
@@ -306,6 +306,24 @@ const same = yield* db.api<Paths>({ endpoint: true }).get("/users", { decoder: U
 // Promise
 const listed = await db.api<Paths>().get("/users", { decoder: Users, value: true });
 ```
+
+### Function calls from alpha.8
+
+Use `db.run("string::len", ["hello"])` on a client or session. It sends the native function operation and decodes one answer. Omit `functionVersion` for built-ins and user functions. For a model on a supporting server use a dotted numeric version. A silo version has three numeric components.
+
+**Breaking change.** Remove `tx.run` from interactive transactions. A native function can run outside the server transaction even when given its ID. Both the Effect and Promise APIs now reject that call. An older JavaScript caller gets `SurrealUsageError` with `function-in-transaction` before the SDK sends anything.
+
+Keep transactional work explicit. Import `surql` from `surrealdb` and use the transaction's query method. Bind the argument and keep the function name in the authored text.
+
+```ts
+// Effect
+const [answer] = yield* tx.query(surql`RETURN fn::write(${value})`);
+
+// Promise
+const [written] = await tx.query(surql`RETURN fn::write(${value})`);
+```
+
+The query returns one result per statement. Decode each consumed result or use `tx.execute` with a typed statement. Keep a helper that needs native `run` on a session. A helper for transaction-safe calls can continue to take a queryable.
 
 ## Transactions
 
@@ -442,6 +460,8 @@ Each error says whether the request reached the server: `deliveryOf(error)` is `
 | `UnexpectedConnectionError`, `MissingNamespaceDatabaseError`, `InvalidSessionError`, `SurrealSqonError` | `SurrealConnectError`, whose `cause` is what failed; `MissingNamespaceDatabaseError` removed, since a record sign-in's `Credentials` require a namespace and a database by type (decision 27), and a system user's or a bearer key's sign-in that names a database without its namespace fails with `SurrealEncodeError` on the path `namespace`, unsent; `SurrealUsageError` with `reason: "session-closed"`; `SurrealEncodeError` for a value the wire check refuses, and `SurrealProtocolError` `unreadable-frame` for a frame the codec cannot read | done |
 
 ## Functions and values
+
+The new `Float` value lets a binding request the database float `2f` with `new Float(2)`. A plain `2` remains an integer. CBOR decoding still returns primitive numbers by default. Opting into `preserveIntegralFloats` changes the decoded shape. Update each result schema before enabling it. Consumers expecting primitive numbers, including generated Kit rc.7 schemas and the corresponding ORM fields, should keep the default until they accept wrapped values. Plain JSON cannot preserve the integer/float distinction.
 
 The value classes and the codecs come from `@surrealdb/sqon`, and the core re-exports them. The core re-exports every export of sqon (`export *` in `packages/sdk/src/index.ts`). `surrealdb/schema` has a schema for `DateTime`, `Decimal`, `Duration`, `FileRef`, the geometries, `Range`, `RecordId`, `RecordIdRange`, `StringRecordId`, `Table`, `Uuid` and the sized numbers.
 

@@ -8,6 +8,8 @@
  *
  * Internal: not exported from the entry.
  */
+import * as Effect from "effect/Effect";
+import { SurrealUsageError } from "./errors.ts";
 import { liveOn } from "./Live.ts";
 import { queryable } from "./Query.ts";
 import type { SessionParts } from "./Session.ts";
@@ -27,7 +29,16 @@ import {
  * and admitted only while the session admits it and the transaction's lease is open.
  */
 export const handleOf: HandleOf = <Region>(calls: TransactionCalls): TransactionHandle<Region> =>
-    queryable<Transaction<Region>>(calls);
+    Object.freeze({
+        ...queryable<Transaction<Region>>(calls),
+        // An old JavaScript caller gets a typed, unsent failure. Admission retains the
+        // session-closed and transaction-ended failures after the handle has been revoked.
+        run: () =>
+            Effect.andThen(
+                calls.admit,
+                Effect.fail(new SurrealUsageError({ reason: "function-in-transaction" })),
+            ),
+    });
 
 /**
  * A session's `transaction`, `withTransaction`, `live` and `liveOf`, on the session's route. A

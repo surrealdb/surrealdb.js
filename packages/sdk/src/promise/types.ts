@@ -410,19 +410,6 @@ export interface PromiseQueryable<S> {
             options?: WithoutDecoder & Form<O, Plain>,
         ): SurrealPromise<unknown, CallFailure>;
     };
-    /** Calls a function defined in the database, or a built-in one. */
-    readonly run: {
-        <D extends AnyDecoder>(
-            name: string,
-            args: ReadonlyArray<unknown>,
-            options: RunFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
-        ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
-            name: string,
-            args?: ReadonlyArray<unknown>,
-            options?: WithoutDecoder & Exact<O, RunOptions>,
-        ): SurrealPromise<unknown, CallFailure>;
-    };
     /** The custom API endpoints the database defines, as the core's `api`. Sends nothing. */
     readonly api: <TPaths = DefaultPaths>(options?: ApiOptions) => PromiseApi<TPaths, S>;
 }
@@ -464,6 +451,34 @@ type LiveForms<S, Fields, Options, Id> = {
 
 /** A session, as Promises. */
 export interface PromiseSession<S> extends PromiseQueryable<S> {
+    /** Calls a native function on this session. */
+    readonly run: {
+        <D extends AnyDecoder>(
+            name: string,
+            args: ReadonlyArray<unknown>,
+            options: WithDecoder<D> &
+                CallOptions &
+                Within<DecoderServices<D>, S> & { readonly functionVersion?: never },
+        ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
+        <D extends AnyDecoder>(
+            name: string,
+            args: ReadonlyArray<unknown>,
+            options: RunFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+        ): SurrealPromise<
+            Decoded<D>,
+            CallFailure | SurrealDecodeError | SurrealUnsupportedFeatureError
+        >;
+        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
+            name: string,
+            args?: ReadonlyArray<unknown>,
+            options?: WithoutDecoder & Exact<O, RunOptions> & { readonly functionVersion?: never },
+        ): SurrealPromise<unknown, CallFailure>;
+        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
+            name: string,
+            args: ReadonlyArray<unknown> | undefined,
+            options?: WithoutDecoder & Exact<O, RunOptions>,
+        ): SurrealPromise<unknown, CallFailure | SurrealUnsupportedFeatureError>;
+    };
     /**
      * Runs an Effect program on this session, with the client's services. It may need `Surreal`
      * and what the layer provided, and nothing else. Its `Surreal` is this session: each call it

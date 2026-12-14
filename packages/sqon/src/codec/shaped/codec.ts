@@ -64,6 +64,7 @@ export interface ShapedCodecOptions extends Omit<CborCodecOptions, "version"> {
 export class ShapedCodec extends CborCodec {
     #threshold: number;
     #nativeDates: boolean;
+    #preserveIntegralFloats: boolean;
     #visitor: ((value: unknown) => unknown) | undefined;
     #visits: boolean;
 
@@ -71,6 +72,7 @@ export class ShapedCodec extends CborCodec {
         super({ ...options, version: 2 });
         this.#threshold = options.blockThreshold ?? BLOCK_THRESHOLD;
         this.#nativeDates = options.useNativeDates === true;
+        this.#preserveIntegralFloats = options.preserveIntegralFloats === true;
         this.#visitor = options.valueDecodeVisitor;
 
         // A visitor is applied by the CBOR encoder as it walks the values. A block writes its
@@ -102,6 +104,7 @@ export class ShapedCodec extends CborCodec {
     rows(block: ShapedBlock, scope: BlockReader): unknown[] {
         return scope.read(block, this.dynamic, {
             nativeDates: this.#nativeDates,
+            preserveIntegralFloats: this.#preserveIntegralFloats,
             visit: this.#visitor,
         });
     }

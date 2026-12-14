@@ -22,6 +22,7 @@ import {
     F16,
     F32,
     FileRef,
+    Float,
     Geometry,
     GeometryCollection,
     GeometryLine,
@@ -199,14 +200,14 @@ export const GeometryCollectionSchema: Schema.instanceOf<GeometryCollection> = S
 );
 
 // ---------------------------------------------------------------------------------------------
-// The sized numbers
+// Explicit floats and sized numbers
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A sized number, which the second CBOR format carries with its width. Each `FromNumber` schema
- * reads a plain number into its width and refuses one that does not fit, as its constructor does.
+ * Each `FromNumber` schema makes the requested numeric value. The constructor checks
+ * any width restriction. A plain Float leaves the number at its original precision.
  */
-const sized = <A extends { readonly value: number | bigint }>(
+const numeric = <A extends { readonly value: number | bigint }>(
     Class: abstract new (...args: never) => A,
     make: (value: number) => A,
     what: string,
@@ -233,12 +234,14 @@ const sized = <A extends { readonly value: number | bigint }>(
     return [self, fromNumber] as const;
 };
 
-export const [I8Schema, I8FromNumber] = sized(I8, (value) => new I8(value), "I8");
-export const [U8Schema, U8FromNumber] = sized(U8, (value) => new U8(value), "U8");
-export const [I16Schema, I16FromNumber] = sized(I16, (value) => new I16(value), "I16");
-export const [U16Schema, U16FromNumber] = sized(U16, (value) => new U16(value), "U16");
-export const [I32Schema, I32FromNumber] = sized(I32, (value) => new I32(value), "I32");
-export const [U32Schema, U32FromNumber] = sized(U32, (value) => new U32(value), "U32");
-export const [U64Schema, U64FromNumber] = sized(U64, (value) => new U64(value), "U64");
-export const [F16Schema, F16FromNumber] = sized(F16, (value) => new F16(value), "F16");
-export const [F32Schema, F32FromNumber] = sized(F32, (value) => new F32(value), "F32");
+/** A float with explicit wire kind. Primitive numbers still use Schema.Number. */
+export const [FloatSchema, FloatFromNumber] = numeric(Float, (value) => new Float(value), "Float");
+export const [I8Schema, I8FromNumber] = numeric(I8, (value) => new I8(value), "I8");
+export const [U8Schema, U8FromNumber] = numeric(U8, (value) => new U8(value), "U8");
+export const [I16Schema, I16FromNumber] = numeric(I16, (value) => new I16(value), "I16");
+export const [U16Schema, U16FromNumber] = numeric(U16, (value) => new U16(value), "U16");
+export const [I32Schema, I32FromNumber] = numeric(I32, (value) => new I32(value), "I32");
+export const [U32Schema, U32FromNumber] = numeric(U32, (value) => new U32(value), "U32");
+export const [U64Schema, U64FromNumber] = numeric(U64, (value) => new U64(value), "U64");
+export const [F16Schema, F16FromNumber] = numeric(F16, (value) => new F16(value), "F16");
+export const [F32Schema, F32FromNumber] = numeric(F32, (value) => new F32(value), "F32");

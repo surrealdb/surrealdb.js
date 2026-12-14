@@ -20,10 +20,11 @@ import * as Stream from "effect/Stream";
 import { surql } from "../../../../sdk/src/BoundQuery.ts";
 import * as Capability from "../../../../sdk/src/Capability.ts";
 import { SurrealQueryError, SurrealUsageError } from "../../../../sdk/src/errors.ts";
-import { queryable } from "../../../../sdk/src/Query.ts";
+import { queryable, runOn } from "../../../../sdk/src/Query.ts";
 import type { Route } from "../../../../sdk/src/Route.ts";
 import { type Call, connection } from "../../../../sdk/src/transport/Transport.ts";
 import { ok, scripted } from "./scripted.ts";
+import { runUntyped } from "./untyped.ts";
 
 const routeOn = (transport: Route["transport"], admit: Route["admit"] = Effect.void): Route => ({
     transport,
@@ -129,14 +130,11 @@ describe("the SurrealQL of each operation", () => {
 
     test("run with a functionVersion calls that version, as 2.2.2's run(name, version, args), after checking it", async () => {
         const { transport, calls } = scripted();
-        const db = queryable<never>(routeOn(transport));
-        await Effect.runPromise(db.run("ml::model", [1], { functionVersion: "1.0.2" }));
-        expect(sent(calls[0])).toEqual({
-            text: "ml::model<1.0.2>($bind__0)",
-            bindings: { bind__0: 1 },
-        });
+        const invoke = runOn(routeOn(transport));
+        await Effect.runPromise(invoke("ml::model", [1], { functionVersion: "1.0.2" }));
+        expect(calls[0]).toMatchObject({ method: "run", params: ["ml::model", "1.0.2", [1]] });
         const refused = errorOf(
-            await run(db.run("ml::model", [1], { functionVersion: "1>(); REMOVE NS app; x<1" })),
+            await run(invoke("ml::model", [1], { functionVersion: "1>(); REMOVE NS app; x<1" })),
         );
         expect(refused).toMatchObject({
             _tag: "SurrealEncodeError",
@@ -148,20 +146,54 @@ describe("the SurrealQL of each operation", () => {
 
     test("run names the function as text, after checking it, and binds every argument", async () => {
         const { transport, calls } = scripted();
-        const db = queryable<never>(routeOn(transport));
-        await Effect.runPromise(db.run("fn::add", [1, 2]));
-        await Effect.runPromise(db.run("time::now"));
-        expect(sent(calls[0])).toEqual({
-            text: "fn::add($bind__0, $bind__1)",
-            bindings: { bind__0: 1, bind__1: 2 },
-        });
-        expect(sent(calls[1]).text).toBe("time::now()");
-        const refused = errorOf(await run(db.run("x(); REMOVE NS app; y")));
+        const invoke = runOn(routeOn(transport));
+        await Effect.runPromise(invoke("fn::add", [1, 2]));
+        await Effect.runPromise(invoke("time::now"));
+        expect(calls[0]).toMatchObject({ method: "run", params: ["fn::add", null, [1, 2]] });
+        expect(calls[1]).toMatchObject({ method: "run", params: ["time::now", null, []] });
+        const refused = errorOf(await run(invoke("x(); REMOVE NS app; y")));
         expect(refused).toMatchObject({ _tag: "SurrealEncodeError", path: "name" });
         // Each character is checked: a space alone is enough to refuse it.
-        const spaced = errorOf(await run(db.run("fn::a b")));
+        const spaced = errorOf(await run(invoke("fn::a b")));
         expect(spaced).toMatchObject({ _tag: "SurrealEncodeError", path: "name" });
         expect(calls).toHaveLength(2);
+    });
+
+    test("run rejects coerced names and versions, non-lists and ignored versions before dispatch", async () => {
+        const { transport, calls } = scripted();
+        const invoke = runOn(routeOn(transport));
+        for (const args of [
+            [123],
+            ["string::len", null],
+            ["ml::m", [], { functionVersion: 1 }],
+            ["ml::m"],
+            ["ml::m", [], { functionVersion: "1..2" }],
+            ["fn::f", [], { functionVersion: "1.0.0" }],
+            ["string::len", ["abc"], { functionVersion: "1.0.0" }],
+        ]) {
+            const made: unknown = Reflect.apply(invoke, undefined, args);
+            const exit = await runUntyped(made);
+            expect(exit && errorOf(exit)).toMatchObject({ _tag: "SurrealEncodeError" });
+        }
+        expect(calls).toHaveLength(0);
+    });
+
+    test("a model is refused before run on a server without SurrealML", async () => {
+        const { transport, calls } = scripted(() => Effect.succeed("4.0.2"));
+        const invoke = runOn(routeOn({ ...transport, supports: () => false }));
+        const failure = errorOf(await run(invoke("ml::m", [], { functionVersion: "1.0.0" })));
+        expect(failure).toMatchObject({
+            _tag: "SurrealUnsupportedFeatureError",
+            feature: "surreal-ml",
+        });
+        expect(calls.map((call) => call.method)).toEqual(["version"]);
+    });
+
+    test("a native function result is one value even when it looks like statement answers", async () => {
+        const value = [ok(1), ok(2)];
+        const { transport, calls } = scripted(() => Effect.succeed(value));
+        expect(await Effect.runPromise(runOn(routeOn(transport))("fn::rows"))).toBe(value);
+        expect(calls.map((call) => call.method)).toEqual(["run"]);
     });
 
     test("a record operation answers its statement's result", async () => {
@@ -174,10 +206,12 @@ describe("the SurrealQL of each operation", () => {
 describe("before anything is sent", () => {
     test("a call the route does not admit is refused, and nothing is sent", async () => {
         const { transport, calls } = scripted();
-        const db = queryable<never>(
-            routeOn(transport, Effect.fail(new SurrealUsageError({ reason: "session-closed" }))),
+        const route = routeOn(
+            transport,
+            Effect.fail(new SurrealUsageError({ reason: "session-closed" })),
         );
-        for (const call of [db.select(ada), db.query("RETURN 1"), db.run("time::now")]) {
+        const db = queryable<never>(route);
+        for (const call of [db.select(ada), db.query("RETURN 1"), runOn(route)("time::now")]) {
             expect(errorOf(await run(call))).toMatchObject({ reason: "session-closed" });
         }
         expect(calls).toHaveLength(0);

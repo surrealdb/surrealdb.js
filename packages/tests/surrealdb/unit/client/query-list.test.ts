@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { BoundQuery, surql } from "../../../../sdk/src/BoundQuery.ts";
-import { queryable } from "../../../../sdk/src/Query.ts";
+import { queryable, runOn } from "../../../../sdk/src/Query.ts";
 import type { Route } from "../../../../sdk/src/Route.ts";
 import { ok, scripted } from "./scripted.ts";
 import { runUntyped } from "./untyped.ts";
@@ -26,7 +26,8 @@ const client = () => {
         const statements = text.split(";").filter((part) => part.trim() !== "");
         return Effect.succeed(statements.map((_, index) => ok(index)));
     });
-    return { db: queryable<never>(routeOn(script.transport)), calls: script.calls };
+    const route = routeOn(script.transport);
+    return { db: { ...queryable<never>(route), run: runOn(route) }, calls: script.calls };
 };
 
 /** The tag of the failure, and its `path` and `cause`. */

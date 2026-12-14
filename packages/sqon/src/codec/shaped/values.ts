@@ -1,6 +1,7 @@
 import { DateTime } from "../../value/datetime.ts";
 import { Decimal } from "../../value/decimal.ts";
 import { Duration } from "../../value/duration.ts";
+import { readFloat } from "../../value/float.ts";
 import { RecordId } from "../../value/record-id.ts";
 import { F16, F32, I8, I16, I32, U8, U16, U32, U64 } from "../../value/sized.ts";
 import type { Table } from "../../value/table.ts";
@@ -29,6 +30,7 @@ export interface ReadContext {
      * and already honours it; one in a datetime column is built here, so it has to be told.
      */
     nativeDates: boolean;
+    preserveIntegralFloats: boolean;
     /**
      * The codec's `valueDecodeVisitor`, or a function which returns what it was given.
      *
@@ -52,8 +54,10 @@ export function fixedValue(kind: Kind, view: DataView, at: number, ctx: ReadCont
             return bool(view.getUint8(at));
         case Kind.Int:
             return readInt(view, at);
-        case Kind.Float:
-            return view.getFloat64(at, true);
+        case Kind.Float: {
+            const value = view.getFloat64(at, true);
+            return ctx.preserveIntegralFloats ? readFloat(value, ctx.visit) : value;
+        }
         case Kind.I8:
             return ctx.visit(new I8(view.getInt8(at)));
         case Kind.I16:

@@ -10,9 +10,9 @@ import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as StandardSchema from "effect/StandardSchema";
-import { queryable } from "../../../../sdk/src/Query.ts";
+import { runOn } from "../../../../sdk/src/Query.ts";
 import type { Route } from "../../../../sdk/src/Route.ts";
-import { ok, scripted } from "./scripted.ts";
+import { scripted } from "./scripted.ts";
 
 const routeOn = (transport: Route["transport"]): Route => ({
     transport,
@@ -23,8 +23,8 @@ const routeOn = (transport: Route["transport"]): Route => ({
 
 /** A client whose server answers every call with `result`. */
 const answering = (result: unknown) => {
-    const script = scripted(() => Effect.succeed([ok(result)]));
-    return { db: queryable<never>(routeOn(script.transport)), calls: script.calls };
+    const script = scripted(() => Effect.succeed(result));
+    return runOn(routeOn(script.transport));
 };
 
 const aNumber: StandardSchema.StandardSchemaV1<unknown, number> = {
@@ -41,11 +41,11 @@ const aNumber: StandardSchema.StandardSchemaV1<unknown, number> = {
 describe("run() schemas (2.x unit/schema-validation.test.ts)", () => {
     test("returns() types and validates the result", async () => {
         const sum: number = await Effect.runPromise(
-            answering(3).db.run("fn::add", [1, 2], { decoder: aNumber }),
+            answering(3)("fn::add", [1, 2], { decoder: aNumber }),
         );
         expect(sum).toBe(3);
         const exit = await Effect.runPromiseExit(
-            answering("three").db.run("fn::add", [1, 2], { decoder: aNumber }),
+            answering("three")("fn::add", [1, 2], { decoder: aNumber }),
         );
         const found = Exit.findErrorOption(exit);
         expect(found._tag === "Some" ? found.value._tag : "none").toBe("SurrealDecodeError");
@@ -62,8 +62,8 @@ describe("run() schemas (2.x unit/schema-validation.test.ts)", () => {
                         : { issues: [{ message: "expected a number" }] },
             },
         };
-        expect(
-            await Effect.runPromise(answering(3).db.run("fn::add", [1, 2], { decoder: later })),
-        ).toBe(3);
+        expect(await Effect.runPromise(answering(3)("fn::add", [1, 2], { decoder: later }))).toBe(
+            3,
+        );
     });
 });

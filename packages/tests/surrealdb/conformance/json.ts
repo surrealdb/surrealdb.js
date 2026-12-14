@@ -16,6 +16,7 @@ import {
     F16,
     F32,
     FileRef,
+    Float,
     Geometry,
     GeometryCollection,
     GeometryLine,
@@ -215,7 +216,7 @@ export const fromJson = (json: Json | undefined): Effect.Effect<unknown, Unrepre
             case "$int":
                 return integer(key, inner);
             case "$float":
-                return float(key, inner);
+                return Effect.map(float(key, inner), (n) => new Float(n));
             case "$i8":
                 return Effect.map(integer(key, inner), (n) => new I8(n));
             case "$u8":
@@ -359,8 +360,9 @@ export const toJson = (value: unknown): Effect.Effect<Json, Unrepresentable> =>
             return Effect.succeed(
                 value >= -twoTo53 && value <= twoTo53 ? Number(value) : { $int: value.toString() },
             );
+        if (value instanceof Float) return Effect.succeed({ $float: floatJson(value.value) });
         if (typeof value === "number") {
-            // JSON has no -0, and the SDK reads an integral float as an integer.
+            // JSON has no -0.
             if (Object.is(value, -0)) return Effect.succeed({ $float: "-0" });
             return Effect.succeed(
                 Number.isInteger(value)
@@ -369,10 +371,12 @@ export const toJson = (value: unknown): Effect.Effect<Json, Unrepresentable> =>
             );
         }
         if (Array.isArray(value)) return Effect.forEach(value, toJson);
-        if (value instanceof Uint8Array)
+        if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
+            const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
             return Effect.succeed({
-                $bytes: [...value].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+                $bytes: [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
             });
+        }
         if (value instanceof Set)
             return Effect.map(Effect.forEach([...value], toJson), (items) => ({ $set: items }));
         const sized = sizedJson(value);

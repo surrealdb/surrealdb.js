@@ -1,5 +1,6 @@
 import type { DateTime } from "../../value/datetime.ts";
 import type { Duration } from "../../value/duration.ts";
+import { floatValue } from "../../value/float.ts";
 import type { RecordId } from "../../value/record-id.ts";
 import type { SizedNumber } from "../../value/sized.ts";
 import { Uuid } from "../../value/uuid.ts";
@@ -474,7 +475,7 @@ function writeColumn(
         case Kind.Float:
             for (let i = 0; i < n; i++) {
                 if (states[i] === STATE_VALUE) {
-                    view.setFloat64(i * stride + base, values[i] as number, true);
+                    view.setFloat64(i * stride + base, floatValue(values[i]), true);
                 }
             }
             return;

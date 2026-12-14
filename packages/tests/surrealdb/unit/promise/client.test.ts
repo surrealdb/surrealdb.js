@@ -159,6 +159,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
             Layer.provide(
                 TestTransport.layer({
                     script: {
+                        run: () => Effect.succeed(99),
                         query: () => Effect.succeed([{ status: "OK", time: "1ms", result: 99 }]),
                     },
                 }),
@@ -187,6 +188,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
             Layer.provide(
                 TestTransport.layer({
                     script: {
+                        run: () => Effect.succeed(99),
                         query: () => Effect.succeed([{ status: "OK", time: "1ms", result: 99 }]),
                     },
                 }),

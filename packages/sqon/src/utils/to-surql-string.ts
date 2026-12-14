@@ -1,9 +1,11 @@
+import { checkFloat, floatValue } from "../value/float.ts";
 import {
     BigDecimal,
     DateTime,
     Decimal,
     Duration,
     FileRef,
+    Float,
     Future,
     Geometry,
     Interval,
@@ -31,6 +33,7 @@ export function toSurqlString(input: unknown): string {
     if (input === undefined) return "NONE";
 
     if (typeof input === "object") {
+        checkFloat(input);
         if (input instanceof Uuid) return `u${JSON.stringify(input.toString())}`;
         if (input instanceof Date || input instanceof DateTime)
             return `d${JSON.stringify(input.toISOString())}`;
@@ -40,6 +43,11 @@ export function toSurqlString(input: unknown): string {
 
         if (input instanceof Geometry) return toSurqlString(input.toJSON());
 
+        if (input instanceof Float) {
+            const value = floatValue(input);
+            if (Object.is(value, -0)) return "-0f";
+            return Number.isFinite(value) ? `${value}f` : String(value);
+        }
         if (input instanceof Decimal) return `${input.toJSON()}dec`;
         if (input instanceof BigDecimal) return `${input.toString()}bigdec`;
 

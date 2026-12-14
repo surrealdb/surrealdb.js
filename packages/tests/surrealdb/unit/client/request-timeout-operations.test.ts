@@ -17,6 +17,7 @@ import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import * as TestTransport from "../../../../sdk/src/testing/TestTransport.ts";
 
 const script: TestTransport.Script = {
+    run: () => Effect.succeed(1),
     query: () => Effect.succeed([{ status: "OK", time: "1ms", result: [] }]),
 };
 
@@ -97,7 +98,8 @@ for (const by of ["client", "transport"] as const) {
         });
 
         test.each(names)("%s: a shorter limit fails it", async (name) => {
-            const { outcome } = await run(by, name, "100 millis", "500 millis");
+            const { outcome, sent } = await run(by, name, "100 millis", "500 millis");
+            expect(sent).toBe(1);
             expect(outcome).toBe("SurrealTimeoutError");
         });
     });

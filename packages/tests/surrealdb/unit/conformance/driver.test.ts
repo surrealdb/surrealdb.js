@@ -53,9 +53,11 @@ const leaf: fc.Arbitrary<Json> = fc.oneof(
         .map((n): Json => ({ $int: n.toString() })),
     fc
         .double({ noNaN: true, noDefaultInfinity: true })
-        .filter((n) => !Number.isInteger(n))
+        .filter((n) => !Object.is(n, -0))
         .map((n): Json => ({ $float: n })),
     fc.constantFrom<Json>(
+        { $float: 2 },
+        { $float: 0 },
         { $float: "NaN" },
         { $float: "Infinity" },
         { $float: "-Infinity" },
@@ -94,6 +96,13 @@ const value: fc.Arbitrary<Json> = fc.letrec<{ value: Json }>((tie) => ({
 })).value;
 
 describe("conformance driver: typed JSON", () => {
+    test("bytes retain their length and only the visible part of a view", () => {
+        const bytes = Uint8Array.of(0x77, 0, 0xff, 0x10, 0x88);
+        expect(Effect.runSync(toJson(bytes.subarray(1, 4)))).toEqual({ $bytes: "00ff10" });
+        expect(Effect.runSync(toJson(bytes.buffer))).toEqual({ $bytes: "7700ff1088" });
+        expect(Effect.runSync(toJson(new ArrayBuffer(0)))).toEqual({ $bytes: "" });
+    });
+
     test("property: every canonical value reads into the SDK and writes back as it was", () => {
         fc.assert(
             fc.property(value, (json) => {

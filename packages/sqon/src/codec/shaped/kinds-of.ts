@@ -1,6 +1,7 @@
 import { DateTime } from "../../value/datetime.ts";
 import { Decimal } from "../../value/decimal.ts";
 import { Duration } from "../../value/duration.ts";
+import { Float } from "../../value/float.ts";
 import { RecordId } from "../../value/record-id.ts";
 import { F16, F32, I8, I16, I32, SizedNumber, U8, U16, U32, U64 } from "../../value/sized.ts";
 import { Uuid } from "../../value/uuid.ts";
@@ -55,6 +56,7 @@ export function kindOf(value: unknown): Kind {
             return value >= -(2 ** 63) && value < 2 ** 63 ? Kind.Int : Kind.Float;
     }
 
+    if (value instanceof Float) return Kind.Float;
     if (value instanceof SizedNumber) {
         return SIZED.get(value.constructor as never) ?? Kind.Dynamic;
     }

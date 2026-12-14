@@ -27,6 +27,7 @@ import {
     type CallFailure,
     type Capability,
     Database,
+    deliveryOf,
     Namespace,
     RecordId,
     RecordIdRange,
@@ -36,6 +37,7 @@ import {
     Table,
 } from "../../../../sdk/src/index.ts";
 import { startHookLimit } from "../limits.ts";
+import { serverBefore } from "../server-version.ts";
 import { type Server, start } from "./server.ts";
 
 let server: Server;
@@ -273,6 +275,23 @@ describe.each(["ws", "http"] as const)(
         test("a function runs with its arguments", async () => {
             const got = value(await run(transport, (db) => db.run("string::len", ["hello"])));
             expect(got).toBe(5);
+        });
+
+        test("versioned run reports a missing model or the server feature boundary", async () => {
+            const error = value(
+                await run(transport, (db) =>
+                    Effect.flip(db.run("ml::missing", [1], { functionVersion: "1.0.0" })),
+                ),
+            );
+            if (serverBefore("4.0.0")) {
+                expect(deliveryOf(error)).toBe("answered");
+            } else {
+                expect(error).toMatchObject({
+                    _tag: "SurrealUnsupportedFeatureError",
+                    feature: "surreal-ml",
+                });
+                expect(deliveryOf(error)).toBe("never-sent");
+            }
         });
 
         test("a variable is defined, kept, read back and unset", async () => {

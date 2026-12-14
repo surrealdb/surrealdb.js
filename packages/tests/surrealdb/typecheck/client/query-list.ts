@@ -14,6 +14,8 @@ import {
     type CallFailure,
     type Connection,
     type QueryInput,
+    type SurrealDecodeError,
+    type SurrealUnsupportedFeatureError,
     surql,
 } from "surrealdb";
 import type { PromiseClient } from "surrealdb/promise";
@@ -54,8 +56,16 @@ const versionedDecoded = db.run("ml::model", [1], {
 });
 export type RunVersionChannels = [
     Assert<Types.Equals<Effect.Success<typeof versioned>, unknown>>,
-    Assert<Types.Equals<Effect.Error<typeof versioned>, CallFailure>>,
+    Assert<
+        Types.Equals<Effect.Error<typeof versioned>, CallFailure | SurrealUnsupportedFeatureError>
+    >,
     Assert<Types.Equals<Effect.Success<typeof versionedDecoded>, number>>,
+    Assert<
+        Types.Equals<
+            Effect.Error<typeof versionedDecoded>,
+            CallFailure | SurrealUnsupportedFeatureError | SurrealDecodeError
+        >
+    >,
 ];
 
 // @ts-expect-error a function's version is text, not the DateTime of a VERSION clause
