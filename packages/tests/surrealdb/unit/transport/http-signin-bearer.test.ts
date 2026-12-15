@@ -9,6 +9,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import { AccessToken, Surreal } from "surrealdb";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";
@@ -27,7 +29,7 @@ interface Seen {
  * Refuses with 401 every request whose bearer is `expired`, as a server does before it reads the
  * call. The first sign-in answers `expired`, each later one `bob`.
  */
-const server = () => {
+const server = (refusal?: object) => {
     const seen: Array<Seen> = [];
     let signins = 0;
     const fetch: Fetch = (_input, init) => {
@@ -45,10 +47,19 @@ const server = () => {
         }
         const answer = (result: unknown) =>
             Promise.resolve(
-                new Response(exactBuffer(cbor.encode({ id: body.id, result })), {
-                    status: 200,
-                    headers: { "Content-Type": CBOR_MEDIA_TYPE },
-                }),
+                new Response(
+                    exactBuffer(
+                        cbor.encode(
+                            body.method === "authenticate" && refusal
+                                ? { id: body.id, error: refusal }
+                                : { id: body.id, result },
+                        ),
+                    ),
+                    {
+                        status: 200,
+                        headers: { "Content-Type": CBOR_MEDIA_TYPE },
+                    },
+                ),
             );
         switch (body.method) {
             case "version":
@@ -103,4 +114,24 @@ describe("a call that authenticates, after the session's token expired", () => {
             expect(outcome.after).toEqual([{ status: "OK", result: "bob" }]);
         });
     }
+});
+
+test("HTTP authentication preserves a structured refusal and its cause", async () => {
+    const error = {
+        code: -32000,
+        kind: "NotAllowed",
+        message: "refused",
+        details: { kind: "Auth", details: { kind: "TokenExpired" } },
+        cause: { kind: "Internal", message: "origin" },
+    };
+    const { fetch } = server(error);
+    const layer = Surreal.layerHttp(url, { transport: { fetch } });
+    const token = AccessToken(Redacted.make("synthetic"));
+    const failure = await run(
+        Effect.provide(
+            Surreal.use((db) => Effect.flip(db.authenticate(token))),
+            layer,
+        ),
+    );
+    expect(failure).toMatchObject({ _tag: "SurrealAuthenticationError", serverError: error });
 });

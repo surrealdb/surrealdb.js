@@ -2,14 +2,22 @@
 
 What the first alpha of 3.0 does not have. A row of `v3/PARITY.md` still marked `todo` is listed here by its name, as `` - `name` (lane): reason ``, and no other row is; `bun run v3:parity` checks both. No row is `todo`, so none is listed. What else is here either waits on something outside this repository or is a known issue of a release, carried to the next; what was once here and is not is history, in `v3/TRACE.md`, "What this slice did not prove".
 
-## Waiting on what is outside this repository
+## Reading the current evidence
 
-- The regeneration of `bun.lock` with Bun 1.4.5: it waits until the Expo bundle and the Agent Memory build, which are outside this repository, survive the re-resolution it makes.
+The [alpha.11 parity index](PARITY-PROOFS.md) supersedes the original
+137-row sample. All 651 retained rows have a recorded witness for each
+required side. The other 197 rows have explicit removal decisions.
+[Historical defects](DEFECTS.md) count faults in 2.2.2 only. The
+[release ledger](GOAL.md#ledger) also tracks improvements made during
+the port.
 
-## Known in 3.0.0-alpha.10
+The fresh Bun 1.4.5 resolution work is complete. The hoisted workspace
+and separate declaration inputs allow the Expo bundle and Agent Memory
+build to run again. Expo compilation alone gives no device-runtime result.
 
-- MEDIUM. Of the 650 `done` rows of `v3/PARITY.md`, 137 were sampled by breaking the code each cites and running its proof; the 33 whose proof did not fail are fixed, and about 510 are not yet sampled.
-- MEDIUM. Chromium runs 60 of the 70 integration TypeScript files on 3.3.5 and 4.0.2. The ten host-only files require processes, filesystem operations, installed native engines or special server flags. `scripts/v3-browser-scope.ts` checks the precise inventory. The browser suites are required in the fork workflow.
+## Limits to keep testing
+
+- Chromium runs portable files on the workflow servers. The ten host-only integration files need a process, filesystem, installed native engine or special server flags. The [browser inventory](../scripts/v3-browser-scope.ts) lists each reason. The runner checks actual omissions against that list.
 - MEDIUM. Browser request streams need a supported HTTP transport. Chromium refused streamed imports over HTTP/1.1. Use a bounded byte array or Blob where streaming requests are unavailable. The integration suite covers both the ordinary endpoint and a loopback HTTP/2 relay.
 - MEDIUM. A client can close before a native statement has finished using its files. Use `ownedNodeStorage` in an enclosing scope and await its release before reusing a path. The wait bounds observation, not native startup or execution. Use the [recovery rehearsal](../packages/node/README.md) when moving 3.x data to a new directory.
 - LOW. The standalone `@surrealdb/cbor` 2.0.0-alpha.4 reader returns padded indefinite strings on the two #746 inputs. Both SQON and the built SDK read the exact five bytes and nine characters with their own reader. Keep the direct dependency under separate review.

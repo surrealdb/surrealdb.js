@@ -2,6 +2,6 @@
     "name": "sdk-mapper",
     "private": true,
     "dependencies": {
-        "effect-surrealkit": "github:benpsnyder/surrealkit#b44faa843e1e6e2f95c07c30d3f317d2c6fb99fb"
+        "effect-surrealkit": "github:benpsnyder/surrealkit#ec8920d57e7bc91050920f9cd93eb09061121ad7"
     }
 }

@@ -12,6 +12,11 @@ One row for every defect of the SDK at 2.2.2 (`00f3b28`) that the port fixes or 
 
 `fixed` means the module that owns the behaviour is fixed and proved. Since the second integration a 3.0 caller reaches every such module through `Surreal.layerWebSocket`, `Surreal.layerHttp` or an engine's layer; a proof that names a module's own test still proves the module, not the path through the client.
 
+For subsequent changes to the port itself, see the [release record](GOAL.md#ledger)
+and [current trace](TRACE.md#alpha12-checks). In particular, the row
+iteration change has [migration guidance](../MIGRATING.md#reusing-a-row-iterable).
+It does not add another historical defect to this table.
+
 Paths in the proof column are from the repository's root.
 
 ## The connection

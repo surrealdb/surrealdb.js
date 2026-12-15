@@ -64,6 +64,29 @@ checks use source 32 and proofs 241 and 370. File and change hashes are
 in the TSV. This local measurement covers the changed records in the
 candidate. Its header continues to identify the original audit.
 
+## Alpha.12 candidate refresh
+
+Changes to the SDK manifest (14), Session (30), errors (40), server cause
+type proof (176) and promise iteration test (271) affected 95 ledger rows.
+We repeated 40 runtime and 67 type witnesses across 105 distinct changes.
+Each check passed before the change, failed at the named test or diagnostic
+and passed after byte-for-byte restoration. The iteration assertion moved
+from line 23 to line 25. The other 106 assertion locations stayed the same.
+
+The recheck used Bun 1.4.5, TypeScript 7.1.0-beta and Effect 4.1.7.
+The two integration checks exercised the embedded Node engine and a local
+SurrealDB 4.0.2 WebSocket server. We verified the prior receipts for the
+remaining 574 runtime and 255 type witnesses and carried them forward
+without repeating those executions. The header retains the alpha.10 audit
+revision.
+
+A subsequent change to the transport relay test (338) prompted four more
+runtime rechecks with local SurrealDB 4.0.2. The HTTP and WebSocket status,
+reconnection and refused-address checks each passed before and after
+restoration and detected their respective mutations. Each witness moved
+down one line. Across both passes we repeated 44 runtime and 67 type
+witnesses, leaving 570 runtime and 255 type witnesses carried forward.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

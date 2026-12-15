@@ -30,3 +30,19 @@ export const causeReadOnly = (cause: ServerErrorCause) => {
     // @ts-expect-error a cause the server gave cannot be written
     cause.message = "changed";
 };
+
+type Authentication = import("surrealdb").SurrealAuthenticationError;
+type Refusal =
+    | import("surrealdb").SurrealNotAllowedError
+    | import("surrealdb").SurrealNotFoundError;
+
+export type AuthenticationSource = [
+    Assert<Types.Equals<Authentication["serverError"], Refusal | undefined>>,
+    Assert<Types.Equals<Refusal["kind"], "NotAllowed" | "NotFound">>,
+    Assert<Types.Equals<Authentication, import("surrealdb/promise").SurrealAuthenticationError>>,
+];
+
+export const refusalReadOnly = (error: Authentication, refusal: Refusal) => {
+    // @ts-expect-error the original refusal cannot be replaced
+    error.serverError = refusal;
+};

@@ -479,6 +479,30 @@ One row for each code rule of [`AGENTS.md`](../AGENTS.md), by the words it begin
 - **Coverage.** The [proof index](PARITY-PROOFS.md) separates the original
   measurement from updates and identifies the check for every retained row.
 
+## Alpha.12 checks
+
+- **Error specialization.** The original typed refusal is available through
+  `SurrealAuthenticationError.serverError`. The [Promise and Effect tests](../packages/tests/surrealdb/unit/promise/authentication.test.ts)
+  exercise structured refusals. The WebSocket adapter also preserves
+  nested causes across the ten decoded server error classes, including the
+  original name of an unknown cause. A generic response stays generic.
+- **Iteration.** The [Promise iterator tests](../packages/tests/surrealdb/unit/promise/iterate.test.ts)
+  count zero starts on construction and two starts for two loops, including
+  an early break. The [migration example](../MIGRATING.md#reusing-a-row-iterable)
+  reproduces the behavior with a read-only query.
+- **Live recovery.** The [restart fixture](../packages/tests/surrealdb/integration/client/live-restart.test.ts)
+  observes a GAP on a quiet table for scalar and fetched projections.
+  It inspects the server registrations during cleanup. A caller still
+  needs a current snapshot to repair the view.
+- **Late replies.** The [transport relay](../packages/tests/surrealdb/unit/transport/server.integration.ts)
+  holds the compensating request while a separate query completes. A
+  successful query cannot establish cleanup. The test waits for the
+  matching reply to kill, cancel or detach, then checks server state.
+- **Release measurements.** The delivery and codec comparisons check
+  the built alpha.11 files by digest. The mapper comparison uses the
+  published Kit rc.10 Git package against the historical rc.2 fixture.
+  Keep measurement limits independent of the observed timings.
+
 ## Keeping it true
 
 - The driver edits this file. A lane names, in its hand-in, the rows its work proves.

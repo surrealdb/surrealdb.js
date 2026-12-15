@@ -6,6 +6,7 @@
  */
 import type { CallError, ServerErrorReport } from "@surrealdb/connection";
 import {
+    type ServerErrorCause,
     type ServerFailure,
     SurrealAlreadyExistsError,
     SurrealConfigurationError,
@@ -21,6 +22,17 @@ import {
 } from "../errors.ts";
 import type { ErrorSource } from "./server-error.ts";
 
+/** The connection has already bounded the chain and decoded each detail. */
+const causeOf = (report: ServerErrorReport | undefined): ServerErrorCause | undefined =>
+    report === undefined
+        ? undefined
+        : Object.freeze({
+              kind: report.sentKind,
+              message: report.message,
+              details: report.details,
+              cause: causeOf(report.cause),
+          });
+
 /**
  * The server's error, as the connection's wire read it into one of the ten kinds with its
  * detail, as a tagged error. Nothing is read again: the report already holds what the frame
@@ -29,60 +41,31 @@ import type { ErrorSource } from "./server-error.ts";
 export const fromReport = (report: ServerErrorReport, source: ErrorSource = {}): ServerFailure => {
     const { code, message } = report;
     const statement = source.statement;
+    const cause = causeOf(report.cause);
+    const base =
+        cause === undefined ? { code, message, statement } : { code, message, statement, cause };
     switch (report.kind) {
         case "Validation":
-            return new SurrealValidationError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealValidationError({ ...base, details: report.details });
         case "Configuration":
-            return new SurrealConfigurationError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealConfigurationError({ ...base, details: report.details });
         case "Thrown":
-            return new SurrealThrownError({ code, message, statement, details: report.details });
+            return new SurrealThrownError({ ...base, details: report.details });
         case "Query":
-            return new SurrealQueryError({ code, message, statement, details: report.details });
+            return new SurrealQueryError({ ...base, details: report.details });
         case "Serialization":
-            return new SurrealSerializationError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealSerializationError({ ...base, details: report.details });
         case "NotAllowed":
-            return new SurrealNotAllowedError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealNotAllowedError({ ...base, details: report.details });
         case "NotFound":
-            return new SurrealNotFoundError({ code, message, statement, details: report.details });
+            return new SurrealNotFoundError({ ...base, details: report.details });
         case "AlreadyExists":
-            return new SurrealAlreadyExistsError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealAlreadyExistsError({ ...base, details: report.details });
         case "Connection":
-            return new SurrealServerConnectionError({
-                code,
-                message,
-                statement,
-                details: report.details,
-            });
+            return new SurrealServerConnectionError({ ...base, details: report.details });
         case "Internal":
             return new SurrealServerInternalError({
-                code,
-                message,
-                statement,
+                ...base,
                 kind: report.sentKind,
                 details: report.details,
             });

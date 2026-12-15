@@ -12,20 +12,25 @@ import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import fc from "fast-check";
 import {
+    AccessToken,
     deliveryOf,
     type LiveQueryId,
     RecordId,
+    Surreal,
     SurrealCallTerminatedError,
     SurrealConnectionUnavailableError,
     SurrealEncodeError,
     SurrealLiveClosedError,
     SurrealProtocolError,
     SurrealTimeoutError,
+    SurrealTransport,
     SurrealUnsupportedFeatureError,
     SurrealUsageError,
     SurrealValidationError,
@@ -138,6 +143,35 @@ describe("a call to an embedded engine", () => {
         expect(result.value).toBe("surrealdb-4.0.0");
         expect(result.seen).toHaveLength(1);
         expect(result.seen[0]?.method).toBe("version");
+    });
+
+    test("an embedded token refusal keeps the decoded server error", async () => {
+        const error = {
+            code: -32000,
+            kind: "NotAllowed",
+            message: "refused",
+            details: { kind: "Auth", details: { kind: "TokenExpired" } },
+            cause: { kind: "Internal", message: "origin" },
+        };
+        const failure = await run(
+            Effect.gen(function* () {
+                const engine = yield* scripted({ answer: () => ({ error }) });
+                const shapes = yield* shapesOf(engine.native);
+                const layer = Surreal.layer().pipe(
+                    Layer.provide(Layer.succeed(SurrealTransport, shapes.transport)),
+                );
+                return yield* Effect.provide(
+                    Surreal.use((db) =>
+                        Effect.flip(db.authenticate(AccessToken(Redacted.make("synthetic")))),
+                    ),
+                    layer,
+                );
+            }),
+        );
+        expect(failure).toMatchObject({
+            _tag: "SurrealAuthenticationError",
+            serverError: error,
+        });
     });
 
     test("a refusal is the server's error, an instance of the class the core exports", async () => {

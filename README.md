@@ -68,17 +68,20 @@ The registry links identify the upstream packages. Use the fork refs below to ru
 
 ### Quick start
 
-This alpha is distributed as a Git package in the fork. Once the alpha.11
-tag is available, install the built entry and its peers together.
+This fork distributes the alpha as a Git package. Install one copy of
+the SDK and its peers. For the alpha.12 release, use the built package.
 
 ```sh
-bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11 effect@4.1.7 typescript@7.0.2
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12 effect@4.1.7 typescript@7.0.2
 ```
 
 For pnpm or Bun, the package.json dependency for `surrealdb` is
-`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11"`. The
-`v3-effect-alpha.11` tag instead holds the entire source workspace.
-Use just one SDK and one Effect installation throughout the application.
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12"`. The
+`v3-effect-alpha.12` tag instead holds the entire source workspace.
+Reusing a Promise `queryRows` iterable starts another query. Keep the
+first result if you need to inspect it twice. For authentication
+failures, `serverError` on a mapped `SurrealAuthenticationError` gives
+access to the original typed refusal when present.
 
 The client has two ways in, which run the same client.
 
@@ -122,7 +125,7 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11",
+        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12",
         "effect": "4.1.7",
         "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases

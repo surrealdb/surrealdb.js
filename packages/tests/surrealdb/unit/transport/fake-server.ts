@@ -21,6 +21,8 @@ export interface Received {
 }
 
 export interface ServerScript {
+    /** Optionally refuse a call immediately with the given RPC error. */
+    readonly refuse?: (request: Received) => unknown;
     /** What each new socket does, by its index: open on `cbor`, refuse, or wait. */
     readonly sockets?: (index: number) => FakeSocket["script"];
     /** The version the server reports, or `undefined` to leave `version` unanswered. */
@@ -74,6 +76,8 @@ export const fakeServer = (script: ServerScript = {}): FakeServer => {
                 params: decoded.params,
             };
             received.push(request);
+            const error = script.refuse?.(request);
+            if (error !== undefined) return reply(request, { error });
             // Answered from inside `send`: the section takes it as an input of its own.
             if (request.method === "version" && version !== undefined) {
                 reply(request, { result: version });

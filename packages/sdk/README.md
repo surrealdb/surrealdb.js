@@ -6,17 +6,20 @@ The SurrealDB JavaScript SDK, 3.0: an Effect-native client for remote and embedd
 
 ## Install
 
-This alpha is distributed as a Git package in the fork. Once the alpha.11
-tag is available, install the built entry and its peers together.
+This fork distributes the alpha as a Git package. Install one copy of
+the SDK and its peers. For the alpha.12 release, use the built package.
 
 ```sh
-bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11 effect@4.1.7 typescript@7.0.2
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12 effect@4.1.7 typescript@7.0.2
 ```
 
 For pnpm or Bun, the package.json dependency for `surrealdb` is
-`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.11"`. The
-`v3-effect-alpha.11` tag instead holds the entire source workspace.
-Use just one SDK and one Effect installation throughout the application.
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12"`. The
+`v3-effect-alpha.12` tag instead holds the entire source workspace.
+Reusing a Promise `queryRows` iterable starts another query. Keep the
+first result if you need to inspect it twice. For authentication
+failures, `serverError` on a mapped `SurrealAuthenticationError` gives
+access to the original typed refusal when present.
 
 `effect` is a peer dependency. The package is ESM only.
 

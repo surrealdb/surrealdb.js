@@ -7,16 +7,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
-if (read("packages/sdk/package.json").version !== "3.0.0-alpha.11") {
-    console.log("The delivery comparison applies only to alpha.11.");
-    process.exit(0);
-}
+assert.equal(
+    read("packages/sdk/package.json").version,
+    "3.0.0-alpha.12",
+    "Refresh the release benchmark and its pinned comparator",
+);
 assert.equal(process.version, "v22.19.0");
-const ref = "552dc5898f698d1fb88a94f3911cf4f7eef04f67";
+const ref = "61cd2b947dbab87ba2cfd71e63f514f4bfc0c975";
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const old = {
-    "package.json": "b2dfdba521fab2018bdc29dacc74b0f91598bcf43cd594413d2d0305b88667b3",
-    "dist/index.mjs": "896d2c09a7125920d05968e70f43ec38eaeebbf3ab67a4ba72a79a889f13549d",
+    "package.json": "75e1c5d5c5a303e5d2d696598ee9335f13350c7c8df9626fda3ee525677f2492",
+    "dist/index.mjs": "26d0cf9f838ce5eaf40f0dcfe3567b7d4504c5d8ffad07d6e96ed29b58cc669a",
     "dist/promise.mjs": "a8fc72ab517d9463c4e16975c00bd53987a15d6bd649a97410c2a13fa3d65633",
 };
 // Reuse the original limits from eight alpha.8 pilot processes. Three relative median absolute deviations,
@@ -116,7 +117,7 @@ try {
         "Queue measures accept to answer. Wait includes reconnect and a held dial of 2 ms. Reconnect measures accept to observed connected. Abort measures interruption to settlement.",
         "Each process verified exact frames, 984 retries, 1969 commits including one applied without an answer, 1968 cancels and no open sockets, remaining listeners or transactions.",
         "",
-        "| Path.width.metric | alpha.10 | alpha.11 | Paired % | Interval % | Limit % | Evidence |",
+        "| Path.width.metric | alpha.11 | alpha.12 | Paired % | Interval % | Limit % | Evidence |",
         "|---|---:|---:|---:|---|---:|---|",
     ];
     for (const key of Object.keys(pairs[0][0])) {

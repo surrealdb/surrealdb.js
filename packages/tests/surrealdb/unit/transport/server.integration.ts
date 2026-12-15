@@ -21,6 +21,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { Database, LiveQueryId, Namespace } from "../../../../sdk/src/Brand.ts";
@@ -1135,9 +1136,9 @@ describe("a session's variables under a custom codec, against a server", () => {
 });
 
 /**
- * A relay between the client and a server that holds back the server's answer to the first
- * `begin` until it is let go, and can ask the server something on the same connection without
- * the client seeing it.
+ * Withhold the first matching reply past the deadline, then hold the compensating request
+ * until an unrelated query has finished. Only its own RPC reply establishes cleanup. The
+ * relay can inspect server state before and after that reply on the same connection.
  */
 const relay = (
     upstreamPort: number,
@@ -1146,7 +1147,10 @@ const relay = (
     const codec = new CborCodec({});
     const held: Array<() => void> = [];
     let heldId: string | undefined;
-    let begun: unknown;
+    let heldResult: unknown;
+    const cleanup = Promise.withResolvers<() => void>();
+    const acknowledged = Promise.withResolvers<Record<string, unknown>>();
+    const compensations: Array<Record<string, unknown>> = [];
     let heldSession: unknown;
     let upstream: WebSocket | undefined;
     /** What the client wrote before the relay's own socket opened. */
@@ -1177,14 +1181,17 @@ const relay = (
                     const bytes = new Uint8Array(event.data);
                     const decoded = codec.decode<Record<string, unknown>>(bytes);
                     const id = String(decoded.id);
+                    if (decoded.id !== undefined && compensations[0]?.id === decoded.id) {
+                        acknowledged.resolve(decoded);
+                    }
                     const answered = asked.get(id);
                     if (answered !== undefined) {
                         asked.delete(id);
                         answered(decoded);
                         return;
                     }
-                    if (id === heldId && begun === undefined) {
-                        begun = decoded.result;
+                    if (id === heldId && held.length === 0) {
+                        heldResult = decoded.result;
                         held.push(() => client.send(bytes));
                         return;
                     }
@@ -1201,6 +1208,19 @@ const relay = (
                     heldSession = decoded.session;
                 }
                 const socket = upstream;
+                if (
+                    decoded.method === "cancel" ||
+                    decoded.method === "detach" ||
+                    (decoded.method === "query" &&
+                        Array.isArray(decoded.params) &&
+                        decoded.params[0] === "KILL $uuid")
+                ) {
+                    compensations.push(decoded);
+                    if (compensations.length === 1 && socket !== undefined) {
+                        cleanup.resolve(() => socket.send(bytes));
+                        return;
+                    }
+                }
                 if (socket?.readyState === WebSocket.OPEN) socket.send(bytes);
                 else queued.push(bytes);
             },
@@ -1209,14 +1229,22 @@ const relay = (
     return {
         port: server.port,
         heldReplies: () => held.length,
+        compensations,
+        finishCleanup: async () => {
+            const forward = await cleanup.promise;
+            forward();
+            const reply = await acknowledged.promise;
+            expect(reply).not.toHaveProperty("error");
+            expect(reply).toHaveProperty("result");
+            return reply;
+        },
         /** Gives the client the answer held back. */
         release: () => {
             for (const send of held.splice(0)) send();
         },
         /** The session the held request was sent on. */
         heldSession: () => heldSession,
-        /** What the server answered the held `begin` with. */
-        begun: () => begun,
+        heldResult: () => heldResult,
         /** A query on the client's own server connection, in the transaction `txn`. */
         ask: (
             query: string,
@@ -1245,6 +1273,17 @@ const relay = (
         },
     };
 };
+
+const liveCatalog = Schema.decodeUnknownSync(
+    Schema.Struct({
+        result: Schema.Tuple([
+            Schema.Struct({
+                status: Schema.Literal("OK"),
+                result: Schema.Struct({ lives: Schema.Record(Schema.String, Schema.Unknown) }),
+            }),
+        ]),
+    }),
+);
 
 describe("a written call answered after its deadline, against a server", () => {
     testOn(sessions)(
@@ -1340,12 +1379,14 @@ describe("a written call answered after its deadline, against a server", () => {
                             transactions.begin(undefined, { timeout: "300 millis" }),
                         );
                         // The server's answer reaches the client after its deadline.
+                        expect(between.heldReplies()).toBe(1);
                         between.release();
                         const after = resultOf(
                             yield* transport.request({ method: "query", params: ["RETURN 7"] }),
                         );
+                        yield* Effect.promise(between.finishCleanup);
                         const asked = yield* Effect.promise(() =>
-                            between.ask("RETURN 1", between.begun()),
+                            between.ask("RETURN 1", between.heldResult()),
                         );
                         return { timedOut, after, asked };
                     }),
@@ -1353,6 +1394,11 @@ describe("a written call answered after its deadline, against a server", () => {
                 expect(outcome.timedOut).toBeInstanceOf(SurrealTimeoutError);
                 expect(Reflect.get(outcome.timedOut, "sent")).toBe(true);
                 expect(outcome.after).toBe(7);
+                expect(between.heldResult()).toBeInstanceOf(Uuid);
+                expect(between.compensations).toHaveLength(1);
+                expect(between.compensations).toMatchObject([
+                    { method: "cancel", params: [between.heldResult()] },
+                ]);
                 // A transaction still open would run the query; the server refuses a cancelled one.
                 expect("error" in outcome.asked).toBe(true);
             } finally {
@@ -1395,25 +1441,33 @@ describe("a written call answered after its deadline, against a server", () => {
                             compensate: killLate(undefined),
                         }),
                     );
+                    expect(between.heldReplies()).toBe(1);
                     between.release();
-                    // A call after the release is answered after the KILL, which went first.
+                    // RETURN can succeed while the relay still holds the KILL.
                     const after = resultOf(
                         yield* transport.request({ method: "query", params: ["RETURN 7"] }),
                     );
-                    const info = yield* Effect.promise(() =>
-                        between.ask("INFO FOR TABLE watched", undefined),
-                    );
-                    return { timedOut, after, info };
+                    const inspect = () => between.ask("INFO FOR TABLE watched", undefined);
+                    const before = yield* Effect.promise(inspect);
+                    const killed = yield* Effect.promise(between.finishCleanup);
+                    const info = yield* Effect.promise(inspect);
+                    return { timedOut, after, before, killed, info };
                 }),
             );
             expect(outcome.timedOut).toBeInstanceOf(SurrealTimeoutError);
             expect(Reflect.get(outcome.timedOut, "sent")).toBe(true);
             expect(outcome.after).toBe(7);
-            const statements = Reflect.get(outcome.info, "result");
-            const first: unknown = Array.isArray(statements) ? statements[0] : undefined;
-            const table: unknown = Reflect.get(Object(first), "result");
-            const lives: unknown = Reflect.get(Object(table), "lives");
-            expect(Object.keys(Object(lives))).toHaveLength(0);
+            const uuid = resultOf(between.heldResult());
+            expect(uuid).toBeInstanceOf(Uuid);
+            expect(between.compensations).toHaveLength(1);
+            expect(between.compensations).toMatchObject([
+                { method: "query", params: ["KILL $uuid", { uuid }] },
+            ]);
+            expect(outcome.killed.result).toMatchObject([{ status: "OK" }]);
+            expect(Object.keys(liveCatalog(outcome.before).result[0].result.lives)).toEqual([
+                String(uuid),
+            ]);
+            expect(Object.keys(liveCatalog(outcome.info).result[0].result.lives)).toEqual([]);
         } finally {
             between.stop();
         }
@@ -1441,11 +1495,16 @@ describe("a written call answered after its deadline, against a server", () => {
                             params: [{ user: "root", pass: "root" }],
                         });
                         const timedOut = yield* Effect.flip(sessions.attach);
+                        expect(between.heldReplies()).toBe(1);
                         between.release();
                         const after = resultOf(
                             yield* transport.request({ method: "query", params: ["RETURN 7"] }),
                         );
-                        return { timedOut, after };
+                        yield* Effect.promise(between.finishCleanup);
+                        const asked = yield* Effect.promise(() =>
+                            between.ask("RETURN 1", undefined, between.heldSession()),
+                        );
+                        return { timedOut, after, asked };
                     }),
                 );
                 expect(outcome.timedOut).toBeInstanceOf(SurrealTimeoutError);
@@ -1453,9 +1512,10 @@ describe("a written call answered after its deadline, against a server", () => {
                 expect(outcome.after).toBe(7);
                 const session = between.heldSession();
                 expect(session).toBeInstanceOf(Uuid);
-                const asked = await between.ask("RETURN 1", undefined, session);
+                expect(between.compensations).toHaveLength(1);
+                expect(between.compensations).toMatchObject([{ method: "detach", session }]);
                 // A session still attached would refuse an anonymous query; one detached is not found.
-                const error: unknown = asked.error;
+                const error: unknown = outcome.asked.error;
                 expect(Reflect.get(Object(error), "kind")).toBe("NotFound");
                 expect(Reflect.get(Object(Reflect.get(Object(error), "details")), "kind")).toBe(
                     "Session",

@@ -201,7 +201,15 @@ The conformance gate compares the runner report against the cases selected from 
 
 Use `new Float(2)` to bind 2.0 and `preserveIntegralFloats` to distinguish such floats from integers on read with CBOR. The default decoder retains its numeric result. Decision 26 records the wire contract. The four alpha.7 exceptions now pass with the original scenarios. Across WebSocket and HTTP, 3.3.5 passes 89 cases and skips 59. Both 4.0.2 and 4.2.0-nightly+20261212.a143c72 pass 91 and skip 57. The list of expected failures is empty. The pinned runner can time out starting its separate restricted server on a busy host. A startup timeout still fails the gate.
 
-**3.0.0-alpha.11 candidate.** Keep the earlier results below as history.
+**3.0.0-alpha.12.** Keep the [alpha.11 source](https://github.com/benpsnyder/surrealdb.js/tree/v3-effect-alpha.11)
+and its installed package as the previous comparison. The new work
+preserves the original server refusal when specializing an authentication
+error, verifies repeated Promise row iteration and updates the direct
+mapper fixture to Kit rc.10. Recheck the fourteen gates below. The
+[trace](TRACE.md#alpha12-checks) and [migration guide](../MIGRATING.md#reusing-a-row-iterable)
+explain the behavior visible to an application.
+
+**Release 3.0.0-alpha.11.** Keep the earlier results below as history.
 This release aligns the Node and WebAssembly wrappers at 4.2.0. Their
 native modules still have separate version numbers. Interrupted worker
 startup terminates the worker. An application can supervise a Node open
@@ -263,6 +271,12 @@ Baseline, phase 0 task 7: at `71f5356`, the first commit after the TypeScript 7.
 Baseline of the 2.x unit suite (`cd packages/tests/surrealdb && bun test unit`): one test fails, `schema-validation.test.ts`, "args() lets valid arguments through, and sends what the schema produced". It fails on plain `main` at `00f3b28` too, so no commit of this branch broke it: it asserts the names `bind__1` and `bind__2`, which 2.2.2 takes from a counter for the whole program, so it passes alone and fails after other tests have made names. That counter is defect D26 of `v3/DEFECTS.md`, which 3.0 fixes. The suite is a gate from the integration on, and no other test of it may fail.
 
 Defects of 2.2.2 that the port fixes are in `v3/DEFECTS.md`, checked by `bun run v3:defects`, which since the fourth integration also requires every test name a proof quotes to occur in its file (F44): 45 rows by `bun run v3:defects` during the run to completion: 45 `fixed` and 0 `in progress`; D36, the tags, is `fixed` since the run to completion built them. D37 is `fixed` since the edges lane's last wave, with a case for each part of a trace. Ids are D1 to D46; D29 was given at once to two lanes' defects and both were renumbered, so it names none. At the third integration four lanes each took D35: the value range's text keeps it, `RelatePromise#unique()`, recorded by two lanes, is D38, and the live query of a scalar value is D39.
+
+### Historical work before the switch
+
+The following table records the earlier branch at the time of the
+original implementation. Use the dated release entries above for
+the current state. The switch and subsequent cleanup have since landed.
 
 | Phase or lane | State | Last merged commit |
 | --- | --- | --- |

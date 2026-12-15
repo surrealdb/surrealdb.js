@@ -6,7 +6,9 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Scope, Stream } from "effect";
 import type { SurrealQueryError } from "surrealdb";
+import { SurrealClient } from "../../../../sdk/src/promise/index.ts";
 import { iterate } from "../../../../sdk/src/promise/iterate.ts";
+import { fakeLayerWithAll, type Reached } from "./fake.ts";
 import { makeRunner, queryError, reason } from "./support.ts";
 
 /** A stream that records when its scope closes. */
@@ -74,6 +76,29 @@ describe("decision 14: a loop closes its scope when it ends", () => {
             [1, 2],
         ]);
         expect(ended).toEqual(["ended", "ended"]);
+    });
+
+    test("queryRows starts a fresh query when a second loop follows a break", async () => {
+        const starts: Array<Reached> = [];
+        const layer = fakeLayerWithAll(starts, {
+            queryRows: () => Stream.make(`first-${starts.length}`, `last-${starts.length}`),
+        });
+        await using db = await SurrealClient.connect(layer);
+        const rows = db.queryRows("SELECT VALUE n FROM person");
+        expect(starts).toHaveLength(0);
+
+        const first: Array<unknown> = [];
+        for await (const row of rows) {
+            first.push(row);
+            break;
+        }
+        expect(first).toEqual(["first-1"]);
+        expect(starts).toHaveLength(1);
+
+        const second: Array<unknown> = [];
+        for await (const row of rows) second.push(row);
+        expect(second).toEqual(["first-2", "last-2"]);
+        expect(starts).toHaveLength(2);
     });
 
     test("calls of next made together are served in order", async () => {

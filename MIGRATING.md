@@ -304,6 +304,36 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 | `responses` | `Query` | `queryAnswers(query)`: one answer per statement, a failed one in its place | `await db.queryAnswers(query)` |
 | `next`, `return`, `throw`, `Symbol.asyncIterator`, `Symbol.asyncDispose` | `StreamView` | An Effect `Stream` | An async iterable: leaving the loop ends the stream |
 
+### Reusing a row iterable
+
+In 2.2.2, `db.query(sql).rows()` returned a single iterator. In the 3.0
+Promise API, each loop over a `queryRows` iterable starts its own query.
+Creating the iterable sends nothing. For a connected client `db` with
+streaming support, try this read-only example.
+
+```js
+const rows = db.queryRows(
+    "SELECT VALUE n FROM [{n:1}, {n:2}, {n:3}] ORDER BY n;",
+);
+for await (const n of rows) {
+    console.log(n); // 1
+    break;
+}
+for await (const n of rows) console.log(n); // 1, 2, 3 from a new query
+```
+
+A second execution can see newer data or repeat side effects. To reuse
+the same answer, read it once and keep the result. A break closes the
+iteration. If a request is still running the transport may send a
+cancellation. Verify the outcome of a write independently.
+
+Two limits matter for slow readers. `bufferRows` lets a cooperative row
+producer wait for space. The WebSocket transport's `streamBuffer` limits
+queued chunks per query (1,024 by default). If the socket outruns that
+limit the stream fails with `broken-stream`. These are counts, not byte
+limits. See the [row](packages/tests/surrealdb/unit/client/operations.test.ts)
+and [socket](packages/tests/surrealdb/unit/transport/routing.test.ts) tests.
+
 ### Custom API endpoints
 
 `api<Paths>()` gives the calls of the endpoints a database defines with `DEFINE API`, typed by their paths. 2.x's builder methods are options, and a body is `unknown` unless the call has a `decoder`:
@@ -435,7 +465,24 @@ try {
 }
 ```
 
-Each error says whether the request reached the server: `deliveryOf(error)` is `never-sent`, `outcome-unknown` or `answered`. `isSurrealError(value)`, exported by both entries, narrows a value caught or kept as `unknown` to the client's errors, so `deliveryOf` can be asked of it.
+First narrow a caught value with `isSurrealError(value)`, available from
+both entries. Then `deliveryOf(error)` reports what the driver knows.
+
+- `never-sent` means the driver did not dispatch this operation.
+- `outcome-unknown` means that the driver cannot establish the outcome.
+  Read the database independently before considering a retry.
+- `answered` means the server replied. The reply itself can be a failure.
+
+Starting with alpha.12 a specialized `SurrealAuthenticationError` keeps
+the original typed refusal in `serverError` when the SDK maps one.
+`details` still exposes the sign-in reason when supplied. The original
+error keeps its kind, code, statement, details and cause when available.
+The kind names the decoded error class, which can use a legacy numeric
+code when the wire omits a kind. The original error is non-enumerable.
+Errors constructed directly without an
+original refusal need not have it. Inspect only the fields you need.
+An unclassified server response stays unclassified, even if its message
+resembles an expiry error.
 
 | 2.x | 3.0, in both APIs | Status |
 | --- | --- | --- |

@@ -1,4 +1,4 @@
-/** Release comparison for 3.0.0-alpha.11. See the v3 job for the immutable baseline.
+/** Release comparison for 3.0.0-alpha.12. See the v3 job for the immutable baseline.
  * One Bun process, one installed peer graph, no server. Report every sample for review. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -7,9 +7,9 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const limits = { cpu: 20, wall: 25 }; // Percent over alpha.10, unchanged since the alpha.8 pilot.
+const limits = { cpu: 20, wall: 25 }; // Percent over alpha.11, unchanged since the alpha.8 pilot.
 const digest = (data) => createHash("sha256").update(data).digest("hex");
-const baseline = "896d2c09a7125920d05968e70f43ec38eaeebbf3ab67a4ba72a79a889f13549d";
+const baseline = "26d0cf9f838ce5eaf40f0dcfe3567b7d4504c5d8ffad07d6e96ed29b58cc669a";
 
 function workload(previous, current, version, width) {
     const a = new previous.CborCodec({ version });
@@ -67,7 +67,7 @@ function compare(previous, current) {
     const lines = [
         "### CBOR paired cost, µs per operation",
         `24 alternating pairs. Review above +${limits.cpu}% CPU or +${limits.wall}% wall. Intervals use ranks 7–18 on a shared runner.`,
-        "Default paths compare alpha.11 to alpha.10. Opt-in compares alpha.11 preservation to its own default on identical float bytes. CPU includes GC and runtime workers.",
+        "Default paths compare alpha.12 to alpha.11. Opt-in compares alpha.12 preservation to its own default on identical float bytes. CPU includes GC and runtime workers.",
         "",
         "| Dialect | Rows | Path | Metric | Base | New | Paired change | Median interval | Status |",
         "| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |",
@@ -120,11 +120,12 @@ function compare(previous, current) {
 }
 
 const manifest = JSON.parse(fs.readFileSync("packages/sdk/package.json", "utf8"));
-if (manifest.version !== "3.0.0-alpha.11") {
-    console.log("The alpha.10 comparison applies only to alpha.11.");
-    process.exit(0);
-}
-const ref = "552dc5898f698d1fb88a94f3911cf4f7eef04f67";
+assert.equal(
+    manifest.version,
+    "3.0.0-alpha.12",
+    "Refresh the release benchmark and its pinned comparator",
+);
+const ref = "61cd2b947dbab87ba2cfd71e63f514f4bfc0c975";
 const old = execFileSync("git", ["show", `${ref}:dist/index.mjs`], { maxBuffer: 4 * 1024 * 1024 });
 assert.equal(digest(old), baseline);
 const built = fs.readFileSync("packages/sdk/dist/index.mjs");

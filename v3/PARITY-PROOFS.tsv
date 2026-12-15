@@ -12,7 +12,7 @@ file	10	packages/memory/src/errors.ts	3608898cf47d43c9f7cb0e9d83696303c03dfa1d23
 file	11	packages/memory/src/scope.ts	af9d8a6097e0116536a9ddddfd808c5e4560fd9245474dc4a2139d25c50028fe
 file	12	packages/memory/src/transport.ts	78c187fdad6b39eb10b09cc33f1aabb3f4dafb71000b8b9712047979f361dd35
 file	13	packages/node/src-ts/index.ts	80aea8c82ae021cc2052be2d32d8d0dae09a7aee09111638ae296f3957bc9480
-file	14	packages/sdk/package.json	2a37f0b7bacad4c372e67c30b6d3259374ac728decd33943a78e969ab2768d40
+file	14	packages/sdk/package.json	f4c6a1571debd767a714297d05295be7f4071c776259d5e23b0feb91ba3e2efc
 file	15	packages/sdk/src/Api.ts	ae176b526c0f508b3f7f1b2899106b41b04d985623f5fb7d15a3ad9c3d8696cc
 file	16	packages/sdk/src/BoundQuery.ts	614affed9e891918cd66a04f72c9309c6c11fa2b096ba66e6dd9cdf0256ae805
 file	17	packages/sdk/src/Brand.ts	2a0b7cc09c9c6def241c3fef6568733927d1b405fa4eb47f8e9f38093ea3116d
@@ -28,7 +28,7 @@ file	26	packages/sdk/src/QueryList.ts	0dc4ebac5a5235c5b179989acbfe2b5a3ba47e6187
 file	27	packages/sdk/src/QueryParams.ts	652f49c7a086058f6d013539a7347acdca0fdf1235a9905373f4b438578add8d
 file	28	packages/sdk/src/RequestTimeout.ts	80fbf49fb98433a9d3b20cf269a456f36f355ab8e80c8fc05686049167ef55a8
 file	29	packages/sdk/src/Route.ts	e794376483d16b642d529298e838fd4ddc23c84805d11bf3ac054e835285a599
-file	30	packages/sdk/src/Session.ts	6e675f95f97521a13ddd84b95bed7c09d5770b6cfc1f2c02f65e516f0e438194
+file	30	packages/sdk/src/Session.ts	5414ac32b644dd064dc0cd36a0b4fd7cfc074a1455b9bc795fdf744e1d76bd35
 file	31	packages/sdk/src/Sql.ts	56ac4d68db0033c3f0632f64722efd51d05903a9e766b1e2d0fd83f978b3d332
 file	32	packages/sdk/src/StatementResult.ts	ca541e60d82dc34ffb00b3133e694cc2ec7efe855646ca3b67d9f0cec08d3345
 file	33	packages/sdk/src/Surreal.ts	a19f580d1f8bed8e73b53c5067aafd47c1e409e4fc0105db4f681b83138de97d
@@ -38,7 +38,7 @@ file	36	packages/sdk/src/Transfer.ts	9d4da680964c4c211d0a3972433329d9a4cb79c3d3b
 file	37	packages/sdk/src/Url.ts	696e9fa19edbc2d49ba0d53bb251f5d3d5df0e032690843499001ad4a08cda29
 file	38	packages/sdk/src/answers.ts	8aa8a17c9e745f2ff455c634efa5c8e10b5a259c249c80b462e0a16376052000
 file	39	packages/sdk/src/decoder.ts	79fb17a28d70bc8dc3889153079f1afccfc07bad2d2c8910efd1af7ffec38092
-file	40	packages/sdk/src/errors.ts	449050da34653f63a06d1d35dfbbedf16582a0c1a7fe0e33b1abea5224c4bc49
+file	40	packages/sdk/src/errors.ts	a4ab0c4136551d6fee788436867d02f1f1ff05f148c5cd02f407df6be45272ba
 file	41	packages/sdk/src/index.ts	2578a4819c080d748be117ae34d12c62a7ea5866d36fc7928084f21dd20cacaa
 file	42	packages/sdk/src/internal/api-endpoint.ts	c847aec080173bfeaa6cbd3cbd8c7e5c93fc53f57f3d18cea1787e0173ca3906
 file	43	packages/sdk/src/internal/api.ts	39334fb48f17a95f223e8aa7d0bc90a4e38c94037dc55f2c8c065fe3a3faf6c3
@@ -173,7 +173,7 @@ file	172	packages/tests/surrealdb/typecheck/client/query-list.ts	95f7878387335f9
 file	173	packages/tests/surrealdb/typecheck/client/reconnect-schedule.ts	3dfbd4a41cf861d7f2d38bce748d3d65c70edd23cfc345a8b13a89ac89a8277b
 file	174	packages/tests/surrealdb/typecheck/client/request-timeout.ts	acc6eac48868074b594d51b107245bc1bd665490ef23f31b65f8293fc5c55091
 file	175	packages/tests/surrealdb/typecheck/client/run.ts	c92656c109197eb9cebbb0930afb9cda150125ff9ae561578ef8ac1216f6fb80
-file	176	packages/tests/surrealdb/typecheck/client/server-cause.ts	70b1b9ee38aac387fbd33daedd39bd79d729c16df8b08b0aeefd865649da1cbf
+file	176	packages/tests/surrealdb/typecheck/client/server-cause.ts	838937c9d85b339cc03961febeeb5252ba28c14dbb6a28200961f8c3fc887092
 file	177	packages/tests/surrealdb/typecheck/client/session-state.ts	b28c999edb965f2fcfd5b1fd628079f7779d984a03607c6114b1800e43cecb36
 file	178	packages/tests/surrealdb/typecheck/client/surface.ts	500e346f6589e0153508926896845f3b5d14388da08efc169c37e634ccc96256
 file	179	packages/tests/surrealdb/typecheck/client/transaction.ts	25c8c58b1b1ba0005748539afdfcd46a3b63fff26be09220dc9f9d10b80c308c
@@ -261,7 +261,7 @@ file	267	packages/tests/surrealdb/unit/ported/reconnect-defaults.test.ts	c50acb0
 file	268	packages/tests/surrealdb/unit/ported/utilities/bound-query.test.ts	3934dde39ee43e8bcdd990a6f6a87c08054ea254abee815bcae2c15c05d544e9
 file	269	packages/tests/surrealdb/unit/ported/utilities/expression.test.ts	17329fb125fa550a480ce2031c6087d8001ce7e079fbaefb1818ecb4ccdd142b
 file	270	packages/tests/surrealdb/unit/ported/utilities/tagged-template.test.ts	ea3c181055c75088987fc7f38f1cbd663e46f11d279b223d0ff1018dfa19f0bd
-file	271	packages/tests/surrealdb/unit/promise/iterate.test.ts	4beac5cb9b02e22e28e183ed56d2596aba940e5c13706beb7bedf4b4dd1ac121
+file	271	packages/tests/surrealdb/unit/promise/iterate.test.ts	00b1890ea7e7330016e44d50e03e614ca5900d8a016a426252345df4f437044a
 file	272	packages/tests/surrealdb/unit/promise/live-actions.test.ts	dbe9d30808aa9fcf2e0a4204531ae6f6bb9386c112cef2765131c20e92201ea9
 file	273	packages/tests/surrealdb/unit/records/a-auth.test.ts	ab886bb1b1ff83aba6ea32e59bb80975c002daa5826475bc1f96d6ee53d3ed91
 file	274	packages/tests/surrealdb/unit/records/a-cbor.test.ts	2012842a6bbb0c87a09679c2995348c4fe78f15b178a1ab79485f1916f9eea24
@@ -328,7 +328,7 @@ file	334	packages/tests/surrealdb/unit/transport/routing.test.ts	1d15ce5c84a354e
 file	335	packages/tests/surrealdb/unit/transport/rpc-span.test.ts	8fc16a6d8ec387472752b622788ba0b5916e4459772a075ac12c01a028876cb9
 file	336	packages/tests/surrealdb/unit/transport/server-error-cause.test.ts	4a8680ce96e0a2b47dda7ecd872cba38b189efec2d850c68654f3a1c2878a90f
 file	337	packages/tests/surrealdb/unit/transport/server-error.test.ts	bdb8d17a0645da07ad9a5f03068847e1944af19945484b3592ce12d9eb03d191
-file	338	packages/tests/surrealdb/unit/transport/server.integration.ts	3b672d04bdb6597ff86a006ddc8d3c58625701224c3281bf371f05b6a2300b36
+file	338	packages/tests/surrealdb/unit/transport/server.integration.ts	ae99c41e389e1fc4ea5d7ef07e4384e2667b9bce845a6db9dd80f13af9c9de73
 file	339	packages/tests/surrealdb/unit/transport/websocket.test.ts	5b2f8d26c6c28ecb5e8e6fd414b61e9d490d38a665aa196889269e07e39a5c2b
 file	340	packages/tests/surrealdb/unit/values/cbor/cbor.test.ts	6070c71bbae5515a55cbace5e7a177c2b4044593538e5df885e1d33c455dcfa9
 file	341	packages/tests/surrealdb/unit/values/datetime-text.test.ts	b86495e11d88c698c1459167f85649160ab8b00fe3684ecb983ce16d572670e5
@@ -362,7 +362,7 @@ file	368	packages/tests/surrealdb/unit/values/wire.test.ts	740d2c627329b2301038d
 file	369	packages/wasm/src-ts/index.ts	84e894cf09506365f656bd79f4398cf20fd980654f2af2f75e43376df76988b1
 file	370	packages/tests/surrealdb/typecheck/records/query-type.ts	85c93823d732c9dbdf0c37ed4bac467d0fb427a1ddacb3d220f9a4d3f018fd01
 proof	["export","RpcErrorCause",""]	runtime	original	51	287b17494568e61e25d56f4aae9816ec9744d2e9360ce11b712b32628e218b92	51	336	336:47:42	cause chain > RPC error with deeply nested cause chain
-proof	["export","RpcErrorCause",""]	type	original	40	3abe57fc77b7cc455623a47c647c47ea43893f2aa29655bb6f75be11ca2231fe	40	176	176:26:12	TS2344
+proof	["export","RpcErrorCause",""]	type	original	40	62e143dbe3e817630a5f799364a488fd9d587d8071d233daf999c1e5436c9364	40	176	176:26:12	TS2344
 proof	["export","SqonError",""]	runtime	original	82	8fe113918235ae6ef193e79b434ba049d19599c710d274c4f9cca9ebed200514	82	352	352:20:31	SQON errors > SqonError is the base error class
 proof	["export","SqonError",""]	type	original	41	f3e2cbd859b1806cfd1c04d96818501651f372a864abbed8a7240a7bbf8f4e1f	41	180	180:21:35	TS2344
 proof	["export","InvalidDateError",""]	runtime	original	82	14738ac91fd1c4c6eca029fa3f74cea1a9f1dc2a608846134ca4ecf479beb4cb	82	352	352:26:28	SQON errors > InvalidDateError accepts a message
@@ -538,8 +538,8 @@ proof	["export","ExportModelPromise",""]	type	original	36	634891f6a7b19307949101
 proof	["export","ImportPromise",""]	runtime	original	36	6a58fcdd66056e5ba388836447460691bf06a3dc2cd1392e20cd928873525596	36	321	321:105:32	import > uploads the text to /import, asking for JSON, and a 200 is success
 proof	["export","ImportPromise",""]	type	original	36	f7c62c03868ea50222c73e6e4ed7d09504cbfdaa525c78038abe8fc228bcd366	36	195	195:47:7	TS2322
 proof	["export","SurrealQueryable",""]	type	original	25	1ea18b127a203c2dc0f66101b9eba4a888b401ec6fc0ae3574c1ba873e2b6ed7	25	189	189:56:7	TS2322
-proof	["export","SessionEvents",""]	runtime	original	30	0049a2e33efb179131484248cfa2b29c010b0346b43519523d2f104b3bf95c65	30	238	238:92:22	tokens and using, watched (ruling 4) > using gives the selection now, then what the server answered each use selected
-proof	["export","SessionEvents",""]	type	original	30	13723b5b87ab977599cf20b5b98f67ef6baf863f09523d74c5345fed77bf4b1b	30	177	177:103:14	TS2322
+proof	["export","SessionEvents",""]	runtime	original	30	108d2e6b0bd766f6b17b5302a538b7ff853f1beade50844b9ade1f7886506060	30	238	238:92:22	tokens and using, watched (ruling 4) > using gives the selection now, then what the server answered each use selected
+proof	["export","SessionEvents",""]	type	original	30	9d78f499f0ce0e1c33c33684952658056df1d701a55076ec2967a9a3212a5af8	30	177	177:103:14	TS2322
 proof	["export","SurrealSession",""]	type	original	33	c9a528eeb1e5f98c4172d0269ea9f1f4c417322fde13d407017e83359ca1ba04	33	189	189:58:14	TS2741
 proof	["export","SurrealEvents",""]	runtime	original	33	eae9625b218a31b8b4190da5c01f7ec590ebeaa97fdf3e8a460db69e5e3868d4	33	230	230:401:35	a failed renewal is reported on status.renewal, 2.2.2's error event (ruling 4) > when it first failed, then once more when the session was invalidated for it
 proof	["export","SurrealEvents",""]	type	original	33	deafe503fb8503c51b557b6ac3cf4766499b2c29f37a6451043e96428b59f231	33	197	197:51:14	TS2322
@@ -554,114 +554,114 @@ proof	["export","WebSocketEngine",""]	runtime	original	62	ca0fb928f8b7bd23ea6ed5
 proof	["export","WebSocketEngine",""]	type	original	61	d4302828f9f3b99a2cde88746086717d7fe6db84888d70a92d45a105d9e9db1a	61	196	196:49:7	TS2322
 proof	["export","applyDiagnostics",""]	runtime	original	50	20a6cb9de6cda3dc3d955f4cf143462d463131599361abca2f3f7e738948fec9	50	335	335:71:28	each call a transport carries runs in its own span > over WebSocket: one client span per call, named for its method, ended with its exit
 proof	["export","applyDiagnostics",""]	type	original	50	6f99ab32ce857301558b1c8335536a239cfacc0593eddf56f3652ec0c227b0ca	50	198	198:13:14	TS2322
-proof	["export","SurrealError",""]	type	original	40	816574b710874596e36c8eb6af85987d73816dbb061ca414051e5985b5eb1bb4	40	188	188:51:5	TS2375
+proof	["export","SurrealError",""]	type	original	40	f3d1defbf7490019cd7d15e191c2ed6cab86e01a695fd8e37f18bef9f9f92b28	40	188	188:51:5	TS2375
 proof	["export","SurrealSqonError",""]	runtime	original	60	7caa88ca43c6ee9928891ab745eb611e61ae28306879fb8621eed70f8a5d07c6	60	277	277:66:65	SurrealSqonError > an answer the codec cannot read is SurrealProtocolError, unreadable-frame
-proof	["export","SurrealSqonError",""]	type	original	40	f8eb2e0f4c302ff8c4563038ac61298832d7258cc7143f3caf1ca122b33464c0	40	188	188:56:30	TS2322
+proof	["export","SurrealSqonError",""]	type	original	40	4d062edd3a5757e4000845949ca0c2871023266fc298a2b930ce728b41913e3a	40	188	188:56:30	TS2322
 proof	["export","CallTerminatedError",""]	runtime	original	44	e4199a03d5daeef8e2c872a9421cc0bb7f81a377c7640fd8ee140c6e7ba5a672	44	339	339:189:88	decision 22: closing > a written call is terminated, a waiting one is unavailable, a later one fails at once
-proof	["export","CallTerminatedError",""]	type	original	40	874aabacf7be6298cea50e4f74597005c6b9f63c9953be0573d64146cbbf2b0e	40	188	188:62:5	TS2322
+proof	["export","CallTerminatedError",""]	type	original	40	b4ebf026859e8456a7a433a9c8754fd90ec8c9fff23958a30103dcfc5871f23c	40	188	188:62:5	TS2322
 proof	["export","ReconnectExhaustionError",""]	runtime	original	44	dc68bed94694cd9024e29daf1587a64c70e23be4b75052c0ee31e76b5e5032e9	44	277	277:45:66	ReconnectExhaustionError > a call that waited while reconnecting fails with reconnect-exhausted when the schedule gives up
-proof	["export","ReconnectExhaustionError",""]	type	original	40	99e644614ebc4f934c1f07946245340287cffe4dff0b868fcd8bbb06a608520c	40	188	188:66:5	TS2322
-proof	["export","UnexpectedServerResponseError",""]	runtime	original	30	0f9aff51473ba407b6e91ba7e39b164c120a2da7c9c52ae49bbbede469e94585	30	240	240:218:23	sign-in > an answer with no token is a protocol error that does not hold the answer
-proof	["export","UnexpectedServerResponseError",""]	type	original	40	b83ec049335e98a5a450f28b769cd18f44be5ed00d4c541edac2f0c3b49feb8b	40	188	188:70:5	TS2322
+proof	["export","ReconnectExhaustionError",""]	type	original	40	50b7bba855dfd3b5d8551427aa1eee65b6cc14248a4c6c840a536a8e9c4909e7	40	188	188:66:5	TS2322
+proof	["export","UnexpectedServerResponseError",""]	runtime	original	30	703add9dc3e8876cfb471712aa54548191fb77d08dfd6055d6bc892f0fff1a8a	30	240	240:218:23	sign-in > an answer with no token is a protocol error that does not hold the answer
+proof	["export","UnexpectedServerResponseError",""]	type	original	40	4d62b84cbb917d4133f1973c16ff60d13d822bec8a5d010dc620c379a51f0522	40	188	188:70:5	TS2322
 proof	["export","StreamProtocolError",""]	runtime	original	62	0dfebefecf03eb4c7c875ad043acc1ca4a52d8a30bff7a5f2c2d333dbe5ab0ba	62	334	334:416:85	decision 20: streamed queries > a reader that falls behind its buffer loses the stream, which is cancelled
-proof	["export","StreamProtocolError",""]	type	original	40	b1164d73607d3a018559fe30f2f5075931f70739b6f2e091ca60204e635649bf	40	188	188:75:5	TS2322
+proof	["export","StreamProtocolError",""]	type	original	40	0bc84d645148dee6ae0c7b5a385a524315c56b6c89e27521cd9026897e520807	40	188	188:75:5	TS2322
 proof	["export","UnexpectedConnectionError",""]	runtime	original	33	ea791c83e8cf66c85f637cdfb3730110c1df9770deb0b51ce5a58d988df40551	33	248	248:122:57	starting the client (decision 23) > another call of the start that failed is SurrealConnectError with it as the cause
-proof	["export","UnexpectedConnectionError",""]	type	original	40	315517aa99d7b7d3babcc9bc25d79a5ea774ef20540b6351fc8c544d8d6eda67	40	188	188:84:5	TS2322
+proof	["export","UnexpectedConnectionError",""]	type	original	40	572e9d00f6cc89538ddc61279b53c02d9cf095cd333430e3dfe7fc9f8e012ae2	40	188	188:84:5	TS2322
 proof	["export","ConnectionUnavailableError",""]	runtime	original	44	c65d9d5d46a8607013c956a796f6f5496f3227b42e808cf969336a1e9c807314	44	339	339:192:41	decision 22: closing > a written call is terminated, a waiting one is unavailable, a later one fails at once
-proof	["export","ConnectionUnavailableError",""]	type	original	40	92243bc5e867a1a602a650394672351877fdf9e6d016b872fe6ab0b2f03a11ae	40	188	188:89:5	TS2322
+proof	["export","ConnectionUnavailableError",""]	type	original	40	66327211d07a7a843d6202ab5d8ee0090a777074754b59a6cb99c3c8bd55ab60	40	188	188:89:5	TS2322
 proof	["export","HttpConnectionError",""]	runtime	original	60	ed5cb503017ddb3d88153af0e4bf71ad94371edfac35436e7592d05e8a9e946a	60	328	328:73:35	SurrealHttpError keeps the status text (2.2.2 HttpConnectionError#statusText) > of a refused call
 proof	["export","ErrorKind",""]	runtime	original	51	6609d092560d2eb36922e5b54d0363f5424bf551e8e78e10505d7c4be8a5dd17	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","ErrorKind",""]	type	original	40	08ac47e9559ef89db63b397ea21581786e66241384c65fc91e5a8a798ad233e8	40	188	188:93:14	TS2322
+proof	["export","ErrorKind",""]	type	original	40	3bcbf0504e33893c6f466de06c45727f6c0a7aa32d116b72f994f8f84564fa16	40	188	188:93:14	TS2322
 proof	["export","ServerErrorOptions",""]	runtime	original	51	96c8a69c1cde73e58bc5e1b7a4a719748200e0bf518e9eda962a0bb8bf46fe06	51	337	337:111:33	the server's error, read by kind and never by message > a statement's error, with its message in result and its detail wrapped once more
-proof	["export","ServerErrorOptions",""]	type	original	40	1f35432483d258c124f8b729288a0aca50d20e0bb7d394574525633585cfcdf5	40	188	188:107:14	TS2322
-proof	["export","ErrorDetail",""]	type	original	40	393c67bda0b493a7745ff21a1bcd933be0306df56f9f2511273e1261d4c9b887	40	188	188:114:14	TS2322
+proof	["export","ServerErrorOptions",""]	type	original	40	272bdb45c720ac8abd2266c3aba9ad63bffddf4f10b159f54c302c49945e6ad9	40	188	188:107:14	TS2322
+proof	["export","ErrorDetail",""]	type	original	40	06e3cdd14f4768385d5846dc4bd75d6be5915bbeaca626f2a6f525e471685f17	40	188	188:114:14	TS2322
 proof	["export","AuthErrorDetail",""]	runtime	original	51	e95eb18a579a2b148020e09c0dd4f35c7440feb4afce231ed6e3e4a33a80a716	51	337	337:78:89	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
-proof	["export","AuthErrorDetail",""]	type	original	40	564eff73a047b8a51b8cd7e2c2e0d8f81482c2f70226b0c5d4a4662c98ef3f3a	40	188	188:119:14	TS2322
+proof	["export","AuthErrorDetail",""]	type	original	40	09ae3780539ab0129a9c6d8858e0318f0e753c0d6d1b81cfae597a9215ac90e5	40	188	188:119:14	TS2322
 proof	["export","ValidationErrorDetail",""]	runtime	original	51	0d7e8d02ed1c2e26d518de9b0ee638ec11ca72ce6cb879ad049a2f7226edf2bd	51	337	337:70:90	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
-proof	["export","ValidationErrorDetail",""]	type	original	40	b48d7389736ff97406b9693c885cd92d1a257ebf0c33f358f2529edbe0da5ae2	40	188	188:123:14	TS2322
+proof	["export","ValidationErrorDetail",""]	type	original	40	b2dc898c6b4b38ad6eac168cf27472a262f64a25096ce085ede4bf52528cd259	40	188	188:123:14	TS2322
 proof	["export","ConfigurationErrorDetail",""]	runtime	original	51	33e045894cad77b1c3b501299b5e156a1548135212db85bf051dca2c78e8c0a5	51	300	300:100:25	the details 2.2.2's getters read > each is kept on the class of its kind, with its fields
-proof	["export","ConfigurationErrorDetail",""]	type	original	40	e537d3765850a233427af706a768c000cb3b8356d3042c4c6e3a92c641ab69ae	40	188	188:127:14	TS2322
+proof	["export","ConfigurationErrorDetail",""]	type	original	40	a5db3883e44c4647656a1cf1cc8f648183ba6e052934f0cd3ec956ff6121a939	40	188	188:127:14	TS2322
 proof	["export","QueryErrorDetail",""]	runtime	original	51	ad0e94cd59c7fb9a1ba1083d6c8a2c7307f2a0e82a6524aeeaa3d74222ca9510	51	337	337:88:11	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
-proof	["export","QueryErrorDetail",""]	type	original	40	496a6497edbe25db2ea7b5d3a956acabb53334bca36f4bacb84fe7709583e52d	40	188	188:131:14	TS2322
+proof	["export","QueryErrorDetail",""]	type	original	40	73d4cdf52dadc1cd6c5c160d576646b175c0951bca6c1f3d0cc2b904e82bf61b	40	188	188:131:14	TS2322
 proof	["export","SerializationErrorDetail",""]	runtime	original	51	5132a5daed745d286668c797108d440e3b5205bb6c8c12fd01a0233fb4bd1e7d	51	300	300:100:25	the details 2.2.2's getters read > each is kept on the class of its kind, with its fields
-proof	["export","SerializationErrorDetail",""]	type	original	40	116b4a59767bc64492b5f2719cf3bbb7f092218c6e2f84625ca9c9f44fa3f506	40	188	188:135:14	TS2322
+proof	["export","SerializationErrorDetail",""]	type	original	40	c7b8fe18128c623b8d4273180458b2bb302bf422acfe00425196c690c7970c80	40	188	188:135:14	TS2322
 proof	["export","NotAllowedErrorDetail",""]	runtime	original	51	ea335bece17b15975560a1493012ecd00d0011b3c0a267d9e876664480bd3f77	51	337	337:78:89	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
-proof	["export","NotAllowedErrorDetail",""]	type	original	40	2cd1918c7501ad3eae253657fa79d2f7ab301157d80914eeae75eadfa60d859e	40	188	188:139:14	TS2322
+proof	["export","NotAllowedErrorDetail",""]	type	original	40	47963e7908cec01d9769aab90504d10c14d84e9935c8b84eb8bddddf27c0f104	40	188	188:139:14	TS2322
 proof	["export","NotFoundErrorDetail",""]	runtime	original	51	ddfadb511c771692786bf4599c08a5c18653bc625a059591b2d63e29dce66ea7	51	337	337:82:78	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
-proof	["export","NotFoundErrorDetail",""]	type	original	40	4dc80a2ece9e6e427fa74c135fed63fdf79a76b36c82052a1f28d3ab47d29cf0	40	188	188:143:14	TS2322
+proof	["export","NotFoundErrorDetail",""]	type	original	40	8db236d73c2141094c1f63dd4aecc7e1d29fd3d6fa84f1bf235446de87acb6bf	40	188	188:143:14	TS2322
 proof	["export","AlreadyExistsErrorDetail",""]	runtime	original	51	188aaefe7512f5e4063e6dfa76a160d48c38b6b9db728bd76af64358f758d928	51	300	300:100:25	the details 2.2.2's getters read > each is kept on the class of its kind, with its fields
-proof	["export","AlreadyExistsErrorDetail",""]	type	original	40	07107eb0504fc6eba1c57f665fefc6e005c88b06ca53aef827ca569c0dfcf2a2	40	188	188:147:14	TS2322
+proof	["export","AlreadyExistsErrorDetail",""]	type	original	40	b928ad8ebe812a12fb35b933cd7cd3008b79fbadf90507fc2af111d124f0ff15	40	188	188:147:14	TS2322
 proof	["export","ConnectionErrorDetail",""]	runtime	original	51	10419ed8793e8a66775ec401cf13433b223961716256b1b960dc3f99d65b3dbd	51	300	300:100:25	the details 2.2.2's getters read > each is kept on the class of its kind, with its fields
-proof	["export","ConnectionErrorDetail",""]	type	original	40	ac5f2524b67c88140e6b1366544185bd731cdb8c71fe1880277b61e774dd246f	40	188	188:151:14	TS2322
+proof	["export","ConnectionErrorDetail",""]	type	original	40	de3fe5a33e731a62d6c40f84667543d97d38c9ebed38c9cc52ee9bcc4d99c01a	40	188	188:151:14	TS2322
 proof	["export","ServerError",""]	runtime	original	51	1c9ed4183adf2a4e2b98bd7fc08830247856865a3ab1dcdb1ea2eadc1e306d04	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","ServerError",""]	type	original	40	4b322b3c35a8ed852322b34c681f5b169b6b2d80a69cebf136228539a43466a4	40	188	188:158:32	TS2345
+proof	["export","ServerError",""]	type	original	40	f8adcf4a7b2ee56c7ba91e230a454773cf249b4451f19f278d0772554cf697e1	40	188	188:158:32	TS2345
 proof	["export","ValidationError",""]	runtime	original	51	e1822c9f6db57f8bbb58dff37843dd254b143cb5c698bd23d230d95a642dbef9	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","ValidationError",""]	type	original	40	4978a0766f6fa1f429dc8c997257bcbcba5744e37f8a969747b8a6d1bbb4c843	40	188	188:162:14	TS2375
+proof	["export","ValidationError",""]	type	original	40	c5dd151405eb1c81fa058c6dbdf3d039fd1485ad16f95c41ebc30a5a18e25d4c	40	188	188:162:14	TS2375
 proof	["export","ConfigurationError",""]	runtime	original	51	91bf478db752e52de4d3812f9f825c0300acf30c9d62c469639f1d335de7b056	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","ConfigurationError",""]	type	original	40	6baff477b1d2062d0149dfe3a2427fa8785856e8531150264e188faed7293859	40	188	188:163:14	TS2375
+proof	["export","ConfigurationError",""]	type	original	40	05ea6f81d485be969fec92924587efeabab4c71e30757f6081761976a44c051a	40	188	188:163:14	TS2375
 proof	["export","ThrownError",""]	runtime	original	51	a50e9dc71e6932a961a3ea6d18927a8fa282ed87de6ef45327045f2c35ba0d8c	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","ThrownError",""]	type	original	40	4c0d72a538228b24c44ba07eb633d8979e1b04d086683175c5ea76c93528c14d	40	188	188:164:14	TS2375
+proof	["export","ThrownError",""]	type	original	40	1e100ec83801883d8cf55df93568bbf04239e40d67a740dadaaa49b2f676ae4f	40	188	188:164:14	TS2375
 proof	["export","QueryError",""]	runtime	original	51	3fa8e530ff8d14a71636bb7452fedb24a7e27425335c19f4f78b65244296d925	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","QueryError",""]	type	original	40	61b8b54dbdd7793d0fab51dca896286e3652af9aab5bb8ef6502c98a5da8e585	40	188	188:165:14	TS2375
+proof	["export","QueryError",""]	type	original	40	7bfe4d8ec77fab1eb17a51456ff4fd4f3a16d423285c5938aab157dd2c7565aa	40	188	188:165:14	TS2375
 proof	["export","SerializationError",""]	runtime	original	51	293e82f6083bee14246effd9f0e78a01b6f0bef226c43168e9730a477b9023b6	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","SerializationError",""]	type	original	40	b1d566e40e020e836dc84b1535c8f7c5ed171e20bdb66805df285ed7d17e2a0d	40	188	188:166:14	TS2375
+proof	["export","SerializationError",""]	type	original	40	b34d4eecdbc1af46029a37835e87f9e8b86e20b543d3b301ab7399a0d97102ed	40	188	188:166:14	TS2375
 proof	["export","NotAllowedError",""]	runtime	original	51	ccc143cfcf5e1aa43f657a27e1318bca4916453043674a4f9b8d0afe3a583128	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","NotAllowedError",""]	type	original	40	27618dee62fb50e3f3c3ef70b97803e90ec7cf79eda6448f6ace67f60c01e06f	40	188	188:167:14	TS2375
+proof	["export","NotAllowedError",""]	type	original	40	1cf6321ac399f197815b38dccfcefb390f984eae587a9ae5fcc73fdc7f5f0fa0	40	188	188:167:14	TS2375
 proof	["export","NotFoundError",""]	runtime	original	51	d61b322d58d2478d89d7c6cdbdef3e119ae8fe8e76dca01d5fd704db3cb15d53	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","NotFoundError",""]	type	original	40	18ee75a82bf133c83905b550154b80833c023ba130403d11354e62b6be02f9bd	40	188	188:168:14	TS2375
+proof	["export","NotFoundError",""]	type	original	40	e72db976d132a6f2e4c325c16629dfef29832a5efa098e4297fa5714ce0d91cf	40	188	188:168:14	TS2375
 proof	["export","AlreadyExistsError",""]	runtime	original	51	2b00dcb07ca5040cc0b93b6a72a879c8c1278d137609657f241ccad64f85fa41	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","AlreadyExistsError",""]	type	original	40	1a968159705be38870d442f4d7c2bcc8e276bbbe6e97e30b43afba3c799f76f4	40	188	188:169:14	TS2375
+proof	["export","AlreadyExistsError",""]	type	original	40	66c2de148d5e48aeb039786bc1a7bb39a14e38c62b35c6d053601bcf38c518fe	40	188	188:169:14	TS2375
 proof	["export","InternalError",""]	runtime	original	51	c3f4c15f0a55f8c2abeb1f948622a26a621386285f3ffd13e463c71d253301dc	51	337	337:26:22	the server's error, read by kind and never by message > each kind has its own tag
-proof	["export","InternalError",""]	type	original	40	2f6db23b21c55cc938196268b77be5ba331147e2d2a3459f0572f9b02f016e87	40	188	188:170:14	TS2375
-proof	["export","AuthenticationError",""]	runtime	original	30	03884408bb19cd5c24d9280f5427acc907c303c8806001663d5df6db6eb5c649	30	240	240:226:79	sign-in > a refused token is SurrealAuthenticationError; other refusals keep their tag
-proof	["export","AuthenticationError",""]	type	original	40	06c678ef712eed7610df6a02edc1f0b041e3c733e846318e6755ade6c215d07d	40	188	188:176:5	TS2322
+proof	["export","InternalError",""]	type	original	40	27ff119fba7c494867685cf7221c9ba7adc67d61b97002ca1eade8a38f40f496	40	188	188:170:14	TS2375
+proof	["export","AuthenticationError",""]	runtime	original	30	23146beb4d91479fa241155beff81732f12412cab51f1e9f77c261098b771ba1	30	240	240:226:79	sign-in > a refused token is SurrealAuthenticationError; other refusals keep their tag
+proof	["export","AuthenticationError",""]	type	original	40	272be4cbf866eb62f88b573e9faef3f7457b84b77d7e6adfafd13de033069099	40	188	188:176:5	TS2322
 proof	["export","AuthResolverError",""]	runtime	original	62	16332c4d1d82c28074f114c9ac5d57581a5c1f498c594d0e0635e07f625ceed7	62	123	123:89:25	F12: what a restore did, on the client's read-only view > a provider that fails at a reconnect: the report holds the cause, the session is unauthenticated
-proof	["export","AuthResolverError",""]	type	original	40	5f0633e23c5184184cf0f614e588cb4faa60650e3b148ba94cc49b09084b7653	40	188	188:179:79	TS2322
+proof	["export","AuthResolverError",""]	type	original	40	eb66636390f52907d1a98a6aa94a14add29e399c3e266b7bf8498a6862fa83a0	40	188	188:179:79	TS2322
 proof	["export","LiveSubscriptionError",""]	runtime	original	21	9a499d0a4b8c8709aa3d7bb5bd00deaef2c58cc0394719b50ca23869167fc1d4	21	224	224:144:21	decision 13: after a reconnect, the stream ends or the query is registered again > without restart the stream ends with disconnected after what is buffered, and nothing is killed
-proof	["export","LiveSubscriptionError",""]	type	original	40	0a21d892db9046ea6a015bace3df42a7c1f73a53cf8b5fb7e8562a403b122442	40	188	188:188:7	TS2322
+proof	["export","LiveSubscriptionError",""]	type	original	40	59fc31dc8a11c7a83f10fda05e0a85b0e492e1b95aaec8b8b3afcceaace1168c	40	188	188:188:7	TS2322
 proof	["export","UnsupportedVersionError",""]	runtime	original	62	501f383658abd966a4ddd6e7c0ca2afe423ab1b37b2f9174b7fbed5075aa4a96	62	317	317:41:65	the supported versions > an unsupported version fails with the version, the minimum and the maximum
-proof	["export","UnsupportedVersionError",""]	type	original	40	c758642320d0aa5ed4cd5d3ab57a7601c20e246af1fbee031b2fc880106c5cff	40	188	188:192:5	TS2322
+proof	["export","UnsupportedVersionError",""]	type	original	40	cddb28dd52dbd0e22e5571ed5e882d91d48f5cec63a048bfaab1a89e73ca84fb	40	188	188:192:5	TS2322
 proof	["export","ExpressionError",""]	runtime	stronger	19	0375e9304ad58c19503fd58e7ba4f1b4d165b760c4c8d6582672fd302dc5ef75	19	218	218:137:37	an expression that cannot be written > an expression that throws fails expr, and does not throw
-proof	["export","ExpressionError",""]	type	original	40	28a7058eec493901619409769ef47d22a9eeae2e4ee3388cc08ef851985c66fd	40	188	188:196:5	TS2322
+proof	["export","ExpressionError",""]	type	original	40	e0406e1041a6a645b419f18856bf66520b275d57d4251f4671846226763a4e54	40	188	188:196:5	TS2322
 proof	["export","UnavailableFeatureError",""]	runtime	original	29	34af97c1d510c514d80ccf655698d52ec1c72fa3f147869d6a354909942aef58	29	252	252:164:31	queryTraced > on a server before 4.0 it fails with its version, and sends no query
-proof	["export","UnavailableFeatureError",""]	type	original	40	f056efac4f34435b9bfcfc5b8daf9cf8be3024515e4f32da7e76fbaedbbcbc06	40	188	188:201:5	TS2322
+proof	["export","UnavailableFeatureError",""]	type	original	40	8770d8085f0562d94770c4d76a0ee198477303f91fd8dcc1ed5efc4fdaf566d5	40	188	188:201:5	TS2322
 proof	["export","InvalidSessionError",""]	runtime	original	33	47516495c49dea36d197a1ed9425bfa9d4cb1d4f8c3b7a87136e5738aa5cbec4	33	248	248:238:28	a session that was detached (admit) > a call that waited is checked again when written: detached, it is refused (N08)
-proof	["export","InvalidSessionError",""]	type	original	40	eefa2711f390885d67f1d862a539175865d7a725df3cddb6a36532d251efc427	40	188	188:211:1	TS2578
+proof	["export","InvalidSessionError",""]	type	original	40	288bfcd8b1c75085534ec8eae3f430c20a86733f12557aeca03260932230e9ef	40	188	188:211:1	TS2578
 proof	["export","SchemaValidationError",""]	runtime	original	39	ae1a917204f7e2cee22a7ba38336713558a1531a51e7bb4faadd052a80c832e6	39	215	215:44:33	decision 10: an answer is decoded by an Effect Schema or a Standard Schema > an Effect Schema decodes, and rejects malformed input naming the statement
-proof	["export","SchemaValidationError",""]	type	original	40	fb9029d305b8bf910ec39b25c376bb5804a71824578e626915f3fc0756eb6a5b	40	188	188:207:5	TS2322
+proof	["export","SchemaValidationError",""]	type	original	40	ad76dd39c51322b82a3c98161a69fabd495b5be10425f8eb318c34b3587923ce	40	188	188:207:5	TS2322
 proof	["export","UnsuccessfulApiError",""]	runtime	original	43	9605da626840a9661231695e0fb29986e7e0e4fb657ac1acc7ec561ddeab858d	43	210	210:153:11	api > value fails with SurrealUnsuccessfulApiError on a status outside 200 to 299
-proof	["export","UnsuccessfulApiError",""]	type	original	40	a35196150d6adc30af1d8e1548b8c7e3b2ace87e65f1ca5d698c2046cac1715e	40	167	167:196:5	TS2322
+proof	["export","UnsuccessfulApiError",""]	type	original	40	b619024f0f86fce0c10f1a34186829e2ede2f44b6878a3136bc28e2760e37d7d	40	167	167:196:5	TS2322
 proof	["export","ImportError",""]	runtime	original	36	9a2240d0c7ac0d2858e440f97707c994b26ae823f7f95df9f56a07f83dd13a87	36	321	321:144:30	import > a 422 fails with SurrealImportError: each failure read by the server's kind
-proof	["export","ImportError",""]	type	original	40	f91a78a14a762e951bce628e11806a895b402a3aed029e0f5b7d4d24a4dff86c	40	195	195:70:23	TS2322
+proof	["export","ImportError",""]	type	original	40	c639fe840fc332e52f3bf7623438c0e5b8e5be9e5e88e4255d1f3ff85fa0c21a	40	195	195:70:23	TS2322
 proof	["export","RootAuth",""]	runtime	original	52	d259b23e5e2e8d805eafda28689236be78052c62032e435837666c9295f8d8c3	52	273	273:98:62	the sign-in each form of Credentials sends > a system user sends user and pass, with ns and db when given, as 2.2.2 did
-proof	["export","RootAuth",""]	type	original	30	40c0093d76d610d65aa6a77730c4861dd3ef5ee29d69e132d673cf4ad080a099	30	186	186:22:14	TS2322
+proof	["export","RootAuth",""]	type	original	30	95a4050df5e1086f8c55b18b29693d470bc6ad979aebaa3dbf1375efa3c8585a	30	186	186:22:14	TS2322
 proof	["export","NamespaceAuth",""]	runtime	original	52	a62536d2a40f210d270f7c89a4d3871c8ef4f518c2954c1f1a39358fe0c1f050	52	273	273:102:74	the sign-in each form of Credentials sends > a system user sends user and pass, with ns and db when given, as 2.2.2 did
-proof	["export","NamespaceAuth",""]	type	original	30	d22b493521c2d71795d68efb3197fbabdf14e196a2583adc719d8650a580809d	30	186	186:23:14	TS2322
+proof	["export","NamespaceAuth",""]	type	original	30	0b89c87194b93f6e7d144357b70bfc5c60708723c53e3004855f20c3501c3b1f	30	186	186:23:14	TS2322
 proof	["export","DatabaseAuth",""]	runtime	original	52	c1637250ffa72ce1ddc479b4d83339b8fca45dfd3b3935aaddfc040ff496dbf9	52	273	273:107:88	the sign-in each form of Credentials sends > a system user sends user and pass, with ns and db when given, as 2.2.2 did
-proof	["export","DatabaseAuth",""]	type	original	30	6081361fa6b39a530290c4e900bdf24cffe2832f74b8226918b9ef9135901eb0	30	186	186:29:5	TS2353
+proof	["export","DatabaseAuth",""]	type	original	30	828b5cc274caa10c0ea8a3a54e0c1f170a88a45e778dc3fdea5afb7b4aefeb3e	30	186	186:29:5	TS2353
 proof	["export","AccessSystemAuth",""]	runtime	original	52	079229a4530b70ddd5cc8529b0cd64b21316d9d6df564d728014d2f03030b134	52	205	205:72:83	a sign-in with an access method > a system user through an access method sends what 2.2.2 sends, from signin and from the restore
-proof	["export","AccessSystemAuth",""]	type	original	30	548ce5c49fb9d514095a5f8d283ea225f551c3ec113269442f8d66bd5052da01	30	159	159:28:5	TS2353
+proof	["export","AccessSystemAuth",""]	type	original	30	d34f84479f56ce58bb552aec7e72d191136594127fee7507cd566d1558a31ddb	30	159	159:28:5	TS2353
 proof	["export","AccessBearerAuth",""]	runtime	original	52	b7c543cf0b0761be5acbf3385b472ed74dd32d389e97147eb377173f1d7c5eda	52	205	205:72:83	a sign-in with an access method > a bearer key sends what 2.2.2 sends, from signin and from the restore
-proof	["export","AccessBearerAuth",""]	type	original	30	41434db4985abe6b78821c585df5dc541079faf94545b7d933ac6fa77bd7a67a	30	159	159:36:5	TS2353
+proof	["export","AccessBearerAuth",""]	type	original	30	c788b790ec2bd7592bb41eb2b6d85218ffd8ac391577cf8e6a2fc37b27cf4e18	30	159	159:36:5	TS2353
 proof	["export","AccessRecordAuth",""]	runtime	original	52	7e40db66470a5742d604bf32694099e8724fea3d7a1ac44c66634658879e618b	52	273	273:123:11	the sign-in each form of Credentials sends > a record user sends its variables beside ac, ns and db, which no variable overrides
-proof	["export","AccessRecordAuth",""]	type	original	30	8c1010e14f558e36bfc2cef7a8283c43131118136b3499ee3fd4567efdee0cf9	30	186	186:38:18	TS2322
+proof	["export","AccessRecordAuth",""]	type	original	30	d90394256a7cf2f41ac3a2a99b3b2a6002e87cc93ff395e06c9f8f003830e618	30	186	186:38:18	TS2322
 proof	["export","SystemAuth",""]	runtime	original	52	e0f2cdd8314982af67e4b3a91af00705378c3d52e372fd85033a634342cdc338	52	273	273:98:62	the sign-in each form of Credentials sends > a system user sends user and pass, with ns and db when given, as 2.2.2 did
-proof	["export","SystemAuth",""]	type	original	30	f6c3c8b2e899335bdeaaac35a4d2ea6b4038ab20dadacd36f59d209962c8ae22	30	186	186:62:42	TS2322
-proof	["export","AccessAuth",""]	type	original	30	548ce5c49fb9d514095a5f8d283ea225f551c3ec113269442f8d66bd5052da01	30	159	159:28:5	TS2353
-proof	["export","AnyAuth",""]	type	original	30	7947332ebded0b0621d863b960e9ca3840630aa6e89bd86e11278207df70ebf9	30	186	186:68:5	TS2322
-proof	["export","Token",""]	runtime	stronger	30	e3aaeca8f78de6896a3002c066b97ca055818f4f06dacfebdf56bb81648de504	30	240	240:209:53	sign-in > tokens do not print, as text, as JSON or when inspected
+proof	["export","SystemAuth",""]	type	original	30	2870e90877724beaf2144d79ea46ebdee4675dc03983f119feee8212cf0609cb	30	186	186:62:42	TS2322
+proof	["export","AccessAuth",""]	type	original	30	d34f84479f56ce58bb552aec7e72d191136594127fee7507cd566d1558a31ddb	30	159	159:28:5	TS2353
+proof	["export","AnyAuth",""]	type	original	30	7b72edfcd6a80931b48dce3e115d61e7dddc96add1e3167c4f2ef7838b0992fe	30	186	186:68:5	TS2322
+proof	["export","Token",""]	runtime	stronger	30	e44dab40c3f4818a45f0a27294e6050ffde8d484da9fc097890d9471ac47bfb0	30	240	240:209:53	sign-in > tokens do not print, as text, as JSON or when inspected
 proof	["export","Token",""]	type	original	17	bbac1cc65d810ce58dcfa03fe55d211eed4418123cc93170e75dccefe9ab78a8	17	186	186:72:14	TS2322
-proof	["export","AuthOrToken",""]	runtime	original	30	72297b7f6dada727a3dfdc1fd0b4ee34cb19a800590481b2a1286356a6c44f9a	30	240	240:120:23	the start of a session (decision 23) > a provider signs in, asked once
-proof	["export","AuthOrToken",""]	type	original	30	ab851c91000a2fe74d3c2a507060d8222f4ff499c23d0d96e33ea31b7334c9ee	30	186	186:77:5	TS2322
-proof	["export","ProvidedAuth",""]	runtime	original	30	2ffb5bc1030c742642128589fcf5d7a840a452eef19d7d59ef65986a3a2b6409	30	205	205:176:92	what a provider gives, 2.2.2's ProvidedAuth > credentials are signed in with, as before
-proof	["export","AuthCallable",""]	runtime	original	30	1dc430388b1ff1484a01d3bf37f0d43c94df00569bc5a5a4dc9994dad891314e	30	214	214:114:79	providers returning any authentication > a provider that fails fails the start with its typed error, and sends nothing
+proof	["export","AuthOrToken",""]	runtime	original	30	f9196f7a43d6c0745f4c0217e77ada53330ac8f00ed2fd2e6c5490bd25d6620a	30	240	240:120:23	the start of a session (decision 23) > a provider signs in, asked once
+proof	["export","AuthOrToken",""]	type	original	30	a413e7c4c47e90dc9984b5ed0f0669eef7c37abf29011370786dd53cafd9904f	30	186	186:77:5	TS2322
+proof	["export","ProvidedAuth",""]	runtime	original	30	2514f5272f33410e121a5085392a78a8759c1046a8d495764c6d7a8af48f6b71	30	205	205:176:92	what a provider gives, 2.2.2's ProvidedAuth > credentials are signed in with, as before
+proof	["export","AuthCallable",""]	runtime	original	30	f0f4011fed54a7722676d4ff6a3e4a5a39b5c6bea4defa427a68ca12ac59af29	30	214	214:114:79	providers returning any authentication > a provider that fails fails the start with its typed error, and sends nothing
 proof	["export","AuthResolverOnConnect",""]	runtime	original	49	7b5d327614eb59c5281021d85a4f080754e3cfa35f7dce7e3d155ab4f30b4cb5	49	230	230:111:30	renewal before expiry: expiryMargin and invalidateOnExpiry > a provider session signs in with its provider again, margin before the token expires
-proof	["export","AuthResolver",""]	runtime	original	30	63232058d3f0901a7d558c0cbd6305698b9a86351aea71e43a91e5ad2efc46f0	30	240	240:137:31	the start of a session (decision 23) > a provider that fails is its own error
-proof	["export","AuthResolver",""]	type	original	30	999ab144e721190bd2b4e5e77c868900b48dfc9315c08287f74f3133aac2eb96	30	186	186:86:14	TS2322
-proof	["export","AuthProvider",""]	runtime	original	30	a5126891c436cff3ef512a67cb6a5323677d23dcbe441c94414a5b4b1cbe940d	30	240	240:127:85	the start of a session (decision 23) > a refused token fails the start
-proof	["export","AuthProvider",""]	type	original	30	e8c7424cd6609498a69ad80cac28294ccf5583c67de405b67ae541f78e412042	30	186	186:87:14	TS2322
-proof	["export","Tokens",""]	runtime	original	30	3c78098a94198bfba2470e4ed745c09ba2bbf6073c59122c33bd1851ee6a78ab	30	240	240:377:38	reset and revoke > revoke sends the session's tokens and forgets its refresh token
-proof	["export","Tokens",""]	type	original	30	d60ac908b4136135bfdf0d0805b6c1a0f3d3992caff68ecaa63bf925693016ce	30	186	186:91:5	TS2322
+proof	["export","AuthResolver",""]	runtime	original	30	014053357435b0c6b78e2d757da9a31a937b1605a97538f7c7964e096508a89d	30	240	240:137:31	the start of a session (decision 23) > a provider that fails is its own error
+proof	["export","AuthResolver",""]	type	original	30	971577bb55a6bf13bc4c833cf33f8ef4282cd9e76b4003aa241f5abd3269b4aa	30	186	186:86:14	TS2322
+proof	["export","AuthProvider",""]	runtime	original	30	2480b518d93d83c7915eb49d811b8d89098effd3eb2f772923f098a9415e4c9d	30	240	240:127:85	the start of a session (decision 23) > a refused token fails the start
+proof	["export","AuthProvider",""]	type	original	30	83d781f0b9d1aa91f87babcb97da2869478948e77bddfe2d67971ab8426215a9	30	186	186:87:14	TS2322
+proof	["export","Tokens",""]	runtime	original	30	a069ea050bfc748fea24220d0b19809ca03e9109055f4346918d8dd24b33e016	30	240	240:377:38	reset and revoke > revoke sends the session's tokens and forgets its refresh token
+proof	["export","Tokens",""]	type	original	30	c4385c6c10113894e45c1f82bb30e86eb4b72f2ef3c46c9fa2a2ac0657df2c25	30	186	186:91:5	TS2322
 proof	["export","ExprCtx",""]	runtime	original	19	37848ae0becafb545cb06088709f5c05bbd1478b3535d979b13bb4498cd5b5cc	19	279	279:32:65	ExprCtx, given to an expression of the caller's own > fail makes expr fail with SurrealExpressionError and its reason, and nothing throws
 proof	["export","ExprCtx",""]	type	original	19	1ff41075595a0c76030a5302f106b04c2454d0f78bac7137a250f1dc3d8df91a	19	187	187:35:14	TS2322
 proof	["export","Expr",""]	runtime	original	19	675f465c0d63af7245adaababad68c28e9b67fccd5112bd625ff82c243dd9883	19	279	279:18:47	ExprCtx, given to an expression of the caller's own > def names each value as a binding, and the text is the expression's
@@ -701,7 +701,7 @@ proof	["export","RpcQueryResultErr",""]	runtime	original	38	3003d5aa0821d5d52a6b
 proof	["export","RpcQueryResultErr",""]	type	original	38	dc23897e1dbcaebe7a922ca4692e326fe75b99f3682e8e677d6bd22ae4eb44c6	38	185	185:111:14	TS2322
 proof	["export","RpcRequest",""]	runtime	original	35	7de6388a5307318206be41449feaafe0c74d3c89f3bafc6c1fc27378a256086b	35	253	253:53:30	decision 12: transaction([...]) sends several queries as one request > one query call, inside BEGIN and COMMIT, with every binding and the session
 proof	["export","RpcRequest",""]	type	original	61	a77b49ffd082184388ee0e21651111c06928d58fe2769214393a70576d7805e2	61	185	185:147:1	TS2578
-proof	["export","SqlDialect",""]	runtime	original	30	003da676c89bf888fb368fc01ec5f40a8263830a5840ada4c7d7c7e93e25230b	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
+proof	["export","SqlDialect",""]	runtime	original	30	6be346b2013b6bac3cc3c5d3814808aa783c873d955589596b1e04552bf388d6	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
 proof	["export","SqlDialect",""]	type	original	31	a460ae8d5e5cf7586a00e884813b4d38c0f126358084cb1b04fa821a979392df	31	185	185:36:14	TS2322
 proof	["export","SqlBatchEntry",""]	runtime	original	31	6d370cd4315790f47672b527dcf52daf207fbb2464f323faef1a37f78751f41a	31	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
 proof	["export","SqlBatchEntry",""]	type	original	31	4c60a7fe3870354d2063ec634047ef892aa50e76a13e23bc1ca3bc007ccdf0b8	31	185	185:41:5	TS2578
@@ -727,9 +727,9 @@ proof	["export","SqlResult",""]	runtime	original	31	38409a2766b47b30f8b5abb5fa5f
 proof	["export","SqlResult",""]	type	original	31	369fcc2a0c07de2f9fa6ee5dd622d0946877198ab26ab1610471a3226faa10fa	31	185	185:93:20	TS2322
 proof	["export","StandardSchemaV1",""]	runtime	original	39	a2a7fd3262aa18baf2bd4bd431eea9c7757a93643aa9b01650ad2ddc1dbfc5f5	39	215	215:82:77	decision 10: an answer is decoded by an Effect Schema or a Standard Schema > a Standard Schema that answers with a Promise decodes and rejects
 proof	["export","StandardSchemaV1",""]	type	original	25	0ee87674bc82fa681738864642ca394873945d44d3ebc9a3ce0e435c80988ac2	25	189	189:87:14	TS2322
-proof	["export","Session",""]	type	original	30	d4f1906f73722279ad95eba82bb9f00a8d96a9ac2be4585353f690c80640720d	30	189	189:95:14	TS2322
+proof	["export","Session",""]	type	original	30	1d7b3fcf196459d6296dd3e5d3e092e8db7d5f218493eab73c5e71394d0279bb	30	189	189:95:14	TS2322
 proof	["export","QueryResponseKind",""]	type	original	25	fb01b006ffa125ddc9110fc0af2b883a6585a96b4670371ad557af7ba54cb47b	25	185	185:120:14	TS2322
-proof	["export","ConnectionStatus",""]	runtime	original	62	76daf036cbf86cd2132a674228eda42299e6d64c1db0203b0e0e391236911273	62	338	338:889:30	the protocols of 2.2.2 against a server > websocket: a dropped server is reconnected, through reconnecting back to connected
+proof	["export","ConnectionStatus",""]	runtime	original	62	76daf036cbf86cd2132a674228eda42299e6d64c1db0203b0e0e391236911273	62	338	338:890:30	the protocols of 2.2.2 against a server > websocket: a dropped server is reconnected, through reconnecting back to connected
 proof	["export","ConnectionStatus",""]	type	original	61	2ec0fdab99e925a1d4b5b1b66d45315ba69ac4ea71ff93b26bb4ae027e92e167	61	185	185:152:14	TS2322
 proof	["export","DataStream",""]	type	original	20	8c805b32297ae326d9a9a7a5043e5aa9e3cb443a28cff0c464b2dc0d4929f594	20	168	168:26:12	TS2344
 proof	["export","TransferProgress",""]	runtime	original	48	5a4817218cdd469224f2096626ba85d1af1050a399ffa5d85e22291b97151790	48	322	322:139:31	import progress > a stream is counted as it is uploaded, with no total
@@ -750,8 +750,8 @@ proof	["export","TransactionOptions",""]	type	original	35	c1ea3170d66015993feb11
 proof	["export","QueryLike",""]	runtime	original	26	061c9afc260e96ccc26d3f10a3b2b17893828025a720b52d5e0df9f8cff440f5	26	228	228:100:37	query with a list of queries (ruling 11, 2.2.2 query([...])) > one text is sent as it is
 proof	["export","QueryLike",""]	type	original	26	3d02d9b8b9f8cba4a65cfa29209c57714b4b323c1bdc83205b6c02b249935766	26	189	189:131:19	TS2345
 proof	["export","VersionInfo",""]	type	original	20	6c45f287aebc1525abddd0ed0505dca889d9c181b67bc7f3fa0a3702fa9fcfbb	20	168	168:28:12	TS2344
-proof	["export","NamespaceDatabase",""]	runtime	original	30	6bdc619bd75766bed1c40f43f7c08c074b6e68b76a71aecfe9a2e70094c2dd66	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
-proof	["export","NamespaceDatabase",""]	type	original	30	5586903c0ed3ba29533b8534107ee4fafe7bff4e5fe97f30bf5a75ad1dea4907	30	189	189:143:7	TS2322
+proof	["export","NamespaceDatabase",""]	runtime	original	30	14985156fd1e4e9d37493a10f82e335197447216c446b3355f335c203ecc6e5a	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
+proof	["export","NamespaceDatabase",""]	type	original	30	669af1bf740caafb1b9376022a3e05d8ae6b4a03d2c1714f1575457e4346eeaf	30	189	189:143:7	TS2322
 proof	["export","SqlExportOptions",""]	runtime	original	36	25d35ea58e13c08b4fc5e6281b9712a4d62a2f4e099827608d4a2ebca7af79e2	36	321	321:370:85	export > asks /export for text, with every option sent by its name and none added
 proof	["export","SqlExportOptions",""]	type	original	36	5691be09c7542adbd754a76afa201043c62e2a1138f399c0a509e88d4183d7ea	36	195	195:29:46	TS2322
 proof	["export","MlExportOptions",""]	runtime	original	36	14dc96e3f2535bc3dee04b54172539ac99c8b528c477dd891ea2fd7b603240a0	36	321	321:423:32	exportModel > asks /ml/export/<name>/<version> and answers the bytes
@@ -777,7 +777,7 @@ proof	["export","TraceReference",""]	type	original	34	583814e566cffc13b934a163d6
 proof	["export","TraceLink",""]	runtime	original	34	1a8f70ba9ccd6985c98a7d4a2df6db4a8ab1de2645cd6aece538b08432c6f110	34	252	252:53:23	reading a trace off the wire > keeps each part's tuples whose ids are record ids, and nothing else
 proof	["export","TraceLink",""]	type	original	34	21e3a30b1496c0e48e34535e0d1553e3e812a36aac0cc282a7229d77545e7a18	34	189	189:175:50	TS2322
 proof	["export","QueryTrace",""]	runtime	original	34	e3d06dd76811c0809046d9958134753090e7472d341dad7ea763aba1d0ea6b3f	34	252	252:63:38	reading a trace off the wire > keeps each part's tuples whose ids are record ids, and nothing else
-proof	["export","isRetryableConflict",""]	runtime	original	40	0126ee735455f8f3a1537167dcaeb29fb61ec9c1795661510ff2de3aec8c461c	40	216	216:221:49	isTransactionConflict > is true for a query error whose detail is a transaction conflict
+proof	["export","isRetryableConflict",""]	runtime	original	40	cc43e3e68c796f65d4c7b55256c9da37eb5e92f838efc472e87c73de673e4a8c	40	216	216:221:49	isTransactionConflict > is true for a query error whose detail is a transaction conflict
 proof	["export","mergeBindings",""]	runtime	original	23	e29f968073450f10e2fb9782c42eec55c085d97c776aea00aaac556d185700b0	23	225	225:46:61	mergeBindings > gives frozen bindings
 proof	["export","mergeBindings",""]	type	original	23	f22e14b12cd250422d044e39c3b928d46d38b9106574b5afcb8a1c92fa57ea3c	23	168	168:42:12	TS2344
 proof	["export","BoundQuery",""]	runtime	original	16	3ce21b3fa327dd7c835d5cab560ef9cc33a637119eee77594e46dd7c671b7a5f	16	212	212:70:49	decision 11: a query is a text with its bindings > the bindings are frozen, and the caller's object is copied
@@ -836,7 +836,7 @@ proof	["export","MAXIMUM_VERSION",""]	runtime	original	55	3d472bc5a5f2e69c2a22ab
 proof	["export","LiveSubscription",""]	type	original	21	92c870905f18035a35b324ea48321d8bb405d6fd286c65fc66baae1e1da58a2f	21	169	169:74:14	TS2322
 proof	["export","ManagedLiveSubscription",""]	runtime	original	21	5e372e05e8bae043e3b43cc2480013aabd94bfff8f5530f6f11bbbaa6e515b7e	21	224	224:173:25	decision 13: after a reconnect, the stream ends or the query is registered again > with restart the query is registered again, its id changes, and a GAP marks the loss
 proof	["export","UnmanagedLiveSubscription",""]	runtime	original	21	91252c185e6c146bae0afb87da7b3719e3dc1d27aacb57838977fe4424a1152e	21	224	224:321:21	liveOf attaches to a query that exists, and is never restarted > after a reconnect it ends with disconnected, and is not registered again
-proof	["export","UnmanagedLiveSubscription",""]	type	original	30	d4f35f1b3bc53dfcbbcdf617226f632c12a47f0b187989bf6b8cc4e57ead8aa3	30	169	169:86:1	TS2578
+proof	["export","UnmanagedLiveSubscription",""]	type	original	30	05004ed859376a210bba6f96308ff17c57f29675616104e1e0f91b90c51e2b9c	30	169	169:86:1	TS2578
 proof	["export","StatementResult",""]	runtime	original	32	4880c33f16657bb6e66d44150a6ee18a48c1dd80b9f5a329323dadb08f02e2d0	32	241	241:52:93	the statements of a streamed query, each once it is final (ruling 6) > a statement of one value is single, and its kind is read as 2.2.2 read it
 proof	["export","StatementResult",""]	type	original	32	3f548a4c2e22440fd24e5984971dc02338b23673de78fc822f2badc13be54c68	32	192	192:18:5	TS2578
 proof	["export","RowStream",""]	runtime	original	25	07838d9e02a5f4f9f5dfad48e410cff93e9fbf8e02e73aeb86d15af905a69b03	25	316	316:121:70	a row stream pulled > each row is the decoder's, and a row it refuses fails the stream as SurrealDecodeError
@@ -866,34 +866,34 @@ proof	["member","Surreal#closeSession",""]	runtime	original	33	292a457c02018f524
 proof	["member","Surreal#import",""]	runtime	original	36	d917584daf5c122bdcf819a9b6dcfeeef74ad6a366bf867050d2c119805eedfa	36	321	321:103:32	import > uploads the text to /import, asking for JSON, and a 200 is success
 proof	["member","Surreal#export",""]	runtime	original	36	db3c0b222949feee6ccb00822ca33f00d518fc19188c6a4c505fde23261346ad	36	321	321:364:35	export > asks /export for text, with every option sent by its name and none added
 proof	["member","Surreal#exportModel",""]	runtime	original	36	591cbd6f0f926f6209771c7ce3d6bc795b680b7d052a510cb0a5f6cba4c76599	36	321	321:422:34	exportModel > asks /ml/export/<name>/<version> and answers the bytes
-proof	["member","SurrealSession#subscribe",""]	runtime	original	30	ec07b1370c80463cbc221cd87c9059ac1b1b06628715dd86d4b999b810bc2a81	30	283	283:111:26	a session's tokens and using, watched > using gives a new database as a change, the same selection once, and current as it is
-proof	["member","SurrealSession#subscribe",""]	type	original	30	e9e32b3caba49322d512a54aeaf5a24a525ad7e95a184caecd1b1be979005a15	30	177	177:99:14	TS2322
-proof	["member","SurrealSession#namespace",""]	runtime	original	30	2409c661e8d33ec3fdc5e27803615d71321fbec714544e5829fcbf096a3492b4	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
-proof	["member","SurrealSession#database",""]	runtime	original	30	cf2e4969c8e6b24e7323416ff2c23d319a682928f789f89630962b33655318e3	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
-proof	["member","SurrealSession#accessToken",""]	runtime	original	30	4ea91612194719047f6cf94cd983cba78e13a2803a2f1ece7ba854ff5dbdbebf	30	248	248:184:83	one copy of a session's state (N03) > a session signed in by its provider shows that token, and revoke sends it
-proof	["member","SurrealSession#parameters",""]	runtime	original	30	a9e0daae0de10ecd41d1d023b5b8afaf89b3e2c206cb7e54f85d703be4572d38	30	240	240:334:28	what a session shows of itself > its state is read as the server answered it, and a copy of its variables
-proof	["member","SurrealSession#session",""]	runtime	original	30	6482a30858b827c41c2bc481d6b3fb7ca933917d92f6175325d373bbcbc5352e	30	284	284:30:34	a session's id > the connection's own has none; each new session and fork has its own, the one attached
-proof	["member","SurrealSession#isValid",""]	runtime	original	30	f020533bf2bf1df8713c134bb445ba55753e2b41f3a6e42816a2fe968a173648	30	298	298:60:34	a session's scope > closed is false in its scope and true after it, and a later call sends nothing
-proof	["member","SurrealSession#forkSession",""]	runtime	original	30	a4aee43535faa0d4d142224f962b074e953b4ded0818814dd991bbe2b378ec0c	30	240	240:584:36	fork > asks for a session with this one's selection, variables and token, as they are now
+proof	["member","SurrealSession#subscribe",""]	runtime	original	30	b995f8c449e0dedf8b8b81c1fb3d34a1e85695fa36b95f4b75d6521f84419f07	30	283	283:111:26	a session's tokens and using, watched > using gives a new database as a change, the same selection once, and current as it is
+proof	["member","SurrealSession#subscribe",""]	type	original	30	53ef20c4f871bb82ec3c79263930d88491609a4e271afdf84f0641df7b3185ba	30	177	177:99:14	TS2322
+proof	["member","SurrealSession#namespace",""]	runtime	original	30	f3fa9abb6ae903997015d6d597c782261bf897032016a995a68aa490df503e01	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
+proof	["member","SurrealSession#database",""]	runtime	original	30	b6f5b0ca97c2b02f17e272fb5268788455e54ca38f37fe4bf5f391a2c9ac067c	30	248	248:199:28	one copy of a session's state (N03) > use shows what the server answered it selected
+proof	["member","SurrealSession#accessToken",""]	runtime	original	30	7fa8d98c8bcc7a17ab06ed1c6e6f9b630f42faba3f072c9d395642b7cc6ea1ad	30	248	248:184:83	one copy of a session's state (N03) > a session signed in by its provider shows that token, and revoke sends it
+proof	["member","SurrealSession#parameters",""]	runtime	original	30	5f6f3d8cbb42e371ef4873e887c288bd14a3726cbba8ef8377f52410e577487c	30	240	240:334:28	what a session shows of itself > its state is read as the server answered it, and a copy of its variables
+proof	["member","SurrealSession#session",""]	runtime	original	30	0b6ad5f89b732a8fd47e4ef2c2609bed9c55c659ae4126afc52041f0c5dce491	30	284	284:30:34	a session's id > the connection's own has none; each new session and fork has its own, the one attached
+proof	["member","SurrealSession#isValid",""]	runtime	original	30	434fa85479c5367ce2b72a19f15db8597cbc69e20f719b08b26aad2f0184d457	30	298	298:60:34	a session's scope > closed is false in its scope and true after it, and a later call sends nothing
+proof	["member","SurrealSession#forkSession",""]	runtime	original	30	ad44538d7f0ef6802d56da702aa09f22f479f19636370ec820bef01455613fd6	30	240	240:584:36	fork > asks for a session with this one's selection, variables and token, as they are now
 proof	["member","SurrealSession#closeSession",""]	runtime	original	33	37bf6041742f05cd91b73b39585cb093abacc5560a67c1c37e3a3b4c0c9d5a92	33	248	248:252:44	a session that was detached (admit) > forks no session, and sends nothing (N17)
 proof	["member","SurrealSession#beginTransaction",""]	runtime	original	35	c83bccbca073a6561380a5675947fa230e78472b794be8910c7ba605ee06d89b	35	254	254:483:33	decision 37: withTransaction repeats a conflict only with retryConflicts, and runs it all again > a conflict on commit begins, runs the body and commits again
 proof	["member","SurrealSession#transaction",""]	runtime	original	35	b12bc5b5b5fc2d120701fad80a5da793b29e23e542dbbac333f3b485fdac2390	35	253	253:318:37	decision 11, as ruled: a batch that holds its own BEGIN, COMMIT or CANCEL is refused > "COMMIT" is refused as not sent, and nothing is sent
-proof	["member","SurrealSession#use",""]	runtime	original	30	4df69fe0ab5d2279b535b57506c3a66985f18f01a3ce9c609bdf8fbfa21ebe74	30	240	240:311:65	what a session shows of itself > use sends the namespace and the database it is given, in that order
-proof	["member","SurrealSession#use",""]	type	original	30	7ef7519e8a7b5446a6b51417e1c5a5bc8f38e53327943edfc01935e24d5a0b59	30	191	191:21:1	TS2578
-proof	["member","SurrealSession#signup",""]	runtime	original	30	b5c253f674782a802e69118c291c84d1fbf7bf960c2e50385b62e57b9f37e6fb	30	313	313:66:91	signup and unset > signup sends the record access and answers its tokens, redacted
+proof	["member","SurrealSession#use",""]	runtime	original	30	b7302202f19d605212a35e55767fd60dd3e88ffc11e89ae66bc682b1712af40f	30	240	240:311:65	what a session shows of itself > use sends the namespace and the database it is given, in that order
+proof	["member","SurrealSession#use",""]	type	original	30	290679cc14932e6b7f83e62eaedcbb7a6f91037c4943e4cf08f5f986eddbaf20	30	191	191:21:1	TS2578
+proof	["member","SurrealSession#signup",""]	runtime	original	30	4aee37231f6639b7b96f620458f2e68423c50f72db240659f25c81ac3e8f1eeb	30	313	313:66:91	signup and unset > signup sends the record access and answers its tokens, redacted
 proof	["member","SurrealSession#signin",""]	runtime	original	52	c32be7329e193a963d966977f230b2386f6a819289dd7f334dcf6ce6136a6d94	52	240	240:196:38	sign-in > a record sign-in sends its variables beside the access, and keeps none
-proof	["member","SurrealSession#signin",""]	type	original	30	d65a6115cf7ca9840d82ab5d2e1caeca336a35a5415f2ead31811134629fb63b	30	191	191:32:14	TS2322
-proof	["member","SurrealSession#authenticate",""]	runtime	original	30	8d61bb7265373d20108fc26a235d732deb19e7a753e9938f94207b968540af8b	30	240	240:411:38	reset and revoke > authenticate as another identity lets go of the previous refresh token
-proof	["member","SurrealSession#authenticate",""]	type	original	30	ff4248c331afe61820a01c2b288d56164bb5920672e97502379dcc2b3ce24e13	30	191	191:24:14	TS2322
-proof	["member","SurrealSession#authenticate","the `Tokens` form"]	runtime	original	30	dc849f632050abb5dfad797ea4b37d49481f299f004fbe5136ba7d9dd1cf6bd1	30	205	205:131:42	refresh, 2.2.2's authenticate(tokens) > sends the pair, answers the new tokens, and the session holds them
-proof	["member","SurrealSession#authenticate","the `Tokens` form"]	type	original	30	72cfdf23516e62a5c8bb6a0015192b4fb9b50c6e6b8a05d720bd8b0465e0b038	30	159	159:57:6	TS2322
-proof	["member","SurrealSession#revoke",""]	runtime	original	30	2e74e76a26f6fcf32cbee0ef09657c4dd3833ec390b989531deef03607f3cfe3	30	240	240:392:30	reset and revoke > revoke with tokens sends those tokens, not the session's, and keeps its own
-proof	["member","SurrealSession#pgsql",""]	runtime	original	30	a70530f40862b000159a21acb8d486f572385b43c4abd41c9f268142f828efc8	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
-proof	["member","SurrealSession#mysql",""]	runtime	original	30	003da676c89bf888fb368fc01ec5f40a8263830a5840ada4c7d7c7e93e25230b	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
-proof	["member","SurrealSession#set",""]	runtime	original	30	d3c168c2875d9c9d387974ea2eaedccfe76b49d3006c8d1501c752ffd407df01	30	240	240:290:22	what a session shows of itself > a variable is the SDK's own copy, in and out, with its value classes (N16)
-proof	["member","SurrealSession#unset",""]	runtime	original	30	93f95e16194c0a0bbc0074c4bf6ad7b3d456dcbc1871ec00edabc945515830df	30	313	313:81:65	signup and unset > unset sends the name and drops the variable once the server has answered
-proof	["member","SurrealSession#invalidate",""]	runtime	original	30	e1ed2e157bb8d53bc50fd49831386c230a49ba18a3d59007283c95e57e5989f1	30	240	240:627:38	invalidate > writes invalidate, not reset: the selection and the variables survive it
-proof	["member","SurrealSession#reset",""]	runtime	original	30	e78eedd711a808d8cb898e69b2a518b6be35c895c4158ddf8405dd4d0090c295	30	240	240:357:38	reset and revoke > reset clears the session once the server has answered
+proof	["member","SurrealSession#signin",""]	type	original	30	f165ab5134e4be6c8c75cd01243df05fc009d1a59b1a9bcb3d570405300c886e	30	191	191:32:14	TS2322
+proof	["member","SurrealSession#authenticate",""]	runtime	original	30	1660f858de3b6b92b715d2b13c81d3d9f03bf3c535e90a5d3d7a1285bb0444ec	30	240	240:411:38	reset and revoke > authenticate as another identity lets go of the previous refresh token
+proof	["member","SurrealSession#authenticate",""]	type	original	30	6f5f33e58bd24ff3e4b5e2a44a9e0ffef3f914c145d8a212cfe637b5336e4579	30	191	191:24:14	TS2322
+proof	["member","SurrealSession#authenticate","the `Tokens` form"]	runtime	original	30	68420fb28d7b035d2d8427376111224060b1fd314ae0c81061bdbf2f02f74c00	30	205	205:131:42	refresh, 2.2.2's authenticate(tokens) > sends the pair, answers the new tokens, and the session holds them
+proof	["member","SurrealSession#authenticate","the `Tokens` form"]	type	original	30	8ef4a2de7b699754a7fb91830b27befdc10394b8e6fab24937f701180f7df292	30	159	159:57:6	TS2322
+proof	["member","SurrealSession#revoke",""]	runtime	original	30	e33d4fb719cdbbd63d488eb1108e8e5cef26e41980217219bb4b049c99e20389	30	240	240:392:30	reset and revoke > revoke with tokens sends those tokens, not the session's, and keeps its own
+proof	["member","SurrealSession#pgsql",""]	runtime	original	30	bfc54282f9378af6d0ad092c125ea078b9f3c8546d13e10a0f5c98af17335249	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
+proof	["member","SurrealSession#mysql",""]	runtime	original	30	6be346b2013b6bac3cc3c5d3814808aa783c873d955589596b1e04552bf388d6	30	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
+proof	["member","SurrealSession#set",""]	runtime	original	30	145003e08ab9eb930ecdd88cd338ee0efdf1d552ba11b63d9d5c5b51ef9d35e6	30	240	240:290:22	what a session shows of itself > a variable is the SDK's own copy, in and out, with its value classes (N16)
+proof	["member","SurrealSession#unset",""]	runtime	original	30	630e402982beb820099d99027c142d4b0a78419942edb181aeea8c762de66849	30	313	313:81:65	signup and unset > unset sends the name and drops the variable once the server has answered
+proof	["member","SurrealSession#invalidate",""]	runtime	original	30	1c5388751f189e162be404b7e0aea1f59ed2f40be25046ae14f2aea1f9744c87	30	240	240:627:38	invalidate > writes invalidate, not reset: the selection and the variables survive it
+proof	["member","SurrealSession#reset",""]	runtime	original	30	53a0046c93d021f26209e052f6e5295418df2579bb63db0a90a7e0284e9b6564	30	240	240:357:38	reset and revoke > reset clears the session once the server has answered
 proof	["member","SurrealQueryable#api",""]	runtime	original	42	323642ee81625f97e0e3d6ebe33e1ee0c77fbd8bbea227d33854a0e3a3d16412	42	207	207:101:30	api through the endpoint > a call goes to /api/:ns/:db with its query and headers, and no query is run
 proof	["member","SurrealQueryable#api",""]	type	original	25	eb326089b5b5d9a5e436b91badc6aca581d263ca5ca550bcbe5541aae5e61002	25	161	161:64:23	TS2554
 proof	["member","SurrealQueryable#query",""]	runtime	original	26	e9ac559ef6bce4d81dc66d1d08517ce8b1b7ce440d0a08241b69fd0e8b6883d2	26	228	228:57:45	query with a list of queries (ruling 11, 2.2.2 query([...])) > texts and bound queries are one request, each on a line of its own, each statement in its place
@@ -912,7 +912,7 @@ proof	["member","SurrealQueryable#update",""]	runtime	original	25	64f78f8cdf48a9
 proof	["member","SurrealQueryable#upsert",""]	runtime	original	25	7f775c86c846dc5b561e3a1f9730310c41e4f63058962b49d235cd41d6c63eeb	25	226	226:79:54	the SurrealQL of each operation > create, upsert and update send their content as a binding
 proof	["member","SurrealQueryable#delete",""]	runtime	original	18	b79b385c3834a975513e5944a29b66b7ee6e8930b709bc1778c2e68445f5dc95	18	226	226:128:54	the SurrealQL of each operation > delete answers what it deleted unless another output is asked for
 proof	["member","SurrealQueryable#run",""]	runtime	original	25	8af0945719f06b51db1f6ad0f17166635be0919789940b2bd64a4142cbe5d4e8	25	226	226:155:26	the SurrealQL of each operation > run names the function as text, after checking it, and binds every argument
-proof	["member","SurrealQueryable#run",""]	type	original	30	a315a007b3a3d7ea441f77c471c1cddacf5c5723263c4e43b8f7a5daddeac7c1	30	175	175:48:12	TS2344
+proof	["member","SurrealQueryable#run",""]	type	original	30	a844a3d78303e8fd727a01e025b5912db09b0e17d753f2c735d48c74e3d01a48	30	175	175:48:12	TS2344
 proof	["member","SurrealQueryable#run","the versioned form"]	runtime	original	25	353d3ee727d3996518b48e6b548c747d3c376ea44820ca2d9e1907451e7ab0fd	25	226	226:138:26	the SurrealQL of each operation > run with a functionVersion calls that version, as 2.2.2's run(name, version, args), after checking it
 proof	["member","SurrealQueryable#run","the versioned form"]	type	original	25	905b4043eacaba26eb1df4c5df47dcf93a6d2228148551d76bd29a29d4b4d65d	25	172	172:71:1	TS2578
 proof	["member","SurrealRequestScope#transaction",""]	runtime	original	35	f07ce4db73b522db8d3f98612f9d845a2aa213e2c26630bec6ecbd3856484997	35	253	253:53:30	decision 12: transaction([...]) sends several queries as one request > one query call, inside BEGIN and COMMIT, with every binding and the session
@@ -1032,7 +1032,7 @@ proof	["member","UnmanagedLiveSubscription#Symbol.asyncIterator",""]	runtime	str
 proof	["member","StreamView#next",""]	runtime	original	29	1da0f06c68a1cb0706acba3711a0eb647cc74cd550439af57d144276e1741927	29	316	316:104:24	a row stream pulled > Stream.toPull in a scope gives the rows batch by batch, then the end
 proof	["member","StreamView#return",""]	runtime	original	4	0d28186c704a78e4ca5ff62ce83e4a2b744bbdcb39f869dbca989406de2f61f2	4	334	334:283:33	decision 20: streamed queries > a reader that stops before the last frame sends query_cancel once, on that socket only
 proof	["member","StreamView#throw",""]	runtime	original	29	c92b5ea516510214faf531d0782cb65c5ecae658b19936f040c0662855232ae6	29	316	316:75:70	a row stream left early > a failed statement is the stream's failure
-proof	["member","StreamView#Symbol.asyncIterator",""]	runtime	original	57	4b4733a06b6598e70c2f0eba93f979612ec30e412bc0102b70498ae34c39b43a	57	271	271:23:22	decision 14: a loop closes its scope when it ends > a loop yields every element, then the scope closes
+proof	["member","StreamView#Symbol.asyncIterator",""]	runtime	original	57	4b4733a06b6598e70c2f0eba93f979612ec30e412bc0102b70498ae34c39b43a	57	271	271:25:22	decision 14: a loop closes its scope when it ends > a loop yields every element, then the scope closes
 proof	["member","StreamView#Symbol.asyncDispose",""]	runtime	original	57	3b79c8efd0f8856665c69580e8f27dae79f3741b41f677b29568697ae256a157	57	306	306:37:24	the scope of a loop > is closed when the loop is left early
 proof	["option","CodecOptions.useNativeDates",""]	runtime	original	66	9d2f8e86ab958950d9676ca449ecad2e858f011fe3e13bc94f6534c9d924953d	66	348	348:103:28	JsonCodec > DateTime > useNativeDates option
 proof	["option","CodecOptions.useNativeDates",""]	type	original	85	24cc82fdcb466280aa2a828d99d592ddf0dfa1ea8651778e46e15c13a49dce40	85	202	202:203:9	TS2741
@@ -1063,7 +1063,7 @@ proof	["option","ServerErrorOptions.code",""]	runtime	original	51	250dafdf96b361
 proof	["option","ServerErrorOptions.message",""]	runtime	original	51	a5679d6f890c55f78e0a6008b258fdd92840c043748f8c7b659c171fbe4c5728	51	337	337:52:86	the server's error, read by kind and never by message > the message is kept, never read: a message that names a kind does not choose it
 proof	["option","ServerErrorOptions.details",""]	runtime	original	51	ecc675d25d22a322af5b8bfcc215057b04b58dc7662d505e7ff528071a36cb93	51	337	337:70:90	the server's error, read by kind and never by message > a known detail is kept with its fields, and an unknown or malformed one is dropped
 proof	["option","ServerErrorOptions.cause",""]	runtime	original	51	82c4e8788822f23bedc8f35867baace87c946778f3e7dd2b9fd7a550980284bf	51	336	336:25:29	cause chain > RPC error with single cause
-proof	["option","ServerErrorOptions.cause",""]	type	original	40	2cdd82c7aba4c1091e7e0bbd956889f4629b9865b0a00d5627791b2fa14f0ee0	40	176	176:21:12	TS2344
+proof	["option","ServerErrorOptions.cause",""]	type	original	40	8f201c68110d8c1160a706f1bc6bc4ac3805172234394b094bb2bc40e8ff5ccb	40	176	176:21:12	TS2344
 proof	["option","SqlOptions.describe",""]	runtime	original	31	6c1719c8d7709f7373053c27082b31e835399252413b9858a8fddae35d3e0226	31	314	314:13:59	the options of pgsql and mysql > each option is sent beside the statements, the variables null when there are none
 proof	["option","SqlOptions.rowMode",""]	runtime	original	31	3710ced17af46ca45340e9436baf41db64695a51338ee0d73b1d14ba54548bf8	31	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
 proof	["option","SqlOptions.valueMode",""]	runtime	original	31	4ce47537228c2ea6c5d2031338894556b2bcb9fd92ef8e77b212e2a8f49205f8	31	240	240:480:65	pgsql and mysql > sends the text, the variables and the options as 2.2.2 does
@@ -1082,9 +1082,9 @@ proof	["option","DriverOptions.shaped",""]	runtime	original	60	51086d02efe569369
 proof	["option","DriverOptions.pingInterval",""]	runtime	original	62	7748084d0cb1661ca4427109ac6370530d17d653cc87ada70b2abf055b16b824	62	332	332:129:80	pingInterval and pongTimeout of 2.2.2: heartbeat > a ping is sent every interval the options name
 proof	["option","DriverOptions.pingInterval",""]	type	stronger	62	f717a8f3923e77aeb03246bdeeb9f5fbdbaa579231fdd075321fea43fee5c94c	62	200	200:121:18	TS2322
 proof	["option","DriverOptions.pongTimeout",""]	runtime	original	62	53951b500a7c2088d98d794dbb8f7ade6361c303478515f4632b8a780fc55ac6	62	304	304:70:27	the heartbeat's two lengths > an unanswered ping ends the socket at the timeout, not before
-proof	["option","ConnectOptions.namespace",""]	runtime	original	30	0cb3f60572b63f218fec33920391db4d344fde3c40b9a019d4077f22e08be878	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
-proof	["option","ConnectOptions.database",""]	runtime	original	30	a0e621ba03b6b527c52beb521cfcee27b4ddf67d63af9b3fba93821280c5dc50	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
-proof	["option","ConnectOptions.authentication",""]	runtime	original	30	3bb71227ac0d9cf1fcfd7ddc1584d1ae12ec9b210ef8bd7811f27702268098e7	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
+proof	["option","ConnectOptions.namespace",""]	runtime	original	30	e0f535ddfe6dbb2fad3e755ee6b85df86c4f15043c2aec0ebb6108c322a63849	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
+proof	["option","ConnectOptions.database",""]	runtime	original	30	163a7c22d349fa7eab2af5e5d4fca82a8ffffd32798ed48b38f3a1d24c126fc6	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
+proof	["option","ConnectOptions.authentication",""]	runtime	original	30	714ed3c23b247055e5b79094ebbd6bbe275fee06e9de00a4379fd54c43f51e20	30	296	296:28:72	the configuration of Surreal.layer > use is sent with the namespace and the database, and the token by authenticate
 proof	["option","ConnectOptions.versionCheck",""]	runtime	original	62	088ba35b5b3cb008193c4791c1d48b495724886e65ba0cb3dbc7ade3bcd47662	62	332	332:69:29	versionCheck of 2.2.2: checkVersion > over WebSocket checkVersion: false connects to it all the same
 proof	["option","ConnectOptions.invalidateOnExpiry",""]	runtime	original	49	4d0e952a55414e36b681057ccbd9a82121c3e33c31c56c5c50be80206254f9d2	49	230	230:162:30	renewal before expiry: expiryMargin and invalidateOnExpiry > invalidateOnExpiry invalidates a provider session rather than sign it in again
 proof	["option","ConnectOptions.expiryMargin",""]	runtime	original	49	5ab85cc2e2ad8dcee0ca67617071006ccabd71872f10cd8a8b8975155d61b923	49	230	230:180:28	renewal before expiry: expiryMargin and invalidateOnExpiry > expiryMargin moves the renewal: ten seconds before a token of two minutes expires
@@ -1165,14 +1165,14 @@ proof	["test","packages/tests/surrealdb/integration/codec/cbor2.test.ts",""]	run
 proof	["test","packages/tests/surrealdb/integration/codec/types40.test.ts",""]	runtime	original	63	87f4a25901036d4e2aa91c14995f19245eccec0bae3d503584fc6cf003e0ce46	63	135	135:50:58	the types SurrealDB 4.0 shares with SQL, over ws > are read from the literals that name them
 proof	["test","packages/tests/surrealdb/integration/codec/types40.test.ts",""]	type	original	31	758d51ae13f4d90013ef06e63af33d31c0945f61f1d56f4d3ad7e10a0a29a6a5	31	160	160:53:12	TS2344
 proof	["test","packages/tests/surrealdb/integration/connection.test.ts",""]	runtime	original	33	8b1ce237601f2350284cd147b3a29a88598a923cb2b3bcb1090d1fe4ea47f557	33	138	138:119:51	connection over ws > connected event version: connected, and the version the server gives
-proof	["test","packages/tests/surrealdb/integration/dynamic-authentication.test.ts",""]	runtime	citation	30	0c4e2d1c4b866d5930f724af1e808f4137347299d5e61c02fdf59491805a4e4a	30	214	214:114:79	providers returning any authentication > a provider that fails fails the start with its typed error, and sends nothing
+proof	["test","packages/tests/surrealdb/integration/dynamic-authentication.test.ts",""]	runtime	citation	30	2d4ba9244d5362fc38bc9bc156558a0cf8b57e065d91c39aca88d27684110bc5	30	214	214:114:79	providers returning any authentication > a provider that fails fails the start with its typed error, and sends nothing
 proof	["test","packages/tests/surrealdb/integration/engine-version.test.ts",""]	runtime	original	13	638a42219fe67caf9233567e90db0ad4fdaa83410d78a86733a944a396019cca	13	139	139:19:55	NodeEngine.version over node > reports the engine this repo is tested against
 proof	["test","packages/tests/surrealdb/integration/escape.test.ts",""]	runtime	original	25	b0162af862f72ba1242b2fce0ada381fdd1bba6e343eefdd3215c270bb948504	25	127	127:343:25	names that need escaping (2.x escape.test.ts), over ws > record ids of every table name reach the server and come back unchanged
 proof	["test","packages/tests/surrealdb/integration/export.test.ts",""]	runtime	original	36	ea7069376450772c407507de5aa9859594a74692ed831e47434fdd4391ede790	36	157	157:220:38	export over ws > filter tables
 proof	["test","packages/tests/surrealdb/integration/import.test.ts",""]	runtime	original	36	3e4fd4923304c0e3ca4a6b68002e62b649a29118890ba3458176138086f9648b	36	157	157:136:43	import over http > reports the progress of its upload
 proof	["test","packages/tests/surrealdb/integration/integrity.test.ts",""]	runtime	original	25	6b5714a084e57a3bfd3e10af5925513d754646ac7c5541505d98c44fe54ea5f4	25	140	140:168:46	data integrity over ws > null and undefined: null is kept, and an absent value is absent
-proof	["test","packages/tests/surrealdb/integration/protocol/http.test.ts",""]	runtime	original	60	4c631d13d6081be1ad6c03d28e93b687bac97acbedb747eec74924e5ed97e029	60	338	338:825:37	the protocols of 2.2.2 against a server > http: ready, a query, and the status from connecting to closed
-proof	["test","packages/tests/surrealdb/integration/protocol/websocket.test.ts",""]	runtime	original	62	50ba2a019a8b03fcd6444add4a5c32222490278d535b2bcc929db5b703ca3d6c	62	338	338:825:37	the protocols of 2.2.2 against a server > websocket: ready, a query, and the status from connecting to closed
+proof	["test","packages/tests/surrealdb/integration/protocol/http.test.ts",""]	runtime	original	60	4c631d13d6081be1ad6c03d28e93b687bac97acbedb747eec74924e5ed97e029	60	338	338:826:37	the protocols of 2.2.2 against a server > http: ready, a query, and the status from connecting to closed
+proof	["test","packages/tests/surrealdb/integration/protocol/websocket.test.ts",""]	runtime	original	62	50ba2a019a8b03fcd6444add4a5c32222490278d535b2bcc929db5b703ca3d6c	62	338	338:826:37	the protocols of 2.2.2 against a server > websocket: ready, a query, and the status from connecting to closed
 proof	["test","packages/tests/surrealdb/integration/query/api-http.test.ts",""]	runtime	original	42	f4228ff4ad64ef0e079ab5661bd210ca3c4aec428fa0db809336a3b07c3eac4d	42	141	141:98:59	HTTP APIs work when guest and record queries are disabled
 proof	["test","packages/tests/surrealdb/integration/query/api.test.ts",""]	runtime	original	43	3af0f6eaa7af2d9d01e351cde3719ac6b81b0ac7334edda3a934a7d9f2c32a78	43	142	142:64:38	api over ws > global headers
 proof	["test","packages/tests/surrealdb/integration/query/create.test.ts",""]	runtime	original	25	e31544f61ada9b7704d53fe461af6f9c31e4faa256131df8549543bb6537fe97	25	143	143:24:36	create() over ws > single (record id)
@@ -1180,7 +1180,7 @@ proof	["test","packages/tests/surrealdb/integration/query/delete.test.ts",""]	ru
 proof	["test","packages/tests/surrealdb/integration/query/gql.test.ts",""]	runtime	original	25	064222cb1b4bdc90204c815567ae932952cb420a0d6968b8cb6dc38d0e02bcd4	25	145	145:72:35	gql() over ws > match with bound variable
 proof	["test","packages/tests/surrealdb/integration/query/insert.test.ts",""]	runtime	original	18	0e740c3fc4067a34defb801e6f3656016c03a12b315c342b09ed45f2d3fea1a3	18	146	146:22:78	insert() over ws > single (record id)
 proof	["test","packages/tests/surrealdb/integration/query/live.test.ts",""]	runtime	original	21	e3ceaf0d645f9cc1a3e5006336c59c11ffe7c40163b4569b76849fd14d623363	21	132	132:548:70	live and liveOf against the server > select diff: each event's value is the patches of the change
-proof	["test","packages/tests/surrealdb/integration/query/params.test.ts",""]	runtime	original	30	cc61b6394fa3455205e08dd6ccaef6e533a61bb91ae7571d03ab88ca4d893d20	30	147	147:21:62	let() / unset() over ws > define param
+proof	["test","packages/tests/surrealdb/integration/query/params.test.ts",""]	runtime	original	30	8e914851c5d74318ab51885badc506753081dd01d3e2b6a621f90b5523ec9429	30	147	147:21:62	let() / unset() over ws > define param
 proof	["test","packages/tests/surrealdb/integration/query/query-batch.test.ts",""]	runtime	original	25	7bda676d701e09829d381a136ef0c1eff426746797da0e9b3aa4c19c2d733271	25	126	126:185:25	several queries as one (2.x query-batch.test.ts), over ws > a list of texts and bound queries runs as one request, each statement in its slot (ruling 11)
 proof	["test","packages/tests/surrealdb/integration/query/query.test.ts",""]	runtime	original	25	0175c9f8cf9ea7677ec7bc2eddfdbb4704e6feb95173f47206ed56a49bc7edb5	25	148	148:31:44	query() over ws > the entries of specific statements
 proof	["test","packages/tests/surrealdb/integration/query/relate.test.ts",""]	runtime	original	18	f0fffff8df44b34a3dcda129a7757bbb5d59f99f5635143e21965775e2f98911	18	149	149:31:36	relate() over ws > single with id
@@ -1194,7 +1194,7 @@ proof	["test","packages/tests/surrealdb/integration/query/timeout.test.ts",""]	r
 proof	["test","packages/tests/surrealdb/integration/query/update.test.ts",""]	runtime	original	25	525329714457d2d97f2fc740e028df21903d72d32f60bfe21ce1af578f142d32	25	153	153:33:36	update() over ws > content
 proof	["test","packages/tests/surrealdb/integration/query/upsert.test.ts",""]	runtime	original	25	cf9ede327e88f032a5df142023f066241ac970e88f0452d07c6ff437daef5d81	25	154	154:32:36	upsert() over ws > content
 proof	["test","packages/tests/surrealdb/integration/retry.test.ts",""]	runtime	original	38	4ba866dcfd89eb72ae1b14e46e25e07630566e1403cf2934b1e1ca2ed6f877cb	38	128	128:119:29	retry of a query which holds a transaction (2.x integration/retry.test.ts) > a failure which is not a conflict is thrown as it is, without a retry
-proof	["test","packages/tests/surrealdb/integration/sessions.test.ts",""]	runtime	original	30	d91b4ff48e71b73c4720a548ba5ca1d01d85627e124655a2fba7036fff866129	30	155	155:53:61	sessions over node > session isolation
+proof	["test","packages/tests/surrealdb/integration/sessions.test.ts",""]	runtime	original	30	94d439d5dcc97f0fa1b3487bcf83a34ed13c1d8cc38f4fb8c31c3052f5af4899	30	155	155:53:61	sessions over node > session isolation
 proof	["test","packages/tests/surrealdb/integration/structured-errors.test.ts",""]	runtime	original	51	188aaefe7512f5e4063e6dfa76a160d48c38b6b9db728bd76af64358f758d928	51	126	126:301:39	the server's errors (2.x structured-errors.test.ts), over ws > each kind arrives as its tag, with its detail, never read from its text
 proof	["test","packages/tests/surrealdb/integration/trace.test.ts",""]	runtime	original	25	d153ceaa404a33d24c0ba692ff096e3f87a210e7bf95a0bfab0c85e0152e19cc	25	131	131:96:27	query trace against the server, over ws > a statement reports the edges and links its result read through
 proof	["test","packages/tests/surrealdb/integration/trace.test.ts",""]	type	original	25	511fa0f210966ffa18ac25f0476c117f2e67d8afc913e6b8d4ec1270a8d82b3b	25	160	160:125:1	TS2578
@@ -1208,13 +1208,13 @@ proof	["test","packages/tests/surrealdb/unit/abort/transaction.test.ts",""]	runt
 proof	["test","packages/tests/surrealdb/unit/abort/websocket.test.ts",""]	runtime	original	4	0d28186c704a78e4ca5ff62ce83e4a2b744bbdcb39f869dbca989406de2f61f2	4	324	324:114:46	giving up on a call over WebSocket > a streamed read interrupted in flight is cancelled on the server, once
 proof	["test","packages/tests/surrealdb/unit/api-http.test.ts",""]	runtime	original	42	323642ee81625f97e0e3d6ebe33e1ee0c77fbd8bbea227d33854a0e3a3d16412	42	208	208:170:53	api through the endpoint, over HTTP's fetch > preserves a proxy's base path and the query parameters (2.x: the same)
 proof	["test","packages/tests/surrealdb/unit/auth/connect-authentication.test.ts",""]	runtime	original	52	aa1e91d75222bb47bd21cda08973de22c770311514e31e98f40e2e36ebeee610	52	214	214:63:22	providers returning any authentication > a provider may give record access details
-proof	["test","packages/tests/surrealdb/unit/auth/connect-authentication.test.ts",""]	type	original	30	8cd90e2b6f0217810ac44072fec3d5d5762d06f91c332a23550677bb7af4788b	30	159	159:64:46	TS2379
+proof	["test","packages/tests/surrealdb/unit/auth/connect-authentication.test.ts",""]	type	original	30	f7483d0394e2487ea8f79ab4f38bbd9b939c823b55fc3c3222f76afcfa56db77	30	159	159:64:46	TS2379
 proof	["test","packages/tests/surrealdb/unit/auth/renewal-authentication.test.ts",""]	runtime	original	49	b97cfbeee6789f293f314387f58bed817f8af17b34d6f2a06110fcba74df1250	49	230	230:238:26	a renewal which fails (2.x unit/auth/renewal-authentication.test.ts) > is tried again, and recovers on the second attempt
 proof	["test","packages/tests/surrealdb/unit/auth/request-credentials.test.ts",""]	runtime	original	54	d8eb48626d74305e7cb9e87bbf85d69c82f268e8df6ecbc603b440b7f65e67a8	54	249	249:21:40	renewalDelay > renews a margin before expiry
 proof	["test","packages/tests/surrealdb/unit/cbor.test.ts",""]	runtime	original	1	89d37103c24d1a353dc76f84c3343e54e6f1d2df7f07370ab9ebe2851832fc73	1	340	340:37:30	cbor > encode basic types
 proof	["test","packages/tests/surrealdb/unit/cbor2.test.ts",""]	runtime	original	63	768b125575dd6306ffbd5fa032be161166fa1db90a682e4b112d0879a8da81a7	63	361	361:119:28	sized numbers > are sent widened over plain cbor
 proof	["test","packages/tests/surrealdb/unit/collect.test.ts",""]	runtime	original	38	793516fca5ded8c61c6f4584fdfc2828496ae3f19e29efa9457a45ec0b3e7df9	38	213	213:81:23	Query.collect() of a query which holds a transaction (2.x unit/collect.test.ts) > throws the error which made it fail, not the first one
-proof	["test","packages/tests/surrealdb/unit/connect.test.ts",""]	runtime	original	62	201ee3c3fe7e05d1b826a5bc4cd5f17c1bb65f9807cc05d82c79f126a329c4e5	62	338	338:917:75	a refused address > with no reconnect, connecting fails at once with one attempt
+proof	["test","packages/tests/surrealdb/unit/connect.test.ts",""]	runtime	original	62	201ee3c3fe7e05d1b826a5bc4cd5f17c1bb65f9807cc05d82c79f126a329c4e5	62	338	338:918:75	a refused address > with no reconnect, connecting fails at once with one attempt
 proof	["test","packages/tests/surrealdb/unit/errors/server-error.test.ts",""]	runtime	original	3	5f83bf5a6de0012cfe740ed6362505d5cc5eb1aa34db13ca7e55e0d41b543d27	3	262	262:315:52	parseRpcError (old format, kind derived from code) > code -32601 -> NotFound
 proof	["test","packages/tests/surrealdb/unit/health.test.ts",""]	runtime	original	46	4bfe071463ed39a2626e13620ace21dc3037ec45aee22338c019a9c1639ecd4d	46	326	326:115:91	the health check > over HTTP a server that is not healthy fails it with its status
 proof	["test","packages/tests/surrealdb/unit/import/import-failures.test.ts",""]	runtime	original	36	7e0b3d7106fa190a6a01cc143c584a16b96d399535bc012f124293bf6353ba58	36	321	321:201:32	import > keeps the first hundred failures and counts every one
@@ -1283,14 +1283,14 @@ proof	["detail","NotFoundError",""]	runtime	original	3	6fda580340557dc8cd3ca475d
 proof	["detail","HttpConnectionError",""]	runtime	original	36	661d4e2a629bd254e0e988a0895be821d8f6312ab54767be225161c689f375ae	36	328	328:141:35	SurrealHttpError of a transfer keeps the status text (2.2.2 fetchSurreal) > of a refused import
 proof	["detail","UnsupportedVersionError",""]	runtime	original	62	f4afc35a0ca63bbb2a4235e6d7818dee7aa8cb05b07d62ec628a5b609295f827	62	317	317:41:65	the supported versions > an unsupported version fails with the version, the minimum and the maximum
 proof	["detail","SchemaValidationError",""]	runtime	original	39	5dfb7403e365c4e6f9d5637a889ed5dbb9ca177d5e400c498b45ec6d6c79fd05	39	215	215:85:33	decision 10: an answer is decoded by an Effect Schema or a Standard Schema > a Standard Schema that answers at once decodes and rejects
-proof	["detail","SchemaValidationError",""]	type	original	40	1ac82f77b582542bea2a9a8db0c51ca7837bb6675bf46ead4fc00c4f8b6acdca	40	166	166:20:14	TS2322
+proof	["detail","SchemaValidationError",""]	type	original	40	192ef87fe3fae7ce2c4c7927b32f96643b3de5ea7d08c86011d802883d512fec	40	166	166:20:14	TS2322
 proof	["detail","Frame",""]	runtime	original	25	29e06d58c67447722db571e589d6f4508469445a754abca86dc1bc288fa06fbd	25	226	226:475:33	a stream of several statements (2.2.2 Query#stream) > queryStream gives every statement's chunks, a failure among them, and goes on
 proof	["detail","QueryStats",""]	runtime	original	38	70a9623447769ad94bca1df6a3c9e9a3387cb438aebedecb203180e426f31af5	38	206	206:219:35	the server's time for each statement (ruling 5 of the second review, 2.2.2 QueryStats) > an answer, kept or failed, carries the time the server reports, and -1 for every count
 proof	["detail","QueryStats",""]	type	original	38	90106fe2d6c24ee7af1b65cd2d5a236f1612b753147189651193d1732d9a007b	38	160	160:73:5	TS2578
 proof	["detail","QueryTrace",""]	runtime	original	25	d153ceaa404a33d24c0ba692ff096e3f87a210e7bf95a0bfab0c85e0152e19cc	25	252	252:148:28	queryTraced > asks for the kinds and gives each statement's answer its trace
 proof	["detail","QueryTrace",""]	type	original	34	a0bf7660540c14a05ccfaca9a7228415eec5348f84a55416ca45fd5d08ac107f	34	193	193:14:5	TS2578
 proof	["detail","SurrealEvents",""]	runtime	original	33	6af47d5337263df42f559af72f2e41c37d5dc5601285cf2111cd4592c0022519	33	248	248:390:35	starting in the background (decision 23) > a refused sign-in fails every later call, and nothing more is sent
-proof	["detail","package.json#exports",""]	runtime	original	14	296dde5b0ab9655c3c0ee0bb04e70f2f04b60da24d9a1f6eb6ea12c54aaee2fc	14	257	257:91:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
+proof	["detail","package.json#exports",""]	runtime	original	14	f0dcafa8453cfa566635b3394cdf00f6e95cfac11ac3060782e34cb1a5d93069	14	257	257:91:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
 proof	["engine","@surrealdb/node.createNodeEngines",""]	runtime	original	13	79533e4cf86eb9522baf9d09d4652b6659654589cf5636dd28a86357225b69ff	13	258	259:69:59	NodeEngine.layer, in memory > passes the engine's own options to the engine
 proof	["engine","@surrealdb/node.engineVersion",""]	runtime	original	13	02010f3a058bda92a6aa3ab857ca5e26a5472db4cf6324bf6a377c404e31fbe2	13	258	258:41:25	NodeEngine > reports the engine this repository is tested against
 proof	["engine","@surrealdb/wasm.createWasmEngines",""]	runtime	original	369	14baccdd2bb3a8814cddf09552fbd78d9bf21c07cebe76ebb61d5374ccb6e663	369	260	259:69:59	WasmEngine.layerLocal, in memory > passes the engine's own options to the engine

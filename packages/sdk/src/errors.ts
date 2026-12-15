@@ -344,12 +344,28 @@ export interface OpenDetail {
     readonly details?: Readonly<Record<string, unknown>>;
 }
 
-/** The server rejected a sign-in, sign-up or token. Sent. */
-export class SurrealAuthenticationError extends Data.TaggedError("SurrealAuthenticationError")<{
+interface AuthenticationFields {
     /** Why, when the server said, as one of the kinds it uses. */
     readonly details: AuthDetail | undefined;
     readonly message: string;
-}> {}
+}
+
+/** The server rejected a sign-in, sign-up or token. Sent. */
+export class SurrealAuthenticationError extends Data.TaggedError(
+    "SurrealAuthenticationError",
+)<AuthenticationFields> {
+    /** The original refusal when mapped by the SDK. Kept out of diagnostic output. */
+    declare readonly serverError?: SurrealNotAllowedError | SurrealNotFoundError;
+
+    constructor(
+        fields: AuthenticationFields,
+        serverError?: SurrealNotAllowedError | SurrealNotFoundError,
+    ) {
+        super(fields);
+        if (serverError !== undefined)
+            Object.defineProperty(this, "serverError", { value: serverError });
+    }
+}
 
 /** The server's answer did not fit the decoder. Sent, and the statement ran. */
 /**
@@ -449,11 +465,35 @@ export class SurrealSerializationError extends Data.TaggedError("SurrealSerializ
 
 export class SurrealNotAllowedError extends Data.TaggedError("SurrealNotAllowedError")<
     ServerFields<NotAllowedDetail>
-> {}
+> {
+    /** Decoded kind, including the legacy code fallback. */
+    declare readonly kind: "NotAllowed";
+
+    constructor(fields: ServerFields<NotAllowedDetail>) {
+        super(fields);
+        Object.defineProperty(this, "kind", {
+            value: "NotAllowed",
+            enumerable: false,
+            writable: false,
+        });
+    }
+}
 
 export class SurrealNotFoundError extends Data.TaggedError("SurrealNotFoundError")<
     ServerFields<NotFoundDetail>
-> {}
+> {
+    /** Decoded kind, including the legacy code fallback. */
+    declare readonly kind: "NotFound";
+
+    constructor(fields: ServerFields<NotFoundDetail>) {
+        super(fields);
+        Object.defineProperty(this, "kind", {
+            value: "NotFound",
+            enumerable: false,
+            writable: false,
+        });
+    }
+}
 
 export class SurrealAlreadyExistsError extends Data.TaggedError("SurrealAlreadyExistsError")<
     ServerFields<AlreadyExistsDetail>

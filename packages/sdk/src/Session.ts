@@ -466,10 +466,13 @@ const authenticationOf = <E extends { readonly _tag: string }>(
     error: E,
 ): E | SurrealAuthenticationError => {
     if (!(error instanceof SurrealNotAllowedError) || error.details?.kind !== "Auth") return error;
-    return new SurrealAuthenticationError({
-        details: error.details.details,
-        message: error.message,
-    });
+    return new SurrealAuthenticationError(
+        {
+            details: error.details.details,
+            message: error.message,
+        },
+        error,
+    );
 };
 
 /**
@@ -484,7 +487,7 @@ const signInRefusalOf = <E extends { readonly _tag: string }>(
 ): E | SurrealAuthenticationError =>
     error instanceof SurrealNotFoundError &&
     (error.details === undefined || error.details.kind === "Record")
-        ? new SurrealAuthenticationError({ details: undefined, message: error.message })
+        ? new SurrealAuthenticationError({ details: undefined, message: error.message }, error)
         : authenticationOf(error);
 
 /** One call of a start: its method, its parameters and the session it belongs to. */

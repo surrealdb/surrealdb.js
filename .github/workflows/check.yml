@@ -130,17 +130,17 @@ jobs:
 
       # Full history above includes the built package tag. Compare both workloads with the last released package.
       - name: Compare CBOR number decoding and round trips
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && startsWith(github.head_ref, 'feat/v3-alpha.'))
         run: bun scripts/v3-codec-bench.mjs
 
       - name: Install Node for delivery qualification
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && startsWith(github.head_ref, 'feat/v3-alpha.'))
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.19.0
 
-      - name: Compare delivery against the released alpha.10 package
-        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && github.head_ref == 'feat/v3-alpha.11')
+      - name: Compare delivery against the released alpha.11 package
+        if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && startsWith(github.head_ref, 'feat/v3-alpha.'))
         env:
           TMPDIR: ${{ runner.temp }}
         run: node scripts/v3-delivery-bench.mjs
@@ -1044,7 +1044,7 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Compare the rc.2 and rc.9 content mappers
+      - name: Compare the rc.2 and rc.10 content mappers
         if: env.QUALIFY_MAPPER == 'true'
         shell: bash
         env:
