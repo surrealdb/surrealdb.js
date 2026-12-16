@@ -139,7 +139,7 @@ jobs:
         with:
           node-version: 22.19.0
 
-      - name: Compare delivery against the released alpha.11 package
+      - name: Compare delivery against the released alpha.12 package
         if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && startsWith(github.head_ref, 'feat/v3-alpha.'))
         env:
           TMPDIR: ${{ runner.temp }}
@@ -1044,7 +1044,7 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Compare the rc.2 and rc.10 content mappers
+      - name: Compare the rc.2 and rc.11 content mappers
         if: env.QUALIFY_MAPPER == 'true'
         shell: bash
         env:

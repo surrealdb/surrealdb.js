@@ -201,6 +201,14 @@ The conformance gate compares the runner report against the cases selected from 
 
 Use `new Float(2)` to bind 2.0 and `preserveIntegralFloats` to distinguish such floats from integers on read with CBOR. The default decoder retains its numeric result. Decision 26 records the wire contract. The four alpha.7 exceptions now pass with the original scenarios. Across WebSocket and HTTP, 3.3.5 passes 89 cases and skips 59. Both 4.0.2 and 4.2.0-nightly+20261212.a143c72 pass 91 and skip 57. The list of expected failures is empty. The pinned runner can time out starting its separate restricted server on a busy host. A startup timeout still fails the gate.
 
+**3.0.0-alpha.13.** Use the [alpha.12 package](https://github.com/benpsnyder/surrealdb.js/tree/surrealdb-3.0.0-alpha.12)
+as the delivery and codec control. The direct mapper fixture now checks
+Kit rc.11. The private test package updates YAML. The Expo demo resolves
+its fingerprint matcher through the workspace lockfile. Run the Expo
+export on a clean installation. Verify that client imports, serialized
+values and browser size remain stable and that the Git package has no
+workspace override.
+
 **3.0.0-alpha.12.** Keep the [alpha.11 source](https://github.com/benpsnyder/surrealdb.js/tree/v3-effect-alpha.11)
 and its installed package as the previous comparison. The new work
 preserves the original server refusal when specializing an authentication

@@ -12,6 +12,6 @@
     },
     "devDependencies": {
         "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#d9cd1f10f90056d1bd1af4b111440033854edb01",
-        "yaml": "2.8.1"
+        "yaml": "2.9.1"
     }
 }

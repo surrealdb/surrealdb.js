@@ -66,18 +66,26 @@ The registry links identify the upstream packages. Use the fork refs below to ru
 | **`@surrealdb/node`** | [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) | Embedded SurrealDB engine for Node.js, Bun, and Deno | [Read more](./packages/node/README.md) |
 | **`@surrealdb/memory`** | [`@surrealdb/memory`](https://www.npmjs.com/package/@surrealdb/memory) | Typed HTTP client for the Agent Memory API | [Read more](./packages/memory/README.md) |
 
+### Building the source
+
+Use Bun 1.4.5 for this workspace. The version 3 lockfile pins the matcher
+used by Expo fingerprinting. The override belongs to the demo build.
+The built client keeps its original runtime dependencies. The
+[mapper fixture](packages/tests/surrealdb/mapper) checks statements
+from SurrealKit rc.11.
+
 ### Quick start
 
 This fork distributes the alpha as a Git package. Install one copy of
-the SDK and its peers. For the alpha.12 release, use the built package.
+the SDK and its peers. For the alpha.13 release, use the built package.
 
 ```sh
-bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12 effect@4.1.7 typescript@7.0.2
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.13 effect@4.1.7 typescript@7.0.2
 ```
 
 For pnpm or Bun, the package.json dependency for `surrealdb` is
-`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12"`. The
-`v3-effect-alpha.12` tag instead holds the entire source workspace.
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.13"`. The
+`v3-effect-alpha.13` tag instead holds the entire source workspace.
 Reusing a Promise `queryRows` iterable starts another query. Keep the
 first result if you need to inspect it twice. For authentication
 failures, `serverError` on a mapped `SurrealAuthenticationError` gives
@@ -125,7 +133,7 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.12",
+        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.13",
         "effect": "4.1.7",
         "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases

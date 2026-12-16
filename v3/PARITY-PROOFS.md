@@ -87,6 +87,15 @@ restoration and detected their respective mutations. Each witness moved
 down one line. Across both passes we repeated 44 runtime and 67 type
 witnesses, leaving 570 runtime and 255 type witnesses carried forward.
 
+## Alpha.13 candidate refresh
+
+The SDK manifest version changed. The default-condition test passed with
+the updated manifest, failed at `manifests.test.ts:91:51` when the Promise
+entry substituted `import` for `default`, and passed after restoring the
+original bytes. Only the manifest and mutation digests changed in the
+ledger. The 613 other runtime witnesses and 322 type witnesses retain
+their earlier mutation evidence.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

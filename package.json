@@ -5,6 +5,11 @@
         "packages/*",
         "demo/*"
     ],
+    "overrides": {
+        "@expo/fingerprint@0.20.17": {
+            "minimatch": "11.0.12"
+        }
+    },
     "scripts": {
         "build": "turbo build",
         "build:sdk": "turbo build --filter=surrealdb",

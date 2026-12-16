@@ -12,7 +12,7 @@ file	10	packages/memory/src/errors.ts	3608898cf47d43c9f7cb0e9d83696303c03dfa1d23
 file	11	packages/memory/src/scope.ts	af9d8a6097e0116536a9ddddfd808c5e4560fd9245474dc4a2139d25c50028fe
 file	12	packages/memory/src/transport.ts	78c187fdad6b39eb10b09cc33f1aabb3f4dafb71000b8b9712047979f361dd35
 file	13	packages/node/src-ts/index.ts	80aea8c82ae021cc2052be2d32d8d0dae09a7aee09111638ae296f3957bc9480
-file	14	packages/sdk/package.json	f4c6a1571debd767a714297d05295be7f4071c776259d5e23b0feb91ba3e2efc
+file	14	packages/sdk/package.json	2fec3f61e1f98454dcba6fd749e1a7eb50ad6bf6de91eb3f2e274400dfde0c11
 file	15	packages/sdk/src/Api.ts	ae176b526c0f508b3f7f1b2899106b41b04d985623f5fb7d15a3ad9c3d8696cc
 file	16	packages/sdk/src/BoundQuery.ts	614affed9e891918cd66a04f72c9309c6c11fa2b096ba66e6dd9cdf0256ae805
 file	17	packages/sdk/src/Brand.ts	2a0b7cc09c9c6def241c3fef6568733927d1b405fa4eb47f8e9f38093ea3116d
@@ -1290,7 +1290,7 @@ proof	["detail","QueryStats",""]	type	original	38	90106fe2d6c24ee7af1b65cd2d5a23
 proof	["detail","QueryTrace",""]	runtime	original	25	d153ceaa404a33d24c0ba692ff096e3f87a210e7bf95a0bfab0c85e0152e19cc	25	252	252:148:28	queryTraced > asks for the kinds and gives each statement's answer its trace
 proof	["detail","QueryTrace",""]	type	original	34	a0bf7660540c14a05ccfaca9a7228415eec5348f84a55416ca45fd5d08ac107f	34	193	193:14:5	TS2578
 proof	["detail","SurrealEvents",""]	runtime	original	33	6af47d5337263df42f559af72f2e41c37d5dc5601285cf2111cd4592c0022519	33	248	248:390:35	starting in the background (decision 23) > a refused sign-in fails every later call, and nothing more is sent
-proof	["detail","package.json#exports",""]	runtime	original	14	f0dcafa8453cfa566635b3394cdf00f6e95cfac11ac3060782e34cb1a5d93069	14	257	257:91:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
+proof	["detail","package.json#exports",""]	runtime	original	14	c69be7e52f8241c5b4ed2a66476e6ad92f35ce64eac59b94cf0f8aaa3e14f3c6	14	257	257:91:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
 proof	["engine","@surrealdb/node.createNodeEngines",""]	runtime	original	13	79533e4cf86eb9522baf9d09d4652b6659654589cf5636dd28a86357225b69ff	13	258	259:69:59	NodeEngine.layer, in memory > passes the engine's own options to the engine
 proof	["engine","@surrealdb/node.engineVersion",""]	runtime	original	13	02010f3a058bda92a6aa3ab857ca5e26a5472db4cf6324bf6a377c404e31fbe2	13	258	258:41:25	NodeEngine > reports the engine this repository is tested against
 proof	["engine","@surrealdb/wasm.createWasmEngines",""]	runtime	original	369	14baccdd2bb3a8814cddf09552fbd78d9bf21c07cebe76ebb61d5374ccb6e663	369	260	259:69:59	WasmEngine.layerLocal, in memory > passes the engine's own options to the engine
