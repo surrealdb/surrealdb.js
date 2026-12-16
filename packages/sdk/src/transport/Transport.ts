@@ -360,6 +360,14 @@ export interface LiveShape extends Granted<"live"> {
 export interface SessionsShape extends Granted<"sessions"> {
     /** A new session on the server. Its id is made from the server's answer. */
     readonly attach: Effect.Effect<SessionId, RequestFailure>;
+    /**
+     * A transport that owns the write deadline can withdraw an unsent attach,
+     * report whether it was sent and detach a successful late reply itself.
+     * Other transports can leave this out. The client watches their late answers.
+     */
+    readonly attachWithTimeout?: (
+        limit: Duration.Input,
+    ) => Effect.Effect<SessionId, RequestFailure>;
     readonly detach: (session: SessionId) => Effect.Effect<void, RequestFailure>;
 }
 

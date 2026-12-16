@@ -77,15 +77,15 @@ from SurrealKit rc.11.
 ### Quick start
 
 This fork distributes the alpha as a Git package. Install one copy of
-the SDK and its peers. For the alpha.14 release, use the built package.
+the SDK and its peers. For the alpha.15 release, use the built package.
 
 ```sh
-bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.14 effect@4.1.7 typescript@7.0.2
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15 effect@4.1.7 typescript@7.0.2
 ```
 
 For pnpm or Bun, the package.json dependency for `surrealdb` is
-`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.14"`. The
-`v3-effect-alpha.14` tag instead holds the entire source workspace.
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15"`. The
+`v3-effect-alpha.15` tag instead holds the entire source workspace.
 Reusing a Promise `queryRows` iterable starts another query. Keep the
 first result if you need to inspect it twice. For authentication
 failures, `serverError` on a mapped `SurrealAuthenticationError` gives
@@ -133,7 +133,7 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.14",
+        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15",
         "effect": "4.1.7",
         "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases

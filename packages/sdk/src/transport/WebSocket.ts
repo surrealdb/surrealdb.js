@@ -1693,26 +1693,26 @@ const contextOf = (opened: WebSocketConnection) => {
         connection: id,
         notifications: opened.notifications,
     };
-    const sessions: SessionsShape = {
-        capability: "sessions",
-        connection: id,
-        attach: Effect.suspend(() => {
+    const attach = (timeout: Duration.Input | undefined) =>
+        Effect.suspend(() => {
             // type assertion: the transport makes a session's id here, once, from a new UUID
             // (v3/TYPES.md technique 2). It is sealed, so no caller can make one up.
             const session = Sqon.Uuid.v4().toString() as SessionId;
             const sent: RpcRequest = { method: "attach", session };
             const compensate = compensationOf(sent);
-            // The limit of `withRequestTimeout` around the caller, else the connection's own.
-            return Effect.flatMap(Effect.service(CurrentRequestTimeout), (timeout) =>
-                Effect.as(
-                    opened.request(sent, {
-                        ...(compensate && { compensate }),
-                        ...(timeout === undefined ? {} : { timeout }),
-                    }),
-                    session,
-                ),
+            return Effect.as(
+                opened.request(sent, {
+                    ...(compensate && { compensate }),
+                    ...(timeout === undefined ? {} : { timeout }),
+                }),
+                session,
             );
-        }),
+        });
+    const sessions: SessionsShape = {
+        capability: "sessions",
+        connection: id,
+        attach: Effect.flatMap(Effect.service(CurrentRequestTimeout), attach),
+        attachWithTimeout: attach,
         detach: (session) => Effect.asVoid(call({ method: "detach", session })),
     };
     const unsupported = (feature: ServerFeature) =>

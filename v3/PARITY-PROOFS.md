@@ -109,6 +109,17 @@ nested returns and read back committed state on a fresh connection.
 After adding expressions and projections, the one indexed scanner
 control failed again at its expected assertion and passed on restoration.
 
+## Alpha.15 candidate refresh
+
+The session acquisition fix and the new package version changed four files
+in the index. The 79 affected entries cover 68 retained rows and 58 distinct
+controlled changes. All 56 runtime checks and 23 type checks first passed,
+then detected the change at the recorded assertion or diagnostic, and
+passed again after the original bytes were restored. The other 857 entries
+retain their earlier evidence. The [session tests](../packages/tests/surrealdb/unit/client/new-session-attach.test.ts)
+also cover cancellation before reconnect and cleanup of an attachment
+answered after cancellation.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

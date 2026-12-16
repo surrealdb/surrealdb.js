@@ -202,7 +202,7 @@ What only some transports can do is not on this contract. Each is a capability, 
 | Capability | Operations | WebSocket | HTTP | Embedded engines |
 | --- | --- | --- | --- | --- |
 | `Capability.Live` | `notifications(id)`: the stream of a live query, failing with `SurrealLiveClosedError` after every buffered notification | yes | no | yes |
-| `Capability.Sessions` | `attach`, `detach(session)` | yes | no | yes |
+| `Capability.Sessions` | `attach`, optional `attachWithTimeout(limit)`, `detach(session)` | yes | no | yes |
 | `Capability.Transactions` | `begin(session, options?)`, a `TransactionBegin`, which can fail with `SurrealUnsupportedFeatureError`; `commit` and `cancel`. `BeginOptions` gives a `begin` its own `timeout`; `CheckedBeginOptions` adds a `recheck`, and only that form can fail with `SurrealUsageError` | yes | no | yes |
 | `Capability.Streaming` | `stream(call)`, a `StreamRequest`: one call, many frames, pulled by the reader where the transport can be pulled. A `CheckedCall` is checked as `request` checks it, and only it can fail with `SurrealUsageError` | yes | no | yes |
 | `Capability.Endpoints` | `request(request)`: one request to an HTTP endpoint of the server beside `/rpc`, such as `/import`, `/export` and `/ml/export`, with the session's namespace, database and token. It fails with `SurrealConnectionUnavailableError`, `SurrealEndpointTerminatedError` or `SurrealTimeoutError` | yes | yes | no |

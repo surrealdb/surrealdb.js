@@ -9,15 +9,15 @@ import { join, resolve } from "node:path";
 const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
 assert.equal(
     read("packages/sdk/package.json").version,
-    "3.0.0-alpha.14",
+    "3.0.0-alpha.15",
     "Refresh the release benchmark and its pinned comparator",
 );
 assert.equal(process.version, "v22.19.0");
-const ref = "618fa3fa109f488b640b763e2f9f23a55ec6890a";
+const ref = "53022d0e0dfc26b0524af2be553409bee7f36402";
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const old = {
-    "package.json": "afd42b2f4db48ebdf31d6973effe86214f187544a4a4efd1dc234d0411ef334c",
-    "dist/index.mjs": "1603e7c8ef79286fed3c5ec8f920938595a22ccdcbb62603b3c6f1f28cd44997",
+    "package.json": "3e4b5eb0af64549be4bb72cd559121401a9cf974a3252d59b095e6b7924e4f3c",
+    "dist/index.mjs": "0fb670a1bd343bc829aa51c3bd9800c6cbfe43db2ce3ad98c796d7fe6119e29f",
     "dist/promise.mjs": "a8fc72ab517d9463c4e16975c00bd53987a15d6bd649a97410c2a13fa3d65633",
 };
 // Reuse the original limits from eight alpha.8 pilot processes. Three relative median absolute deviations,
@@ -117,7 +117,7 @@ try {
         "Queue measures accept to answer. Wait includes reconnect and a held dial of 2 ms. Reconnect measures accept to observed connected. Abort measures interruption to settlement.",
         "Each process verified exact frames, 984 retries, 1969 commits including one applied without an answer, 1968 cancels and no open sockets, remaining listeners or transactions.",
         "",
-        "| Path.width.metric | alpha.13 | alpha.14 | Paired % | Interval % | Limit % | Evidence |",
+        "| Path.width.metric | alpha.14 | alpha.15 | Paired % | Interval % | Limit % | Evidence |",
         "|---|---:|---:|---:|---|---:|---|",
     ];
     for (const key of Object.keys(pairs[0][0])) {

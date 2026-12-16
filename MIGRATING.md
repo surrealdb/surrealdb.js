@@ -371,6 +371,26 @@ The query returns one result per statement. Decode each consumed result or use `
 
 ## Transactions
 
+### Session cleanup from alpha.15
+
+Earlier alphas could leave an unwanted session attached when a caller
+interrupted `newSession()` while a request timeout was active. During a
+reconnect a queued attach could also run after the caller had left.
+Close the old client before upgrading. The new client cannot release an
+unknown session held by an earlier connection.
+
+Keep using the same Effect scopes and Promise cleanup. WebSocket owns
+the deadline for a timed attach, including the wait for reconnect. A
+timeout before dispatch reports `sent: false`. After dispatch a successful
+late reply triggers one detach. A refused attach needs no detach.
+
+Custom session transports can implement `attachWithTimeout(limit)` when
+they can withdraw an unsent call, report delivery and handle late replies.
+Without it the client tracks a timed attach in the connection scope and
+detaches a successful late result. The client cannot tell how a custom
+transport queues its own work. Keep the connection open until cleanup
+can finish. Resource cleanup does not roll back application writes.
+
 ### Early exits in a batch from alpha.14
 
 On 3.3.5 a `RETURN` inside a branch can commit the writes that precede it

@@ -126,3 +126,13 @@ export const wrongValue = watch.pipe(
     // @ts-expect-error a capability provided by hand is checked against its whole shape
     Effect.provideService(Capability.Live)({ capability: "live" }),
 );
+
+export const timedSessions: Capability.SessionsShape = {
+    ...sessions,
+    attachWithTimeout: () => sessions.attach,
+};
+export const unsealedSession: Capability.SessionsShape = {
+    ...sessions,
+    // @ts-expect-error a deadline cannot turn an arbitrary string into a transport-issued SessionId
+    attachWithTimeout: () => Effect.succeed("session"),
+};

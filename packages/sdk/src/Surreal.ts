@@ -17,6 +17,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -433,37 +434,38 @@ const readRestores = (
           );
 
 /**
- * Attaches a session under the request timeout (decision 19), over a transport whose `attach`
- * applies none of its own, an embedded engine's. An `attach` still out at the limit fails the
- * call with `SurrealTimeoutError`, since it was handed over and may have run; it is left to end in
- * the client's scope, which outlives the caller's, and a session it attached after all is
- * detached once.
+ * A transport with its own deadline can withdraw a queued attach and knows
+ * whether it wrote it. Otherwise the client owns the deadline and a late
+ * success, even if the caller abandoned the wait before the deadline.
  */
 const attachWithin = (
     granted: Capability.Sessions["Service"],
     configured: Duration.Input | undefined,
     scope: Scope.Scope,
+    wait: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>,
 ) =>
-    // The limit of `withRequestTimeout` around the caller, else the configured one.
-    Effect.flatMap(limitOf(configured), (limit) =>
-        limit === undefined
-            ? granted.attach
-            : Effect.gen(function* () {
-                  const attaching = yield* Effect.forkIn(granted.attach, scope);
-                  const ended = yield* Effect.timeoutOption(Fiber.join(attaching), limit);
-                  if (Option.isSome(ended)) return ended.value;
-                  // Detached once if it attached after all; a failure is not the caller's.
-                  yield* Effect.forkIn(
-                      Effect.flatMap(Effect.option(Fiber.join(attaching)), (late) =>
-                          Option.isSome(late)
-                              ? Effect.ignore(granted.detach(late.value))
-                              : Effect.void,
-                      ),
-                      scope,
-                  );
-                  return yield* new SurrealTimeoutError({ sent: true });
-              }),
-    );
+    Effect.gen(function* () {
+        const limit = yield* limitOf(configured);
+        if (limit === undefined) return yield* wait(granted.attach);
+        if (granted.attachWithTimeout) return yield* wait(granted.attachWithTimeout(limit));
+
+        const attaching = yield* Effect.forkIn(granted.attach, scope);
+        const releaseLate = Effect.forkIn(
+            Effect.flatMap(Fiber.await(attaching), (exit) =>
+                Exit.isSuccess(exit)
+                    ? Effect.ignore(Effect.timeout(granted.detach(exit.value), "5 seconds"))
+                    : Effect.void,
+            ),
+            scope,
+        );
+        const ended = yield* Effect.onInterrupt(
+            wait(Effect.timeoutOption(Fiber.join(attaching), limit)),
+            () => releaseLate,
+        );
+        if (Option.isSome(ended)) return ended.value;
+        yield* releaseLate;
+        return yield* new SurrealTimeoutError({ sent: true });
+    });
 
 /** What the renewal before expiry needs of a session (`internal/renewal.ts`). */
 const renewableOf = (
@@ -507,21 +509,27 @@ const connectionOf = (
             const version = yield* Effect.orElseSucceed(versionOf, () => "unknown");
             return yield* new SurrealUnsupportedFeatureError({ feature: "sessions", version });
         }
-        const id = yield* attachWithin(granted, requestTimeout, clientScope);
-        const state = stateOf(id);
-        sessions.set(id, state);
-        const start = startOf(transport.copy, id, options);
-        // Leaving the scope detaches the session: tried once, and a failure is not the caller's.
-        yield* Effect.addFinalizer(() =>
-            Effect.suspend(() => {
-                state.closed = true;
-                sessions.delete(id);
-                return Effect.andThen(
-                    provide(transport, id, undefined),
-                    Effect.ignore(Effect.timeout(granted.detach(id), "5 seconds")),
+        // The wait can be interrupted. Between receiving the id and installing its
+        // finalizer, no interruption may leave the new session without an owner.
+        const { id, state } = yield* Effect.uninterruptibleMask((wait) =>
+            Effect.gen(function* () {
+                const id = yield* attachWithin(granted, requestTimeout, clientScope, wait);
+                const state = stateOf(id);
+                sessions.set(id, state);
+                yield* Effect.addFinalizer(() =>
+                    Effect.suspend(() => {
+                        state.closed = true;
+                        sessions.delete(id);
+                        return Effect.andThen(
+                            provide(transport, id, undefined),
+                            Effect.ignore(Effect.timeout(granted.detach(id), "5 seconds")),
+                        );
+                    }),
                 );
+                return { id, state };
             }),
         );
+        const start = startOf(transport.copy, id, options);
         const route = routeOf(transport, state, requestTimeout);
         // Attached already: select, set and authenticate it as a restore would.
         yield* restore(start, (method, params) => send(route, method, params), true);
