@@ -469,7 +469,7 @@ describe("ruling 13: a RETURN in a batch, as 2.2.2 treated it", () => {
             expect(calls).toBe(0);
         });
 
-        test("a RETURN clause, a value and a RETURN inside a block are no RETURN statement", async () => {
+        test("a RETURN clause and a value block do not end the transaction", async () => {
             for (const queries of [
                 [
                     "CREATE a RETURN AFTER",
@@ -478,7 +478,7 @@ describe("ruling 13: a RETURN in a batch, as 2.2.2 treated it", () => {
                     "INSERT INTO a { b: 1 } RETURN VALUE b",
                 ],
                 ["LET $a = 1", "$a + 1", "SELECT * FROM a", "(1 + 2)", "{ a: 1 }"],
-                ["LET $a = { RETURN 1 }", "SELECT * FROM a"],
+                ["LET $a = { LET $b = 1; $b }", "SELECT * FROM a"],
             ]) {
                 expect((await sent(queries)).calls).toBe(1);
             }
@@ -506,7 +506,12 @@ describe("ruling 13: a RETURN in a batch, as 2.2.2 treated it", () => {
                 expect(calls).toBe(0);
             }
             const allowed = await sent(
-                ["CREATE a RETURN AFTER", "LET $a = { RETURN 1 }", "$a + 1", "SELECT * FROM a"],
+                [
+                    "CREATE a RETURN AFTER",
+                    "LET $a = { LET $b = 1; $b }",
+                    "$a + 1",
+                    "SELECT * FROM a",
+                ],
                 [],
             );
             expect(allowed.calls).toBe(1);

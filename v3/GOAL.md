@@ -201,6 +201,12 @@ The conformance gate compares the runner report against the cases selected from 
 
 Use `new Float(2)` to bind 2.0 and `preserveIntegralFloats` to distinguish such floats from integers on read with CBOR. The default decoder retains its numeric result. Decision 26 records the wire contract. The four alpha.7 exceptions now pass with the original scenarios. Across WebSocket and HTTP, 3.3.5 passes 89 cases and skips 59. Both 4.0.2 and 4.2.0-nightly+20261212.a143c72 pass 91 and skip 57. The list of expected failures is empty. The pinned runner can time out starting its separate restricted server on a busy host. A startup timeout still fails the gate.
 
+**3.0.0-alpha.14.** Guard managed batches against a nested early exit
+before dispatch. Check [transaction semantics](../MIGRATING.md#early-exits-in-a-batch-from-alpha14)
+on both APIs. Recheck the version on a queued write after reconnect.
+Compare delivery and codec costs with the [alpha.13 package](https://github.com/benpsnyder/surrealdb.js/tree/surrealdb-3.0.0-alpha.13)
+under the original limits.
+
 **3.0.0-alpha.13.** Use the [alpha.12 package](https://github.com/benpsnyder/surrealdb.js/tree/surrealdb-3.0.0-alpha.12)
 as the delivery and codec control. The direct mapper fixture now checks
 Kit rc.11. The private test package updates YAML. The Expo demo resolves

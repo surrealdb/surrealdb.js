@@ -139,7 +139,7 @@ jobs:
         with:
           node-version: 22.19.0
 
-      - name: Compare delivery against the released alpha.12 package
+      - name: Compare delivery against the released alpha.13 package
         if: github.ref == 'refs/heads/v3-effect' || (github.base_ref == 'v3-effect' && startsWith(github.head_ref, 'feat/v3-alpha.'))
         env:
           TMPDIR: ${{ runner.temp }}

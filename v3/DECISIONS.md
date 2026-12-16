@@ -80,6 +80,16 @@ Ruled at the second milestone review. The statement-at-a-time view of a query st
 
 Amended by the remediation wave. The scan that refuses `BEGIN`, `COMMIT`, `CANCEL` and an early `RETURN` in a batch skips a regex literal by the rule SurrealDB 3.3.4 lexes it with: a regex ends at the first `/` that a `\` does not escape, inside a character class too, as the server reads it. A batch is admitted before the server's version is read.
 
+Amended for alpha.14. A managed batch checks for a return from a branch
+or block that can end the transaction while later statements remain.
+On 3.3.5 the earlier writes can commit and the remaining writes never
+run. The client rejects the batch with the existing `SurrealEncodeError`
+before dispatch. It preserves an ordinary write output clause. A
+negotiated 4.x HTTP or WebSocket connection allows nested return values.
+Unversioned transports use the conservative rule. A reconnect or conflict
+retry rechecks the applicable rule before writing. Explicit transaction
+text passed to `query` remains the author's responsibility.
+
 **12. Two transaction shapes.** `transaction([...])` sends several queries as one request and works over HTTP. `withTransaction((tx) => ...)` is interactive, commits on success and cancels on failure or interruption. The handle is explicit. Each of its calls requires its own transaction (decision 33), so neither the handle nor a call on it can leave the body. The handle is also revoked when the transaction ends: a call that runs after the body has ended fails with `SurrealUsageError`.
 
 Amended for alpha.8. A native function call cannot be scoped to an interactive transaction on the tested 3.3.5 and 4.0.2 servers. On both, and on 4.2.0-nightly+20261212.a143c72, the operation read the committed row instead of the staged one and its write remained after cancellation. For that reason `run` belongs to `Session` and `PromiseSession`, outside the common queryable interfaces. Both APIs refuse an old untyped transaction call before sending it. A caller who needs a function inside the transaction explicitly executes a bound query or typed statement on the handle. Reconsider native transaction calls only when a server can demonstrate both read-your-writes and rollback.

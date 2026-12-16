@@ -371,6 +371,35 @@ The query returns one result per statement. Decode each consumed result or use `
 
 ## Transactions
 
+### Early exits in a batch from alpha.14
+
+On 3.3.5 a `RETURN` inside a branch can commit the writes that precede it
+and skip the rest. An earlier SDK can report success with fewer results
+than expected. Check stored state independently before resubmitting
+a write after a short reply.
+
+For a value, write `IF $ready { 1 } ELSE { 0 }`. To reject the whole
+transaction, use `THROW`. A write output clause such as `UPDATE job:one
+SET active = true RETURN AFTER` still returns that write’s result.
+
+On both APIs, `transaction([...])` rejects a detected nonterminal block
+return before sending a batch to an older server. The error is
+`SurrealEncodeError` with the input index. A negotiated 4.x HTTP or
+WebSocket connection keeps the newer nested behavior. A transport
+without a known version uses the conservative check. This can reject a
+branch that would never execute. The check includes a branch in a
+calculation, function argument, projection or filter. Use a branch
+value in a `SELECT` even if the same expression worked on a literal
+input. The existing rule for a top-level
+`RETURN` before more work applies on every version.
+
+The SDK checks statement boundaries. It cannot establish the meaning
+of every expression in authored SurrealQL. A raw `query` that supplies
+its own `BEGIN` and `COMMIT` follows the server’s rules. Test that text
+on the actual deployment version.
+
+### Interactive transactions
+
 ```ts
 // Effect
 yield* db.withTransaction(

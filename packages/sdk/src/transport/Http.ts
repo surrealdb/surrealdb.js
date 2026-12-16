@@ -51,6 +51,7 @@ import {
     SurrealUnsupportedVersionError,
     type SurrealUsageError,
 } from "../errors.ts";
+import { type BatchTransport, batchVersion } from "../internal/batch.ts";
 import { exactBuffer } from "../internal/bytes.ts";
 import type { RpcRequest } from "../internal/calls.ts";
 import { leftOf, renewingStream } from "../internal/endpoint-renewal.ts";
@@ -111,7 +112,6 @@ import {
     type RequestFailure,
     type Restored,
     SurrealTransport,
-    type TransportShape,
 } from "./Transport.ts";
 
 /** The `fetch` the transport calls. The global one by default. */
@@ -862,7 +862,8 @@ export const layer = (url: HttpUrl, options: HttpOptions = {}): HttpTransportLay
                     requestTimeout: options.requestTimeout,
                 }),
             };
-            const transport: TransportShape = {
+            const transport: BatchTransport = {
+                [batchVersion]: () => version,
                 connection: id,
                 request,
                 copy: http.copy,

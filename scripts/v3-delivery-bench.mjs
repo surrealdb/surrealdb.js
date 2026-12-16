@@ -9,14 +9,14 @@ import { join, resolve } from "node:path";
 const read = (path) => JSON.parse(fs.readFileSync(path, "utf8"));
 assert.equal(
     read("packages/sdk/package.json").version,
-    "3.0.0-alpha.13",
+    "3.0.0-alpha.14",
     "Refresh the release benchmark and its pinned comparator",
 );
 assert.equal(process.version, "v22.19.0");
-const ref = "3dd05f0ee5213547e0da20e12836601f2d5c667d";
+const ref = "618fa3fa109f488b640b763e2f9f23a55ec6890a";
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const old = {
-    "package.json": "92675466f19c6de4b208bd150c2901e3d774d6b7fe2e58bc61590c4666c29b4b",
+    "package.json": "afd42b2f4db48ebdf31d6973effe86214f187544a4a4efd1dc234d0411ef334c",
     "dist/index.mjs": "1603e7c8ef79286fed3c5ec8f920938595a22ccdcbb62603b3c6f1f28cd44997",
     "dist/promise.mjs": "a8fc72ab517d9463c4e16975c00bd53987a15d6bd649a97410c2a13fa3d65633",
 };
@@ -117,7 +117,7 @@ try {
         "Queue measures accept to answer. Wait includes reconnect and a held dial of 2 ms. Reconnect measures accept to observed connected. Abort measures interruption to settlement.",
         "Each process verified exact frames, 984 retries, 1969 commits including one applied without an answer, 1968 cancels and no open sockets, remaining listeners or transactions.",
         "",
-        "| Path.width.metric | alpha.12 | alpha.13 | Paired % | Interval % | Limit % | Evidence |",
+        "| Path.width.metric | alpha.13 | alpha.14 | Paired % | Interval % | Limit % | Evidence |",
         "|---|---:|---:|---:|---|---:|---|",
     ];
     for (const key of Object.keys(pairs[0][0])) {

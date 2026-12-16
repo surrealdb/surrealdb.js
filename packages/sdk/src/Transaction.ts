@@ -33,10 +33,12 @@ import {
     SurrealUsageError,
     type TransactionConflict,
 } from "./errors.ts";
+import { type BatchCall, type BatchTransport, batchCheck, batchVersion } from "./internal/batch.ts";
+import { isVersionSupported } from "./internal/version.ts";
 import type { Queryable } from "./Query.ts";
 import { CurrentRequestTimeout, limitOf } from "./RequestTimeout.ts";
 import type { Route } from "./Route.ts";
-import { controlIn, leadingKeywords } from "./statements.ts";
+import { controlIn, leadingKeywords, transactionKeywords } from "./statements.ts";
 import { annotate, operation } from "./telemetry.ts";
 import type {
     Call,
@@ -298,27 +300,44 @@ const wrapped = (queries: ReadonlyArray<string | BoundQuery>): BoundQuery =>
  * Why a batch was refused before it was sent: a query of it, at `index`, holds a `RETURN`
  * (ruling 13, as 2.2.2's `assertTransactionSafe` refused it, `sdk/src/internal/compose-queries.ts`).
  *
- * - `return-before-end`: another statement follows it, in its query or a later one. Inside a
- *   transaction a `RETURN` ends it: the statements after it are skipped, and it still commits.
+ * - `return-before-end`: another statement follows it, in its query or a later one. On 3.3.5
+ *   a `RETURN` can end the transaction and commit without running later statements.
  * - `return-replaces-results`: before SurrealDB 3.0 a `RETURN` replaces the results of the
  *   statements before it, so what is left cannot be matched to the queries. Refused even last.
  *
- * A `RETURN` nested in a block is not seen, as 2.2.2 did not see it.
+ * On servers without a known 4.x handshake, an escaping block return can also end a batch.
  */
 export interface ReturnInBatch {
     readonly reason: "return-before-end" | "return-replaces-results";
     readonly index: number;
 }
 
+type ReturnMode = "replace" | "early" | "value";
+
+// A transport without a negotiated version retains the conservative statement check.
+// Top-level RETURN tests alone do not establish nested block behavior.
+const returnMode = (transport: BatchTransport): ReturnMode => {
+    if (!transport.supports("transactions")) return "replace";
+    const version = transport[batchVersion]?.();
+    return version !== undefined && isVersionSupported(version, "4.0.0") ? "value" : "early";
+};
+
+const refusal = (
+    texts: ReadonlyArray<string>,
+    mode: ReturnMode,
+): SurrealEncodeError | undefined => {
+    const cause = returnIn(texts, mode);
+    return cause === undefined
+        ? undefined
+        : new SurrealEncodeError({ path: `queries[${cause.index}]`, cause });
+};
+
 /** The first `RETURN` of `queries` that the batch cannot run as the caller wrote it. */
-const returnIn = (
-    queries: ReadonlyArray<string>,
-    replacesResults: boolean,
-): ReturnInBatch | undefined => {
+const returnIn = (queries: ReadonlyArray<string>, mode: ReturnMode): ReturnInBatch | undefined => {
     let returned: number | undefined;
     for (const [index, query] of queries.entries()) {
-        for (const keyword of leadingKeywords(query)) {
-            if (keyword === "RETURN" && replacesResults) {
+        for (const keyword of (mode === "value" ? leadingKeywords : transactionKeywords)(query)) {
+            if (keyword === "RETURN" && mode === "replace") {
                 return Object.freeze({ reason: "return-replaces-results", index });
             }
             if (returned !== undefined) {
@@ -344,7 +363,7 @@ const returnIn = (
  * before anything is sent, with `SurrealEncodeError` whose cause is a `TransactionControl`: a
  * `COMMIT` among the queries would apply what came before it, and a failure or a repeat after it
  * would not undo that. This is the one reading of SurrealQL text the SDK makes, as 2.2.2 made it
- * (decision 11): the leading keyword of each statement, past comments, strings and blocks
+ * (decision 11): statement heads, including block returns that can end the batch
  * (`statements.ts`).
  */
 export const transactionOn =
@@ -366,16 +385,22 @@ export const transactionOn =
             yield* route.admit;
             // Before 3.0, the version that gates interactive transactions, a `RETURN` replaces
             // the results before it (ruling 13).
-            const returned = returnIn(texts, !route.transport.supports("transactions"));
-            if (returned !== undefined) {
-                return yield* Effect.fail(
-                    new SurrealEncodeError({ path: `queries[${returned.index}]`, cause: returned }),
-                );
-            }
+            const admitted = returnMode(route.transport);
+            const returned = refusal(texts, admitted);
+            if (returned !== undefined) return yield* Effect.fail(returned);
+            // A reconnect may change how the server treats a RETURN between admission
+            // and a write, including a conflict retry. Re-scan only on a change.
+            const check = () => {
+                const current = returnMode(route.transport);
+                return current === admitted ? undefined : refusal(texts, current);
+            };
             const { query, bindings } = yield* render(wrapped(queries));
             const once = Effect.gen(function* () {
                 yield* route.admit;
-                const call: Call = {
+                const changed = check();
+                if (changed !== undefined) return yield* Effect.fail(changed);
+                const call: BatchCall = {
+                    [batchCheck]: check,
                     method: "query",
                     params: [query, bindings],
                     ...sessionOf(route),

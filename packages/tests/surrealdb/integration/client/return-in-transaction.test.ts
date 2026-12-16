@@ -7,12 +7,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { RecordId, Surreal } from "surrealdb";
+import { RecordId, Surreal, SurrealEncodeError } from "surrealdb";
 import { codecServer, over } from "../codec/server.ts";
-import { gatedBy, returnIsAValue } from "../server-version.ts";
+import { gatedBy, returnIsAValue, serverBefore } from "../server-version.ts";
 import { notRunnable } from "../skip.ts";
 
-const { client } = codecServer(2);
+const { client } = codecServer(4);
 
 const transaction = "BEGIN; CREATE person:a; RETURN 1; CREATE person:b; COMMIT;";
 
@@ -54,6 +54,56 @@ describe("a RETURN in a transaction written by hand", () => {
             expect(results).toHaveLength(5);
             expect(results[2]).toBe(1);
             expect(people).toEqual([new RecordId("person", "a"), new RecordId("person", "b")]);
+        });
+    }
+});
+
+describe("a batch with a possible nested return before a write", () => {
+    for (const [transport, database] of [
+        ["ws", 3],
+        ["http", 4],
+    ] as const) {
+        test(`${transport} refuses the whole batch on older versions or executes both writes on 4.x`, async () => {
+            const outcome = await over(
+                client(transport, database),
+                Effect.flatMap(Surreal, (db) =>
+                    Effect.gen(function* () {
+                        yield* db.query(
+                            "DEFINE TABLE counter SCHEMALESS; CREATE counter:one SET n = 0",
+                        );
+                        return yield* Effect.match(
+                            db.transaction([
+                                "UPDATE counter:one SET n = 1 RETURN NONE",
+                                "IF true { RETURN 1 }",
+                                "UPDATE counter:one SET n = 2 RETURN NONE",
+                            ]),
+                            { onFailure: (error) => error, onSuccess: (answers) => answers.length },
+                        );
+                    }),
+                ),
+            );
+            // Observe the committed state after closing the writer's connection.
+            const [stored] = await over(
+                client("ws", database),
+                Effect.flatMap(Surreal, (db) => db.query("SELECT VALUE n FROM counter:one")),
+            );
+            if (serverBefore("4.0.0")) {
+                expect(stored).toEqual([0]);
+                expect(outcome).toStrictEqual(
+                    new SurrealEncodeError({
+                        path: "queries[1]",
+                        cause: {
+                            reason: serverBefore("3.0.0")
+                                ? "return-replaces-results"
+                                : "return-before-end",
+                            index: 1,
+                        },
+                    }),
+                );
+            } else {
+                expect(stored).toEqual([2]);
+                expect(outcome).toBe(3);
+            }
         });
     }
 });

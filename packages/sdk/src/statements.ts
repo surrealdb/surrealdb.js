@@ -91,7 +91,33 @@ const skipLine = (source: string, start: number): number => {
  * that does not start with a word, such as `(1 + 2)` or `'text'`, is reported as `""`. An empty
  * statement is not reported.
  */
-export const leadingKeywords = (source: string): ReadonlyArray<string> => {
+export const leadingKeywords = (source: string): ReadonlyArray<string> => scan(source, false);
+
+/**
+ * For batch admission on servers where a statement RETURN can end the transaction.
+ * Report RETURN in place of the enclosing keyword, keeping one result per top-level
+ * statement. A branch may run even though the scanner cannot evaluate its condition.
+ */
+export const transactionKeywords = (source: string): ReadonlyArray<string> => scan(source, true);
+
+// Writes, stored bodies and inner bindings consume their own result.
+// Ordinary operands, call arguments and some SELECT projections and filters
+// propagate a block RETURN. Do not try to predict the query plan here.
+const localResults: ReadonlySet<string> = new Set([
+    "CREATE",
+    "DEFINE",
+    "DELETE",
+    "FUNCTION",
+    "INSERT",
+    "LET",
+    "RELATE",
+    "UPDATE",
+    "UPSERT",
+    "|", // closure parameters
+    "|...|", // closure body
+]);
+
+const scan = (source: string, batch: boolean): ReadonlyArray<string> => {
     const statements: Array<string> = [];
     let current: string | undefined;
     let depth = 0;
@@ -100,8 +126,45 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
     let afterValue = false;
     // Whether the last token is one of `valueKeywords` read as an operator or a clause.
     let afterOperator = false;
-    const begin = (keyword: string) => {
+    let nameFollows = false;
+    // The stack contains only expressions whose result reaches the batch.
+    const parents: Array<{ head: string; open: string; object: boolean }> = [];
+    let possibleKey = false;
+    let head: string | undefined;
+    let branch = false;
+    let pendingReturn = false;
+    const begin = (keyword: string, punctuation?: string) => {
         current ??= keyword;
+        if (!batch || depth !== parents.length) return;
+        const parent = parents[depth - 1];
+        const colon = possibleKey && punctuation === ":" && parent?.open === "{";
+        possibleKey = head === undefined && parent?.open === "{" && punctuation === undefined;
+        if (keyword === "RETURN" && (head === undefined || branch)) pendingReturn = true;
+        const local = head !== undefined && localResults.has(head);
+        if (!local && (punctuation === "{" || punctuation === "(" || punctuation === "[")) {
+            parents.push({ head: head ?? "", open: punctuation, object: false });
+            head = undefined;
+        } else if (colon) {
+            // Only a colon directly after the first token can open an object
+            // value. A record ID in UPDATE person:return is not such a field.
+            parent.object = true;
+            head = undefined;
+        } else if (
+            punctuation === "," &&
+            (!local || head === "|...|") &&
+            (parent?.open === "[" || parent?.open === "(" || parent?.object)
+        ) {
+            head = undefined;
+        } else if (head === "|" && punctuation === "|") {
+            // Only commas after the closing pipe can separate call arguments.
+            head = "|...|";
+        } else if (depth === 0 && head === "LET" && punctuation === "=") {
+            // A top-level binding can propagate RETURN from its right-hand side.
+            head = undefined;
+        } else {
+            head ??= punctuation === "|" ? "|" : keyword;
+        }
+        branch = !local && (keyword === "THEN" || keyword === "ELSE");
     };
     while (i < source.length) {
         const char = source[i] ?? "";
@@ -120,7 +183,17 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
             const end = source.indexOf("*/", i + 2);
             i = end === -1 ? source.length : end + 2;
             continue;
-        } else if (char === "/" && !afterValue) {
+        }
+        // Comments and whitespace do not separate a parameter or field from
+        // its name. After $return or .return a slash divides, even in a block.
+        const name = nameFollows;
+        nameFollows = char === "$" || char === ".";
+        if (pendingReturn) {
+            // The first key of an object can be named return, even before a comment.
+            if (char !== ":") current = "RETURN";
+            pendingReturn = false;
+        }
+        if (char === "/" && !afterValue) {
             begin("");
             i = skipQuoted(source, i, "/");
             afterValue = true;
@@ -135,34 +208,47 @@ export const leadingKeywords = (source: string): ReadonlyArray<string> => {
         } else if (char === ";" && depth === 0) {
             if (current !== undefined) statements.push(current);
             current = undefined;
+            head = undefined;
+            possibleKey = false;
+            branch = false;
             i += 1;
             afterValue = false;
         } else if (char === "{" || char === "(" || char === "[") {
-            begin("");
+            begin("", char);
             depth += 1;
             i += 1;
             afterValue = false;
         } else if (char === "}" || char === ")" || char === "]") {
+            if (depth > 0 && depth === parents.length) head = parents.pop()?.head;
+            possibleKey = false;
+            branch = false;
             depth = Math.max(0, depth - 1);
             i += 1;
             afterValue = true;
+        } else if (char === ";" && depth === parents.length) {
+            head = undefined;
+            possibleKey = false;
+            branch = false;
+            i += 1;
+            afterValue = false;
         } else if (wordPart.test(char)) {
             const start = i;
             while (i < source.length && wordPart.test(source[i] ?? "")) i += 1;
             const word = source.slice(start, i).toUpperCase();
-            begin(wordStart.test(char) ? word : "");
+            begin(!name && wordStart.test(char) ? word : "");
             // A value follows `IF`, `RETURN` and `THROW` wherever they stand. Any other of the
             // words does so only as an operator or a clause: after a value, or after another of
             // them, as in `NOT IN`. Where a value goes it is a name, as the server reads
             // `RETURN AND / 2`, and a `/` after it divides.
             const operator: boolean =
-                prefixKeywords.has(word) ||
-                (valueKeywords.has(word) && (afterValue || afterOperator));
+                !name &&
+                (prefixKeywords.has(word) ||
+                    (valueKeywords.has(word) && (afterValue || afterOperator)));
             afterOperator = operator && !prefixKeywords.has(word);
             afterValue = !operator;
             continue;
         } else {
-            begin("");
+            begin("", char);
             i += 1;
             afterValue = false;
         }

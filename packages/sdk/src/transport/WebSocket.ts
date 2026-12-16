@@ -92,6 +92,12 @@ import {
     type SurrealUsageError,
 } from "../errors.ts";
 import {
+    type BatchCall,
+    type BatchTransport,
+    batchCheck,
+    batchVersion,
+} from "../internal/batch.ts";
+import {
     awaitEnding,
     type CallError,
     type HandshakeCallError,
@@ -1657,12 +1663,19 @@ const contextOf = (opened: WebSocketConnection) => {
             ...(made.timeout === undefined ? {} : { timeout: made.timeout }),
             ...(compensate === undefined ? {} : { compensate }),
         };
+        const batch: BatchCall = made;
+        const check = batch[batchCheck];
+        if (check !== undefined) {
+            const session = "recheck" in made ? made.recheck : undefined;
+            return opened.request(sent, { ...extra, recheck: () => session?.() ?? check() });
+        }
         return "recheck" in made
             ? opened.request(sent, { recheck: made.recheck, ...extra })
             : opened.request(sent, extra);
     }
 
-    const transport: TransportShape = {
+    const transport: BatchTransport = {
+        [batchVersion]: opened.version,
         connection: id,
         request,
         supports: opened.supports,

@@ -96,6 +96,19 @@ original bytes. Only the manifest and mutation digests changed in the
 ledger. The 613 other runtime witnesses and 322 type witnesses retain
 their earlier mutation evidence.
 
+## Alpha.14 candidate refresh
+
+The batch correction and release manifest changed seven indexed files.
+Each of the affected 62 runtime and 16 type checks passed before its
+control, detected the controlled change at the indexed line and column,
+and passed after restoration. These cover 63 row identities and 59
+distinct source changes. No expected diagnostic code or assertion
+location moved. The other 552 runtime and 306 type checks retain
+their previous evidence. The [transaction tests](TRACE.md) also check
+nested returns and read back committed state on a fresh connection.
+After adding expressions and projections, the one indexed scanner
+control failed again at its expected assertion and passed on restoration.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.
