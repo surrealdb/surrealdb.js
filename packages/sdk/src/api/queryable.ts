@@ -250,7 +250,7 @@ export abstract class SurrealQueryable {
      * re-establish it on reconnection.
      *
      * The first iterator or callback receives buffered notifications in arrival order. If a
-     * pre-attachment buffer overflows, iteration fails with `LiveQueryOverflowError` and
+     * pre-attachment buffer overflows, iteration fails with `LiveOverflowError` and
      * callback subscriptions report it through their error handler or the connection error event.
      *
      * When called on a view made with `withSignal()`, the live query is killed on the server when the
@@ -676,7 +676,12 @@ export abstract class SurrealQueryable {
     run<T>(name: string, args?: unknown[]): RunPromise<T>;
 
     /**
-     * Run a SurrealML function with the specified version and return the result
+     * Run a SurrealQL function at a specific version and return the result
+     *
+     * The version selects the version of the function to run, for example of a
+     * `silo::` package function, or of a SurrealML model on a server before
+     * SurrealDB 4.0. SurrealDB 4.0 removed SurrealML, so `ml::` functions work
+     * only against a server on SurrealDB 3.x or earlier.
      *
      * @param name The full name of the function to run
      * @param version The version of the function to use

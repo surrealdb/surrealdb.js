@@ -1,6 +1,6 @@
 import { Duration, Uuid } from "@surrealdb/sqon";
 import type { ApiRequest } from "../api/api";
-import { LiveQueryOverflowError, LiveSubscriptionError } from "../errors";
+import { LiveOverflowError, LiveSubscriptionError } from "../errors";
 import type { Feature } from "../internal/feature";
 import { relayIterable } from "../internal/relay";
 import type { ApiResponse } from "../query/api";
@@ -548,7 +548,7 @@ export class DiagnosticsEngine implements SurrealEngine {
                 }
             },
             overflow: (limit, serverKilled) => {
-                failure = new LiveQueryOverflowError(id, limit);
+                failure = new LiveOverflowError(limit);
                 subscriber.overflow(limit, serverKilled);
             },
             error: (error) => {

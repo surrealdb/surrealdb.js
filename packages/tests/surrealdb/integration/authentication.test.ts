@@ -7,6 +7,7 @@ import {
     ServerError,
     SurrealError,
     surql,
+    type Tokens,
 } from "surrealdb";
 import {
     createAuth,
@@ -300,17 +301,15 @@ describe.skipIf(!isRemote || !is3x)("bearer access", async () => {
         "revoke the refresh token of a session, and of those forked from it",
         async () => {
             const surreal = await createSurreal();
-            await surreal.signup({
+            const { access } = await surreal.signup({
                 access: "user_with_refresh",
                 variables: { id: 126 },
             });
 
             const forked = await surreal.forkSession();
-            const announced: Array<{ access?: string; refresh?: string } | null> = [];
+            const announced: (Tokens | null)[] = [];
 
             forked.subscribe("auth", (tokens) => announced.push(tokens));
-
-            const access = surreal.accessToken;
 
             await surreal.revoke();
 

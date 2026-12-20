@@ -17,6 +17,7 @@ import {
 import { abortScope, assertTimeout, throwIfAborted } from "../internal/abort";
 import { assertCredential, invokeProvider, parseAuthentication } from "../internal/auth-provider";
 import { backoffDelay } from "../internal/backoff";
+import { awaitConnection } from "../internal/connection-wait";
 import type { Feature } from "../internal/feature";
 import { getSessionFromState } from "../internal/get-session-from-state";
 import { ReconnectContext } from "../internal/reconnect";
@@ -199,6 +200,7 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
             reconnect: new ReconnectContext(options.reconnect),
             retry: RetryContext.mergeOptions(options.retry),
             requestTimeout: options.requestTimeout,
+            requestTimeoutIncludesWait: options.requestTimeoutIncludesWait,
             pingInterval: options.pingInterval,
             pongTimeout: options.pongTimeout,
             rootSession: {
@@ -278,6 +280,21 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     /**
+     * Bounds a caller's auth call's wait for the connection by the request timeout, when
+     * `requestTimeoutIncludesWait` is set. Once written, the call itself is never cut short.
+     */
+    async #readyForCall(): Promise<void> {
+        if (this.requestTimeoutIncludesWait) {
+            await awaitConnection(this, undefined, this.#state?.requestTimeout);
+        }
+    }
+
+    /** Whether the time a query spends waiting for the connection counts towards its limit */
+    public get requestTimeoutIncludesWait(): boolean {
+        return this.#state?.requestTimeoutIncludesWait ?? false;
+    }
+
+    /**
      * The version reported by the server on the most recent (re)connect, or
      * `undefined` before the first connection has been established.
      */
@@ -338,6 +355,8 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     async signup(auth: AccessRecordAuth, session: Session, skipOverride = false): Promise<Tokens> {
+        if (!skipOverride) await this.#readyForCall();
+
         if (!this.#engine || !this.#state) {
             throw new ConnectionUnavailableError();
         }
@@ -354,6 +373,8 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     async signin(auth: AnyAuth, session: Session, skipOverride = false): Promise<Tokens> {
+        if (!skipOverride) await this.#readyForCall();
+
         if (!this.#engine || !this.#state) {
             throw new ConnectionUnavailableError();
         }
@@ -370,6 +391,8 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     async authenticate(token: Token, session: Session, skipOverride = false): Promise<void> {
+        if (!skipOverride) await this.#readyForCall();
+
         if (!this.#engine || !this.#state) {
             throw new ConnectionUnavailableError();
         }
@@ -383,6 +406,8 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
     }
 
     async refresh(tokens: Tokens, session: Session, skipOverride = false): Promise<Tokens> {
+        if (!skipOverride) await this.#readyForCall();
+
         if (!this.#engine || !this.#state) {
             throw new ConnectionUnavailableError();
         }

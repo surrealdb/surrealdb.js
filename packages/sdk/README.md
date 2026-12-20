@@ -750,7 +750,7 @@ before it attached, in order. If the server ended the query, `KILLED` is its fin
 Additional consumers receive new notifications from the point when they attach.
 
 If a pre-attachment buffer exceeds 1,024 notifications, the subscription reports
-`LiveQueryOverflowError` with the `queryId` and `limit`. Read failures surface through async
+`LiveOverflowError` with the `capacity` that was exceeded. Read failures surface through async
 iteration. A callback subscription can provide a second callback to `subscribe(onMessage, onError)`
 or listen for the connection's `error` event. Overflow ends that subscription's delivery.
 If your code registered the query, call `kill()` in a `finally` block to release it.
@@ -993,6 +993,8 @@ They present the credential of the connection like every other request, includin
 
 Over HTTP they can also be run as someone else, like a query, with `.as()`. See [running a call as someone else](#running-a-call-as-someone-else).
 
+`exportModel()` is deprecated, because SurrealDB 4.0 removed SurrealML. It works only against a server on SurrealDB 3.x or earlier, and it will be removed in the next major version.
+
 #### Failed import statements
 
 An import is not transactional: each statement applies on its own, and one which fails does not stop the rest. Over HTTP and WebSocket, SurrealDB 3.1 and later answer an import with the statements which failed, and `import()` rejects with an `ImportError` listing them:
@@ -1167,7 +1169,7 @@ ES modules (`import`) are supported. Node.js builds also expose a CommonJS entry
 
 ### TypeScript
 
-This SDK supports both TypeScript 5 and TypeScript 6. If you are using TypeScript 6, note that the default value for the `types` compiler option changed from auto-discovering all `@types/*` packages to `[]`. You may need to explicitly add the types you depend on in your `tsconfig.json`:
+We recommend TypeScript 7.1. The SDK also supports TypeScript 5, 6, and 7.0. Starting with TypeScript 6, the compiler defaults the `types` option to `[]`. List the ambient types your project uses in `tsconfig.json`:
 
 ```json
 {

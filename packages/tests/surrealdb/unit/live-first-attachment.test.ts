@@ -4,7 +4,7 @@ import {
     type Diagnostic,
     LiveDispatcher,
     type LiveMessage,
-    LiveQueryOverflowError,
+    LiveOverflowError,
     RecordId,
     Surreal,
     Uuid,
@@ -134,7 +134,7 @@ describe("liveOf() first attachment", () => {
 
         const sub = await fake.db.liveOf(fake.id);
         const first = sub[Symbol.asyncIterator]();
-        await expect(first.next()).rejects.toEqual(new LiveQueryOverflowError(fake.id, 1024));
+        await expect(first.next()).rejects.toEqual(new LiveOverflowError(1024));
         expect((await first.next()).done).toBeTrue();
         expect(sub.isAlive).toBeFalse();
         expect(fake.listeners).toBe(0);
@@ -153,7 +153,7 @@ describe("liveOf() first attachment", () => {
 
         for (let n = 0; n < 1025; n++) fake.dispatch(n);
         await expect(delayed[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
-            LiveQueryOverflowError,
+            LiveOverflowError,
         );
 
         expect(fake.listeners).toBe(1);
@@ -198,7 +198,7 @@ describe("liveOf() first attachment", () => {
 
         expect(remove).toHaveBeenCalledTimes(1);
         await expect(sub[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
-            LiveQueryOverflowError,
+            LiveOverflowError,
         );
         controller.abort();
         expect(fake.engine.sent).toEqual([]);
@@ -222,8 +222,8 @@ describe("liveOf() first attachment", () => {
             sub.subscribe(() => received++);
         });
 
-        expect(await withHandler).toBeInstanceOf(LiveQueryOverflowError);
-        expect(await defaultHandler).toBeInstanceOf(LiveQueryOverflowError);
+        expect(await withHandler).toBeInstanceOf(LiveOverflowError);
+        expect(await defaultHandler).toBeInstanceOf(LiveOverflowError);
         expect(received).toBe(0);
         await sub.kill();
     });
@@ -237,20 +237,20 @@ describe("liveOf() first attachment", () => {
         for (let n = 0; n < 1025; n++) fake.dispatch(n);
         const engineOverflow = await fake.db.liveOf(fake.id);
         await expect(engineOverflow[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
-            LiveQueryOverflowError,
+            LiveOverflowError,
         );
 
         const appOverflow = await fake.db.liveOf(fake.id);
         for (let n = 0; n < 1025; n++) fake.dispatch(n);
         await expect(appOverflow[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
-            LiveQueryOverflowError,
+            LiveOverflowError,
         );
 
         expect(results).toHaveLength(2);
 
         for (const result of results) {
             expect(result.success).toBeFalse();
-            expect(result.error).toBeInstanceOf(LiveQueryOverflowError);
+            expect(result.error).toBeInstanceOf(LiveOverflowError);
         }
 
         await appOverflow.kill();
