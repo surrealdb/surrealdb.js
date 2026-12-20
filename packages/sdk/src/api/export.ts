@@ -16,6 +16,8 @@ type ExportResult<T, R extends boolean> = R extends true ? Response : T;
 export class ExportPromise<R extends boolean = false> extends DispatchedPromise<
     ExportResult<string, R>
 > {
+    readonly operation = "export";
+
     #connection: ConnectionController;
     #options: Partial<SqlExportOptions>;
     #raw: boolean;
@@ -173,6 +175,8 @@ export class ExportPromise<R extends boolean = false> extends DispatchedPromise<
 export class ExportModelPromise<R extends boolean = false> extends DispatchedPromise<
     ExportResult<Uint8Array, R>
 > {
+    readonly operation = "exportModel";
+
     #connection: ConnectionController;
     #options: MlExportOptions;
     #raw: boolean;
