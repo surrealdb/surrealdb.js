@@ -31,15 +31,18 @@ async function lives(surreal: Surreal): Promise<string[]> {
 }
 
 /**
- * The live queries left once the kills in flight have landed. A kill is sent when a subscription
- * ends, and the server answers it some time later, more on a busy machine, so a fixed wait races
- * it: this waits for the table to empty, up to five seconds.
+ * The live queries which the server holds for the table, once none are left.
+ *
+ * An aborted signal sends the kill without waiting for its answer, so the server drops the live
+ * query some time after the subscription has ended: SurrealDB 4.0 can take a few hundred
+ * milliseconds. A live query which leaks is never dropped, so after the deadline this returns what
+ * is left for the assertion to fail on.
  */
-async function livesSettled(surreal: Surreal): Promise<string[]> {
+async function livesOnceKilled(surreal: Surreal): Promise<string[]> {
     let left = await lives(surreal);
 
     for (const deadline = Date.now() + 5_000; left.length > 0 && Date.now() < deadline; ) {
-        await Bun.sleep(100);
+        await Bun.sleep(50);
         left = await lives(surreal);
     }
 
@@ -101,7 +104,7 @@ describe.if(SURREAL_PROTOCOL === "ws")(
             await reading;
 
             expect(subscription.isAlive).toBe(false);
-            expect(await livesSettled(surreal)).toEqual([]);
+            expect(await livesOnceKilled(surreal)).toEqual([]);
         });
 
         test("aborting while the credential is being resolved registers nothing, and the connection carries on", async () => {
@@ -130,7 +133,7 @@ describe.if(SURREAL_PROTOCOL === "ws")(
             release(root);
             await Bun.sleep(200);
 
-            expect(await livesSettled(surreal)).toEqual([]);
+            expect(await livesOnceKilled(surreal)).toEqual([]);
             expect(await surreal.query("RETURN 1").collect()).toEqual([1]);
         });
     },
