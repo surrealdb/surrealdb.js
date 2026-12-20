@@ -1,0 +1,11 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        // Resolve `surrealdb` to its published types rather than the workspace source, so the
+        // declarations import it instead of copying it in.
+        "paths": {},
+        // The workspace links `surrealdb` into node_modules; keeping the link's path is what
+        // marks it as a package to import from
+        "preserveSymlinks": true
+    }
+}
