@@ -1,6 +1,6 @@
-# surrealdb
+# @surrealdb/effect
 
-The SurrealDB JavaScript SDK, 3.0: an Effect-native client for remote and embedded SurrealDB.
+The SurrealDB JavaScript SDK, 3.0: an Effect-native client for remote and embedded SurrealDB. The `surrealdb` package is its Promise API.
 
 > This is 3.0, an Effect-native port of the SDK, built on a contributor's fork. It is a proposal: SurrealDB has not reviewed or released it. Coming from 2.x? Read [`MIGRATING.md`](../../MIGRATING.md): it lists every 2.x export and member with its 3.0 form, and what 3.0 does not have yet.
 
@@ -29,10 +29,10 @@ The package has four entries, which share one copy of the client:
 
 | Entry | What it has |
 | --- | --- |
-| `surrealdb` | The Effect API: the `Surreal` service, its layers, the tagged errors, the values |
-| `surrealdb/schema` | Effect Schema codecs and validating constructors of the brands |
-| `surrealdb/promise` | `SurrealClient`: the same operations as Promises and async iterables |
-| `surrealdb/testing` | A scripted transport, for tests that need no server |
+| `@surrealdb/effect` | The Effect API: the `Surreal` service, its layers, the tagged errors, the values |
+| `@surrealdb/effect/schema` | Effect Schema codecs and validating constructors of the brands |
+| `@surrealdb/effect/promise` | `SurrealClient`: the same operations as Promises and async iterables, with plain values. The `surrealdb` package is this entry |
+| `@surrealdb/effect/testing` | A scripted transport, for tests that need no server |
 
 ### The Effect API
 
@@ -40,7 +40,7 @@ Every operation returns an `Effect` or a `Stream`. The client is a service, prov
 
 ```ts
 import * as Effect from "effect/Effect";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 
 const program = Effect.gen(function* () {
     const db = yield* Surreal;
@@ -55,7 +55,7 @@ await Effect.runPromise(
 ### The Promise facade
 
 ```ts
-import { SurrealClient } from "surrealdb/promise";
+import { SurrealClient } from "@surrealdb/effect/promise";
 
 await using db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc");
 console.log(await db.query("RETURN 1"));
@@ -157,8 +157,8 @@ do not provide it. A bounded operation over the Promise facade uses
 `runEffect` on the client that owns the service.
 
 ```ts
-import { BoundQuery, HttpQueryBudget } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+import { BoundQuery, HttpQueryBudget } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 
 const layer = HttpQueryBudget.layer("http://127.0.0.1:8000/rpc");
 const db = await SurrealClient.connect(layer);
@@ -200,7 +200,7 @@ Bind `new Float(2)` to send the SurrealDB float `2f`. A plain `2` still sends an
 
 ```ts
 import * as Effect from "effect/Effect";
-import { CborCodec, Float, Surreal } from "surrealdb";
+import { CborCodec, Float, Surreal } from "@surrealdb/effect";
 
 const codecs = {
     cbor: new CborCodec({ preserveIntegralFloats: true }),
@@ -213,7 +213,7 @@ const query = Effect.flatMap(Surreal, (db) =>
 const program = Effect.provide(query, layer);
 ```
 
-With this option, integral floats including negative zero read back as `Float`. The `surrealdb/schema` entry provides `FloatSchema` for that class and `FloatFromNumber` to construct one from a primitive. Non-integral floats remain primitive numbers, so a general numeric result may need both schemas. Read the number with `value.value` after checking `value instanceof Float`. Fractions, infinities and NaN stay primitive. `ShapedCodec` accepts the same option. The embedded engines use the default codec. Plain JSON loses the numeric kind and `JsonCodec` rejects a `Float` without a custom encoder.
+With this option, integral floats including negative zero read back as `Float`. The `@surrealdb/effect/schema` entry provides `FloatSchema` for that class and `FloatFromNumber` to construct one from a primitive. Non-integral floats remain primitive numbers, so a general numeric result may need both schemas. Read the number with `value.value` after checking `value instanceof Float`. Fractions, infinities and NaN stay primitive. `ShapedCodec` accepts the same option. The embedded engines use the default codec. Plain JSON loses the numeric kind and `JsonCodec` rejects a `Float` without a custom encoder.
 
 ### Exact CBOR strings
 
@@ -298,7 +298,7 @@ const delivery = isSurrealError(error.cause) ? deliveryOf(error.cause) : undefin
 
 ```ts
 import * as Layer from "effect/Layer";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 
 const Live = Surreal.layer().pipe(Layer.provideMerge(NodeEngine.layer({ storage: "memory" })));

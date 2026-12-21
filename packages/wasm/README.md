@@ -78,17 +78,13 @@ persistent storage with `navigator.storage.persist()`.
 
 ```ts
 import { WasmEngine } from "@surrealdb/wasm";
-import { Layer } from "effect";
-import { Database, Namespace, Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+import { SurrealClient } from "surrealdb";
 
-const engine = WasmEngine.layerWorker({ storage: "surrealkv://notes" });
-const live = Surreal.layer({
-    namespace: Namespace("main"),
-    database: Database("main"),
-}).pipe(Layer.provideMerge(engine));
-
-const db = await SurrealClient.connect(live);
+const db = await SurrealClient.connect({
+    engine: WasmEngine.layerWorker({ storage: "surrealkv://notes" }),
+    namespace: "main",
+    database: "main",
+});
 try {
     await db.query("DEFINE TABLE IF NOT EXISTS note SCHEMALESS");
     await db.query("UPSERT note:example SET title = 'Hello'");
@@ -108,7 +104,7 @@ that have already run.
 ```ts
 import { WasmEngine } from "@surrealdb/wasm";
 import { Effect, Layer } from "effect";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 
 const live = Surreal.layer().pipe(
     Layer.provideMerge(WasmEngine.layerLocal({ storage: "memory" })),

@@ -36,6 +36,7 @@ import {
 const Person = Schema.Struct({ id: Schema.instanceOf(RecordId), name: Schema.String });
 const person = new Table("person");
 const credentials = { username: "root", password: Redacted.make("root") };
+const plainCredentials = { username: "root", password: "root" };
 
 // ---- Connecting
 
@@ -48,9 +49,10 @@ const effectConnect = Surreal.layerWebSocket("ws://127.0.0.1:8000/rpc", {
 
 const promiseConnect = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc", {
-        namespace: Namespace("app"),
-        database: Database("main"),
-        auth: () => ({ username: "root", password: Redacted.make("root") }),
+        namespace: "app",
+        database: "main",
+        auth: { username: "root", password: "root" },
+        reconnect: { retryDelay: 1000, retryDelayMultiplier: 1 },
     });
     return await db.version();
 };
@@ -284,9 +286,9 @@ const promiseErrors = async () => {
 const promiseSessions = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
     await using other = await db.newSession({
-        namespace: Namespace("app"),
-        database: Database("b"),
-        auth: () => credentials,
+        namespace: "app",
+        database: "b",
+        auth: plainCredentials,
     });
     await other.set("tenant", "b");
     return await other.query("RETURN $tenant");
@@ -325,9 +327,9 @@ const effectOnSession = Effect.scoped(
 const promiseOnSession = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
     await using other = await db.newSession({
-        namespace: Namespace("app"),
-        database: Database("b"),
-        auth: () => credentials,
+        namespace: "app",
+        database: "b",
+        auth: plainCredentials,
     });
     await other.set("tenant", "b");
     return await other.runEffect(tenantOf);
@@ -346,9 +348,9 @@ const rowsOf = <S>(db: PromiseSession<S>, table: Table, options?: CallOptions) =
 const countOnSession = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
     await using other = await db.newSession({
-        namespace: Namespace("app"),
-        database: Database("b"),
-        auth: () => credentials,
+        namespace: "app",
+        database: "b",
+        auth: plainCredentials,
     });
     return [await rowsOf(db, new Table("person")), await rowsOf(other, new Table("person"))];
 };

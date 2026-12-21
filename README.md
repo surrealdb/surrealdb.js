@@ -109,12 +109,16 @@ await Effect.runPromise(
 
 `Surreal.layerConfig` builds the same layer from Effect `Config`: the address, the namespace, the database and a system user, its password read with `Config.Redacted`, the transport chosen by the address's scheme.
 
-**The Promise API** (`surrealdb`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
+**The Promise API** (`surrealdb`): the same operations as Promises and async iterables, with plain values. A program imports nothing from `effect`: each name, password and token is a string, and `reconnect` takes 2.x's options. A rejection is the same tagged error the core fails with.
 
 ```ts
 import { SurrealClient } from "surrealdb";
 
-const db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc");
+const db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc", {
+    namespace: "app",
+    database: "main",
+    auth: { username: "root", password: "root" },
+});
 console.log(await db.query("RETURN 1"));
 await db.close();
 ```

@@ -24,8 +24,9 @@ The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 | A builder you `await`, such as `db.select(t).where(...).limit(5)` | No builders and no thenables (decision 9). Options go in an object. A clause the options do not have is written in SurrealQL with `surql`, and run with `query` or `execute` |
 | `select<T>()`, `.as(schema)` | `decoder` in the options: an Effect Schema or any Standard Schema. With no decoder the answer is `unknown` (decision 10) |
 | A thrown `ServerError` subclass | A tagged error with a `Surreal` prefix. In the Effect API it is in the error channel, so `Effect.catchTag` handles it. In the facade the Promise rejects with it, and `Failures<typeof p>` names every tag |
-| Plain strings for namespace, database, access, tokens and live ids | Brands: `Namespace("app")`, `Database("main")`, `AccessName(...)`, `AccessToken(Redacted.make(...))`, `LiveQueryId(...)` (decision 29) |
-| A password as a string | `Redacted.make("...")`, so that it never prints |
+| Plain strings for namespace, database, access, tokens and live ids | Effect: brands, `Namespace("app")`, `Database("main")`, `AccessName(...)`, `AccessToken(Redacted.make(...))`, `LiveQueryId(...)` (decision 29). Facade: plain strings, as in 2.x, or the brands |
+| A password as a string | Effect: `Redacted.make("...")`, so that it never prints. Facade: a string, as in 2.x, which the facade makes `Redacted` before the core sees it, or a `Redacted` |
+| Tokens a sign-in answers, as strings | `Redacted` in both APIs, so that they never print. In the facade, `reveal(token)` gives the text where it must leave the program |
 | An operation the engine cannot do throws `UnsupportedFeatureError` | A capability. Over HTTP, `live`, `queryRows`, `withTransaction` and `newSession` do not compile (decision 30) |
 | `package.json#exports`: `import`, `require` and `node` conditions | One `types` and one `default` condition for each entry. ESM only (decision 7): a CommonJS program loads the package with `require` of an ES module, from Node 22.19. No `node` export condition is needed: each value class renders itself for `util.inspect`, as the `node` build of 2.2.2 rendered it |
 | `.signal(abort)` | Effect: interruption. Facade: `{ signal }` in any call's options |
@@ -54,11 +55,14 @@ program.pipe(Effect.provide(layer));
 
 // Promise
 await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc", {
-    namespace: Namespace("app"),
-    database: Database("main"),
-    auth: () => ({ username: "root", password: Redacted.make("root") }),
+    namespace: "app",
+    database: "main",
+    auth: { username: "root", password: "root" },
+    reconnect: { retryDelay: 1000, retryDelayMultiplier: 1 },
 });
 ```
+
+A Promise program imports nothing from `effect`: each name, password, key and token is a string, `reconnect` takes 2.x's `ReconnectOptions`, and `expr` resolves with its query. The `surrealdb` package exports every value of the data model (`RecordId`, `Table`, `DateTime` and the rest), `surql`, the expression helpers and the errors.
 
 An address is typed by its scheme (decision 34). A `string` from configuration goes through `isWebSocketUrl` or `isHttpUrl` first, or the layer reads it itself: `Surreal.layerConfig` reads the address, the namespace, the database and a system user from Effect `Config`, the password with `Config.Redacted`, and builds `layerWebSocket` or `layerHttp` by the address's scheme. An address read as text gives the capabilities both transports have; one read as a WebSocket address, with `Config.schema` of a `wss://` template, gives the WebSocket's:
 
@@ -117,15 +121,15 @@ await using db = await SurrealClient.connect(
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
-| `ConnectOptions.namespace`, `ConnectOptions.database` | `namespace: Namespace(...)`, `database: Database(...)` in the layer's config | The same, in `connect`'s options | done |
-| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked when the session is made, again after a reconnect when its token is no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by default, which renews it; over HTTP also when the server refuses the token with 401. So it must be safe to repeat | `auth`, which also takes a function that returns credentials or a Promise of them | done |
-| `ConnectOptions.reconnect`, `ReconnectOptions.enabled` | `reconnect`, a `Schedule`. `Schedule.recurs(0)` does not reconnect. HTTP has no reconnect, and the option does not compile there | The same, in `connect`'s options | done |
+| `ConnectOptions.namespace`, `ConnectOptions.database` | `namespace: Namespace(...)`, `database: Database(...)` in the layer's config | `namespace: "app"`, `database: "main"` in `connect`'s options | done |
+| `ConnectOptions.authentication` | `auth: Auth.provider(effect)` or `auth: Auth.token(token)`. A provider is asked when the session is made, again after a reconnect when its token is no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by default, which renews it; over HTTP also when the server refuses the token with 401. So it must be safe to repeat | `auth`, as 2.x takes it: credentials, which the session signs in with again whenever it must; a token as a string; or a function that returns either, or a Promise of one. The core's `Auth` also works | done |
+| `ConnectOptions.reconnect`, `ReconnectOptions.enabled` | `reconnect`, a `Schedule`. `Schedule.recurs(0)` does not reconnect. HTTP has no reconnect, and the option does not compile there | `reconnect`, as 2.x takes it: `true`, `false`, or `ReconnectOptions`, each field with 2.x's default. A `Schedule` also works | done |
 | `ConnectOptions.reconnect` under `Surreal.layer` | `Surreal.layer(config)` takes no `reconnect`: the transport's layer reconnects, so give the schedule to `WebSocketTransport.layer(url, { reconnect })`, or use `Surreal.layerWebSocket` | `connect` of a layer built so | done |
-| `ReconnectOptions.attempts` | `Schedule.recurs(n)` | The same | done |
-| `ReconnectOptions.retryDelay`, `retryDelayMultiplier` | `Schedule.exponential(base, factor)` | The same | done |
-| `ReconnectOptions.retryDelayMax` | `Schedule.modifyDelay` | The same | done |
-| `ReconnectOptions.retryDelayJitter` | `Schedule.jittered` | The same | done |
-| `ReconnectOptions.catch` | The schedule's input is the attempt's failure; `Schedule.while` decides | The same | done |
+| `ReconnectOptions.attempts` | `Schedule.recurs(n)` | `reconnect: { attempts }`, as in 2.x: `n` attempts after the first, `-1` for no limit | done |
+| `ReconnectOptions.retryDelay`, `retryDelayMultiplier` | `Schedule.exponential(base, factor)` | `reconnect: { retryDelay, retryDelayMultiplier }`, as in 2.x | done |
+| `ReconnectOptions.retryDelayMax` | `Schedule.modifyDelay` | `reconnect: { retryDelayMax }`, as in 2.x | done |
+| `ReconnectOptions.retryDelayJitter` | `Schedule.jittered` | `reconnect: { retryDelayJitter }`, as in 2.x | done |
+| `ReconnectOptions.catch` | The schedule's input is the attempt's failure; `Schedule.while` decides | `reconnect: { catch }`, as in 2.x: told each failure, and `false` stops the attempts | done |
 | `ConnectOptions.requestTimeout` | `requestTimeout` in the layer's config: `SurrealTimeoutError`, with `sent`. As in 2.2.2, it does not apply to `import`, `export` and `exportModel`, which only `Surreal.withRequestTimeout` bounds | The same; a call's own `timeout` abandons the call and rejects with a `DOMException` named `TimeoutError` | done |
 | `ConnectOptions.pingInterval`, `pongTimeout`, `DriverOptions.pingInterval`, `pongTimeout` | `heartbeat: { interval, timeout }` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
 | `ConnectOptions.versionCheck` | `checkVersion` in the transport's options | The layer form of `connect` | done |
@@ -154,8 +158,8 @@ await using db = await SurrealClient.connect(
 | `SurrealSession#namespace`, `SurrealSession#database` | `session.namespace`, `session.database`: an `Effect` of what the server answered `use`, its defaults included | `await session.namespace()`, `await session.database()` | done |
 | `SurrealSession#set`, `SurrealSession#unset` | `session.set(name, value)`, `session.unset(name)` | `await session.set(name, value)`, `await session.unset(name)` | done |
 | `SurrealSession#parameters` | `session.variables`: an `Effect` of the session's variables, the SDK's own copy (N16) | `await session.variables()` | done |
-| `SurrealSession#signin`, `SurrealSession#signup` | `session.signin(credentials)`, answering `Tokens` that are `Redacted` | `await session.signin(credentials)` | done |
-| `SurrealSession#authenticate` | `session.authenticate(AccessToken(...))` | `await session.authenticate(token)` | done |
+| `SurrealSession#signin`, `SurrealSession#signup` | `session.signin(credentials)`, answering `Tokens` that are `Redacted` | `await session.signin({ username, password })`, with strings, answering the same `Tokens` | done |
+| `SurrealSession#authenticate` | `session.authenticate(AccessToken(...))` | `await session.authenticate(token)`, a string | done |
 | `SurrealSession#authenticate(tokens)`, which exchanged a refresh token and answered `Tokens` | `session.refresh({ access, refresh })`, answering the new `Tokens`; `authenticate` takes an `AccessToken` only | `await session.refresh({ access, refresh })` | done |
 | `SurrealSession#invalidate` | `session.invalidate` | `await session.invalidate()` | done |
 | `SurrealSession#accessToken` | `session.accessToken`, the token the transport holds for the session; `session.tokens` to read and watch the pair | `await session.accessToken()`; `session.tokens()`, `session.tokensChanges()` | done |
@@ -165,7 +169,7 @@ await using db = await SurrealClient.connect(
 | `SurrealSession#withSignal`, `SurrealRequestScope#withSignal` | Interruption | `{ signal }` on each call | removed |
 | `SurrealQueryable#auth` | `auth({ decoder })`: the session's `$auth` record | `await db.auth(options?)` | done |
 
-A new session starts independently. Select both the namespace and the database. On a server requiring sign-in, pass its own provider. The examples use `credentials` for the same local username and Redacted password as the connection example. To inherit the current selection, variables and authentication, use `fork`.
+A new session starts independently. Select both the namespace and the database. On a server requiring sign-in, pass its own provider. The examples use `credentials` for the same local username and password as the connection example: a `Redacted` password in the Effect API, a string in the facade. To inherit the current selection, variables and authentication, use `fork`.
 
 ```ts
 // Effect
@@ -183,7 +187,7 @@ Effect.scoped(
 );
 
 // Promise
-await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b"), auth: () => credentials });
+await using other = await db.newSession({ namespace: "app", database: "b", auth: credentials });
 await other.set("tenant", "b");
 await other.query("RETURN $tenant");
 ```
@@ -208,7 +212,7 @@ Effect.scoped(
 );
 
 // Promise
-await using other = await db.newSession({ namespace: Namespace("app"), database: Database("b"), auth: () => credentials });
+await using other = await db.newSession({ namespace: "app", database: "b", auth: credentials });
 await other.set("tenant", "b");
 await other.runEffect(tenantOf);
 ```
@@ -485,7 +489,7 @@ for await (const event of live) {
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
 | `SurrealQueryable#live` | `live(what, { decoder, buffer, restart })`, in a `Scope`; needs `Capability.Live` | `await db.live(what, options)`, a `LiveSubscription` | done |
-| `SurrealQueryable#liveOf` | `liveOf(LiveQueryId(...), options)`; never restarted | `await db.liveOf(id, options)` | done |
+| `SurrealQueryable#liveOf` | `liveOf(LiveQueryId(...), options)`; never restarted | `await db.liveOf(id, options)`, the id a string | done |
 | `ManagedLivePromise#fetch` | `live(what, { fetch: ["friend", "friend.owner"] })`: each name a field path, its parts split at `.`, each a name written as an escaped identifier, a name already delimited, or `*`, with any of `[n]`, `[*]` and `[$]` after it; any other name fails `live` with `SurrealEncodeError` before anything is sent. 2.2.2 wrote `FETCH type::fields($names)`, which a SurrealDB 4.x server refuses in a live query; 3.0's form works on every supported server | `await db.live(what, { fetch })` | done |
 | `LiveSubscription#Symbol.asyncIterator`, and the same of `Managed…` and `Unmanaged…` | `handle.events`, a `Stream` of `LiveEvent` | `for await (const event of live)` | done |
 | `LiveSubscription#id`, and the same of `Managed…` and `Unmanaged…` | `handle.id.current`; `handle.id.changes` to watch | `live.id()`; `live.ids()` to watch | done |
@@ -584,7 +588,7 @@ The value classes and the codecs come from `@surrealdb/sqon`, and the core re-ex
 | `surql` | `surql`: each value is a binding, and a `BoundQuery` inside it is spliced in | The same | done |
 | `BoundQuery` | `BoundQuery`, an immutable value | The same | done |
 | `mergeBindings` | `mergeBindings(target, source)`, an `Effect` of the merged bindings that fails with `SurrealEncodeError` on a name both hold; it no longer changes `target` | The same | done |
-| `expr` | `expr(expression)`, an `Effect` of a `BoundQuery` that fails with `SurrealExpressionError` | `await db.runEffect(expr(expression))` | done |
+| `expr` | `expr(expression)`, an `Effect` of a `BoundQuery` that fails with `SurrealExpressionError` | `await expr(expression)`, a Promise of the `BoundQuery` that rejects with `SurrealExpressionError` | done |
 | `raw` | `raw(text)` | The same | done |
 | `eq`, `eeq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `containsAny`, `containsAll`, `containsNone`, `inside`, `outside`, `intersects`, `matches`, `knn`, `between`, `and`, `or`, `not` | The same names | The same | done |
 | `escapeIdent`, `escapeNumber`, `escapeIdPart`, `escapeRangeBound` | Re-exported from `@surrealdb/sqon`. `escapeNumber`, `escapeIdPart` and `escapeRangeBound` follow the server's key rules: a string key that begins with a digit or is a keyword is bare, as the server prints it (`t:8pkgf59qqokxbqjtured`, `t:select`), where 2.x delimited it, but for a `d`, `s`, `u` or `r`, alone or after digits (`t:⟨d⟩`, `t:⟨1d⟩`), which 2.x servers misread inside `r"…"` | The same | done |

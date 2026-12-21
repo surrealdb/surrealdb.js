@@ -65,8 +65,8 @@ build fails with `SurrealConnectError` and leaves the first receipt intact.
 ```ts
 import { ownedNodeStorage } from "@surrealdb/node";
 import { Effect, Exit, Layer, Scope } from "effect";
-import { Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+import { Surreal } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 
 const scope = await Effect.runPromise(Scope.make());
 try {
@@ -92,7 +92,7 @@ try {
 ```ts
 import { ownedNodeStorage } from "@surrealdb/node";
 import { Effect, Layer } from "effect";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 
 const program = Effect.gen(function* () {
     const owner = yield* ownedNodeStorage({ storage: "surrealkv://demo" });
@@ -120,8 +120,8 @@ acquisition settles.
 ```ts
 import { ownedNodeStorage } from "@surrealdb/node";
 import { Effect, Layer, Scope } from "effect";
-import { Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+import { Surreal } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 
 async function connect(startup: Scope.Scope, observer: Scope.Scope) {
     const owner = await Effect.runPromise(
