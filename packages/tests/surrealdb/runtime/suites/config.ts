@@ -22,7 +22,7 @@ const paths = (): ReadonlyArray<{ readonly find: RegExp; readonly replacement: s
     const text = readFileSync(join(root, "tsconfig.json"), "utf8");
     const block = /"paths":\s*\{([^}]*)\}/.exec(text)?.[1] ?? "";
     return [...block.matchAll(/"([^"]+)":\s*\["([^"]+)"\]/g)].map(([, name = "", path = ""]) => ({
-        find: new RegExp(`^${name.replace(/[/.]/g, "\\$&")}$`),
+        find: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
         replacement: join(root, path, "index.ts"),
     }));
 };
