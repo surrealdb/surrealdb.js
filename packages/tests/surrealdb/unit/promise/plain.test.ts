@@ -5,10 +5,23 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { BoundQuery, SurrealConnectError, SurrealExpressionError } from "@surrealdb/effect";
+import {
+    AccessToken,
+    Auth,
+    BoundQuery,
+    Surreal,
+    SurrealConnectError,
+    SurrealEncodeError,
+    SurrealExpressionError,
+    SurrealQueryError,
+    type TransactionConflict,
+} from "@surrealdb/effect";
 import * as Facade from "@surrealdb/effect/promise";
 import * as TestTransport from "@surrealdb/effect/testing";
-import { Effect, Redacted } from "effect";
+import { Effect, Fiber, Layer, Redacted, type Schedule } from "effect";
+import * as Clock from "effect/Clock";
+import * as TestClock from "effect/testing/TestClock";
+import { reconnectOf, retryConflictsOf } from "../../../../sdk/src/promise/plain.ts";
 import { fakeServer } from "../transport/fake-server.ts";
 import { reason } from "./support.ts";
 
@@ -122,6 +135,42 @@ describe("names, secrets and tokens", () => {
         expect(methods(byToken.calls)).toEqual(["authenticate"]);
     });
 
+    test("the core's Auth passes through as it is", async () => {
+        const byToken = recording();
+        const byProvider = recording();
+        await using _a = await Facade.SurrealClient.connect({
+            engine: byToken.engine,
+            auth: Auth.token(AccessToken(Redacted.make("an.access.token"))),
+        });
+        await using _b = await Facade.SurrealClient.connect({
+            engine: byProvider.engine,
+            auth: Auth.provider(
+                Effect.succeed({ username: "root", password: Redacted.make("secret") }),
+            ),
+        });
+        expect(methods(byToken.calls)).toEqual(["authenticate"]);
+        expect(JSON.stringify(revealed(byToken.calls[0]?.params))).toContain("an.access.token");
+        expect(methods(byProvider.calls)).toEqual(["signin"]);
+        expect(JSON.stringify(revealed(byProvider.calls[0]?.params))).toContain("secret");
+    });
+
+    test("credentials whose fields are getters of a class are read by name", async () => {
+        class Login {
+            get username() {
+                return "root";
+            }
+            get password() {
+                return "secret";
+            }
+        }
+        const { calls, engine } = recording();
+        await using db = await Facade.SurrealClient.connect({ engine });
+        await db.signin(new Login());
+        const sent = JSON.stringify(revealed(calls[0]?.params));
+        expect(sent).toContain("root");
+        expect(sent).toContain("secret");
+    });
+
     test("a provider's throw fails the start with SurrealAuthResolverError", async () => {
         const { engine } = recording();
         const failure = await reason(
@@ -190,6 +239,133 @@ describe("reconnect options", () => {
     });
 });
 
+/**
+ * The waits, in milliseconds, between the attempts a schedule allows, under the test clock. Each
+ * attempt fails at once, so the waits are the schedule's own.
+ */
+const waits = (schedule: Schedule.Schedule<unknown, unknown>): Promise<ReadonlyArray<number>> =>
+    Effect.runPromise(
+        Effect.provide(
+            Effect.gen(function* () {
+                const times: Array<number> = [];
+                const attempt = Effect.flatMap(Clock.currentTimeMillis, (now) => {
+                    times.push(now);
+                    return Effect.fail(undefined);
+                });
+                const fiber = yield* Effect.forkChild(Effect.retry(attempt, schedule));
+                for (let step = 0; step < 12; step++) yield* TestClock.adjust("25 seconds");
+                yield* Fiber.interrupt(fiber);
+                return times.slice(1).map((time, index) => Math.round(time - (times[index] ?? 0)));
+            }),
+            TestClock.layer(),
+        ),
+    );
+
+/** A schedule the facade made, read with no input but `undefined`, which it never reads. */
+const anyInput = (schedule: object | undefined): Schedule.Schedule<unknown, unknown> => {
+    if (schedule === undefined) throw new Error("no schedule");
+    return schedule as Schedule.Schedule<unknown, unknown>; // type assertion: the facade's schedules read no field of their input but `catch`'s, which these do not set
+};
+
+describe("the waits, as 2.2.2 made them", () => {
+    test("reconnect options: from retryDelay × multiplier, doubling, capped, without a limit", async () => {
+        // Twelve steps of 25 seconds: the waits fill them, and no limit ends them.
+        const unlimited = await waits(anyInput(reconnectOf({ retryDelayJitter: 0 })));
+        expect(unlimited.slice(0, 6)).toEqual([2000, 4000, 8000, 16000, 20000, 20000]);
+        expect(unlimited.length).toBeGreaterThan(12);
+        expect(unlimited.every((wait) => wait <= 20_000)).toBe(true);
+        expect(
+            await waits(
+                anyInput(reconnectOf({ retryDelay: 500, retryDelayJitter: 0, attempts: 3 })),
+            ),
+        ).toEqual([1000, 2000, 4000]);
+    });
+
+    test("reconnect options left out keep 2.2.2's jitter of a tenth either way", async () => {
+        const bases = [2000, 4000, 8000, 16000, 20000];
+        const measured = await waits(anyInput(reconnectOf({})));
+        for (const [index, base] of bases.entries()) {
+            expect(measured[index]).toBeGreaterThanOrEqual(base * 0.9 - 1);
+            expect(measured[index]).toBeLessThanOrEqual(Math.min(base * 1.1 + 1, 20_000));
+        }
+    });
+
+    test("retry options: 2.2.2's five attempts after the first, from 200 ms, capped at two seconds", async () => {
+        expect(await waits(anyInput(retryConflictsOf({ retryDelayJitter: 0 })))).toEqual([
+            200, 400, 800, 1600, 2000,
+        ]);
+        expect((await waits(anyInput(retryConflictsOf(true)))).length).toBe(5);
+    });
+
+    test("an attempts of zero or less, but -1, allows none, as 2.2.2 counted it", async () => {
+        expect(retryConflictsOf({ attempts: 0 })).toBeUndefined();
+        expect(retryConflictsOf({ attempts: -5 })).toBeUndefined();
+        expect(retryConflictsOf(false)).toBeUndefined();
+        expect(retryConflictsOf({ enabled: false })).toBeUndefined();
+        expect(await waits(anyInput(reconnectOf({ attempts: -5 })))).toEqual([]);
+    });
+});
+
+describe("transactions repeated after a conflict", () => {
+    const conflict = {
+        status: "ERR",
+        time: "1µs",
+        result: "conflict",
+        kind: "Query",
+        details: { kind: "TransactionConflict" },
+    };
+    const ok = (result: unknown) => ({ status: "OK", time: "1µs", result });
+    /** A server whose batch conflicts the first `conflicts` times it is sent. */
+    const conflicting = (conflicts: number) => {
+        let sent = 0;
+        const layer = Surreal.layer().pipe(
+            Layer.provideMerge(
+                TestTransport.layer({
+                    script: {
+                        query: () =>
+                            Effect.sync(() => {
+                                sent += 1;
+                                return sent <= conflicts
+                                    ? [ok(null), conflict, ok(null)]
+                                    : [ok(null), ok("done"), ok(null)];
+                            }),
+                    },
+                }),
+            ),
+        );
+        return { layer, sent: () => sent };
+    };
+
+    test("retryConflicts: true repeats the batch, as 2.2.2's retry: true did", async () => {
+        const server = conflicting(1);
+        await using db = await Facade.SurrealClient.connect(server.layer);
+        expect(await db.transaction(["UPDATE a"], { retryConflicts: true })).toEqual(["done"]);
+        expect(server.sent()).toBe(2);
+    });
+
+    test("retry options limit the attempts, and the last conflict is the failure", async () => {
+        const server = conflicting(3);
+        await using db = await Facade.SurrealClient.connect(server.layer);
+        const failure = await reason(
+            db.transaction(["UPDATE a"], { retryConflicts: { attempts: 1, retryDelay: 1 } }),
+        );
+        expect(failure).toBeInstanceOf(SurrealQueryError);
+        expect(Facade.isTransactionConflict(failure as TransactionConflict)).toBe(true); // type assertion: the guard is asked of what the batch rejected with
+        expect(server.sent()).toBe(2);
+    });
+
+    test("without retryConflicts, or with false, a conflict is the failure, sent once", async () => {
+        for (const options of [undefined, { retryConflicts: false }] as const) {
+            const server = conflicting(1);
+            await using db = await Facade.SurrealClient.connect(server.layer);
+            expect(await reason(db.transaction(["UPDATE a"], options))).toBeInstanceOf(
+                SurrealQueryError,
+            );
+            expect(server.sent()).toBe(1);
+        }
+    });
+});
+
 describe("expr", () => {
     test("resolves with the query of an expression", async () => {
         const where = await Facade.expr(Facade.and(Facade.eq("age", 36), Facade.gt("score", 10)));
@@ -205,5 +381,23 @@ describe("expr", () => {
             },
         };
         expect(await reason(Facade.expr(broken))).toBeInstanceOf(SurrealExpressionError);
+    });
+
+    test("a query given expr's Promise, not its query, is refused before it is sent", async () => {
+        const sent: Array<unknown> = [];
+        const engine = TestTransport.layer({
+            script: {
+                query: (call) =>
+                    Effect.sync(() => {
+                        sent.push(call.params);
+                        return [];
+                    }),
+            },
+        });
+        await using db = await Facade.SurrealClient.connect({ engine });
+        const where = Facade.expr(Facade.eq("age", 36));
+        const failure = await reason(db.query(Facade.surql`SELECT * FROM person WHERE ${where}`));
+        expect(failure).toBeInstanceOf(SurrealEncodeError);
+        expect(sent).toEqual([]);
     });
 });

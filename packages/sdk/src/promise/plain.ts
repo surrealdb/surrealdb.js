@@ -30,6 +30,7 @@ import {
     type SurrealConfig,
     type SurrealExpressionError,
     type Tokens,
+    type TransactionOptions,
     type Transport,
 } from "@surrealdb/effect";
 import * as Duration from "effect/Duration";
@@ -120,17 +121,30 @@ const refreshTokenOf = (token: RefreshTokenInput): RefreshToken =>
     typeof token === "string" ? RefreshToken(Redacted.make(token)) : token;
 
 /**
- * The core's `Credentials` for those the facade took. Only a password and a key are converted;
- * each name is already its brand's value. The caller's object is not changed.
+ * The core's `Credentials` for those the facade took: a new object, with each field read by its
+ * name, so a field that is a getter of a class is read too. Only a password and a key are
+ * converted; each name is already its brand's value. The caller's object is not changed.
  */
 export const credentialsOf = (credentials: CredentialsInput): Credentials => {
     if ("password" in credentials) {
-        return { ...credentials, password: secretOf(credentials.password) } as Credentials; // type assertion: a name the facade takes as a string is the brand's value at run time
+        const { username, password, access, namespace, database } = credentials;
+        // type assertion: a name the facade takes as a string is the brand's value at run time
+        return {
+            username,
+            password: secretOf(password),
+            access,
+            namespace,
+            database,
+        } as Credentials;
     }
     if ("key" in credentials) {
-        return { ...credentials, key: secretOf(credentials.key) } as Credentials; // type assertion: as above
+        const { access, key, namespace, database } = credentials;
+        // type assertion: as above
+        return { access, key: secretOf(key), namespace, database } as Credentials;
     }
-    return credentials as Credentials; // type assertion: as above
+    const { access, namespace, database, variables } = credentials;
+    // type assertion: as above
+    return { access, namespace, database, variables } as Credentials;
 };
 
 /** The core's `Tokens` for those the facade took. */
@@ -159,8 +173,40 @@ export const isCoreAuth = (auth: object): auth is Auth =>
     "_tag" in auth && (auth._tag === "Token" || auth._tag === "Provider");
 
 // ---------------------------------------------------------------------------------------------
-// Reconnecting
+// Waits: reconnecting, and repeating a transaction
 // ---------------------------------------------------------------------------------------------
+
+/** The fields of 2.2.2's `ReconnectOptions` and `RetryOptions` that make the waits. */
+interface Backoff {
+    readonly attempts: number;
+    readonly retryDelay: number;
+    readonly retryDelayMax: number;
+    readonly retryDelayMultiplier: number;
+    readonly retryDelayJitter: number;
+}
+
+/**
+ * The waits of 2.2.2's `ReconnectContext` and `RetryContext`, as a schedule: the wait before
+ * attempt n, counted from 1, is `retryDelay` × `retryDelayMultiplier`ⁿ, moved by up to
+ * `retryDelayJitter` of it either way, then capped at `retryDelayMax`. It allows `attempts`
+ * attempts after the first, or no limit for `-1`; `undefined` when it allows none, as 2.2.2 made
+ * none for any other `attempts` of zero or less.
+ */
+const backoff = (options: Backoff): Schedule.Schedule<Duration.Duration> | undefined => {
+    const { attempts, retryDelay, retryDelayMax, retryDelayMultiplier, retryDelayJitter } = options;
+    if (attempts !== -1 && attempts <= 0) return undefined;
+    const waits = Schedule.exponential(
+        Duration.millis(retryDelay * retryDelayMultiplier),
+        retryDelayMultiplier,
+    ).pipe(
+        Schedule.modifyDelay(({ duration }) =>
+            Effect.map(Random.nextBetween(1 - retryDelayJitter, 1 + retryDelayJitter), (factor) =>
+                Duration.millis(Math.min(Duration.toMillis(duration) * factor, retryDelayMax)),
+            ),
+        ),
+    );
+    return attempts === -1 ? waits : Schedule.upTo(waits, { times: attempts });
+};
 
 /**
  * How the WebSocket reconnects, as 2.2.2's `ReconnectOptions`. Each field left out keeps 2.2.2's
@@ -171,7 +217,10 @@ export const isCoreAuth = (auth: object): auth is Auth =>
 export interface ReconnectOptions {
     /** Reconnect after a connection dropped. `true` by default. */
     readonly enabled?: boolean | undefined;
-    /** How many attempts to make, `-1` (the default) for no limit. */
+    /**
+     * How many attempts to make after the first: `-1` (the default) for no limit, and none for any
+     * other number of zero or less.
+     */
     readonly attempts?: number | undefined;
     /** The base wait, in milliseconds. 1,000 by default. */
     readonly retryDelay?: number | undefined;
@@ -198,35 +247,86 @@ export type ReconnectInput = boolean | ReconnectOptions | ReconnectSchedule;
 
 /**
  * The core's reconnect schedule for what the facade took, or `undefined` for the core's default,
- * which is 2.2.2's.
+ * which is 2.2.2's and the same as `reconnectOf({})`.
  */
 export const reconnectOf = (reconnect: ReconnectInput): ReconnectSchedule | undefined => {
     if (reconnect === true) return undefined;
     if (reconnect === false) return Schedule.recurs(0);
     if (Schedule.isSchedule(reconnect)) return reconnect;
     const options: ReconnectOptions = reconnect;
-    const attempts = options.attempts ?? -1;
-    if (options.enabled === false || attempts === 0) return Schedule.recurs(0);
-    const retryDelay = options.retryDelay ?? 1_000;
-    const multiplier = options.retryDelayMultiplier ?? 2;
-    const longest = options.retryDelayMax ?? 20_000;
-    const jitter = options.retryDelayJitter ?? 0.1;
-    const waits = Schedule.exponential(Duration.millis(retryDelay * multiplier), multiplier).pipe(
-        Schedule.modifyDelay(({ duration }) =>
-            Effect.map(Random.nextBetween(1 - jitter, 1 + jitter), (factor) =>
-                Duration.millis(Math.min(Duration.toMillis(duration) * factor, longest)),
-            ),
-        ),
-    );
-    const limited = attempts > 0 ? Schedule.upTo(waits, { times: attempts }) : waits;
+    if (options.enabled === false) return Schedule.recurs(0);
+    const waits = backoff({
+        attempts: options.attempts ?? -1,
+        retryDelay: options.retryDelay ?? 1_000,
+        retryDelayMax: options.retryDelayMax ?? 20_000,
+        retryDelayMultiplier: options.retryDelayMultiplier ?? 2,
+        retryDelayJitter: options.retryDelayJitter ?? 0.1,
+    });
+    if (waits === undefined) return Schedule.recurs(0);
     const keep = options.catch;
-    if (keep === undefined) return limited;
+    if (keep === undefined) return waits;
     return Schedule.while(
-        limited,
+        waits,
         ({ input }: Schedule.Metadata<Duration.Duration, Transport.ReadyFailure | undefined>) =>
             input === undefined || keep(input),
     );
 };
+
+/**
+ * How a transaction is repeated after a conflict, as 2.2.2's `RetryOptions`. Each field left out
+ * keeps 2.2.2's default: at most five attempts after the first, the wait before attempt n, counted
+ * from 1, `retryDelay` × `retryDelayMultiplier`ⁿ, moved by up to `retryDelayJitter` either way and
+ * capped at `retryDelayMax`. Only a conflict is repeated, as the core repeats it (decision 37).
+ */
+export interface RetryOptions {
+    /** Repeat a transaction after a conflict. `true` by default, when options are given. */
+    readonly enabled?: boolean | undefined;
+    /**
+     * How many attempts to make after the first: 5 by default, `-1` for no limit, and none for any
+     * other number of zero or less.
+     */
+    readonly attempts?: number | undefined;
+    /** The base wait, in milliseconds. 100 by default. */
+    readonly retryDelay?: number | undefined;
+    /** The longest wait, in milliseconds, jitter included. 2,000 by default. */
+    readonly retryDelayMax?: number | undefined;
+    /** What each wait is multiplied by. 2 by default. */
+    readonly retryDelayMultiplier?: number | undefined;
+    /** How far each wait is moved at random, as a fraction of it. 0.1 by default. */
+    readonly retryDelayJitter?: number | undefined;
+}
+
+type ConflictSchedule = NonNullable<TransactionOptions["retryConflicts"]>;
+
+/**
+ * How a transaction is repeated after a conflict, as the facade takes it: `true` for 2.2.2's
+ * policy, `false` for never, the options of 2.2.2, or the core's schedule.
+ */
+export type RetryInput = boolean | RetryOptions | ConflictSchedule;
+
+/** The core's schedule of conflicts for what the facade took, or `undefined` for none. */
+export const retryConflictsOf = (retry: RetryInput | undefined): ConflictSchedule | undefined => {
+    if (retry === undefined || retry === false) return undefined;
+    if (Schedule.isSchedule(retry)) return retry;
+    const options: RetryOptions = retry === true ? {} : retry;
+    if (options.enabled === false) return undefined;
+    return backoff({
+        attempts: options.attempts ?? 5,
+        retryDelay: options.retryDelay ?? 100,
+        retryDelayMax: options.retryDelayMax ?? 2_000,
+        retryDelayMultiplier: options.retryDelayMultiplier ?? 2,
+        retryDelayJitter: options.retryDelayJitter ?? 0.1,
+    });
+};
+
+/** A transaction's options, as the facade takes them. */
+export interface PromiseTransactionOptions {
+    /**
+     * Repeat the transaction after a conflict: `true` for 2.2.2's policy, `false` (the default)
+     * for never, 2.2.2's `RetryOptions`, or an Effect `Schedule` of conflicts.
+     */
+    readonly retryConflicts?: RetryInput | undefined;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Expressions

@@ -134,7 +134,7 @@ await using db = await SurrealClient.connect(
 | `ConnectOptions.pingInterval`, `pongTimeout`, `DriverOptions.pingInterval`, `pongTimeout` | `heartbeat: { interval, timeout }` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
 | `ConnectOptions.versionCheck` | `checkVersion` in the transport's options | The layer form of `connect` | done |
 | `ConnectOptions.invalidateOnExpiry`, `ConnectOptions.expiryMargin` | `invalidateOnExpiry` and `expiryMargin`, a `Duration.Input`, in the layer's config: a session is renewed, or invalidated, that long before its access token expires, and a restore after a reconnect reads them as 2.2.2's did. Over `Surreal.layer` they are also the WebSocket transport's own options | The same, in the options of `connect` | done |
-| `ConnectOptions.retry`, `RetryOptions.*` | `Effect.retry` around the call, with a `Schedule`. A conflict is repeated for an atomic unit only: `retryConflicts` (decision 37) | `retryConflicts` on `transaction` and `withTransaction`; a loop of the caller's own otherwise | removed |
+| `ConnectOptions.retry`, `RetryOptions.*` | `Effect.retry` around the call, with a `Schedule`. A conflict is repeated for an atomic unit only: `retryConflicts` (decision 37) | `retryConflicts` on `transaction` and `withTransaction`, which takes `true`, `false` or 2.x's `RetryOptions` (but `retryable`: only a conflict is repeated); a loop of the caller's own otherwise | removed |
 | `DriverOptions.websocketImpl` | `dial` in `WebSocketTransport.layer`'s options | The layer form of `connect` | done |
 | `DriverOptions.fetchImpl`, `FetchOptions.*` | `fetch` in `HttpTransport.layer`'s options. Your own `fetch` sets what it needs on each request | The layer form of `connect` | done |
 | `DriverOptions.codecs`, `DriverOptions.shaped` | Supply codec instances in the transport's `codecs` option, including `codecs.shaped` when needed. | Use `transport.codecs` or pass a layer. | done |
@@ -456,7 +456,7 @@ With `retryConflicts`, the body runs again in a new transaction. Enable it only 
 | `SurrealTransaction#cancel` | Removed: the transaction is cancelled when the body fails or is interrupted | Removed: it is cancelled when the body's Promise rejects or the call is aborted | removed |
 | `SurrealTransaction#withSignal`, `TransactionOptions.signal` | Removed: interruption | `{ signal }` | removed |
 | `SurrealSession#transaction`, `SurrealRequestScope#transaction` | `transaction(queries, { retryConflicts })`: one request wrapped in `BEGIN` and `COMMIT`, which works over HTTP | `await db.transaction(queries, options)` | done for the session |
-| `TransactionOptions.retry` | `retryConflicts`, a `Schedule` of conflicts | The same | done |
+| `TransactionOptions.retry` | `retryConflicts`, a `Schedule` of conflicts | `retryConflicts: true`, `false` or 2.x's `RetryOptions`, each field with 2.x's default; a `Schedule` also works | done |
 | `TransactionOptions.requestTimeout` | Apply `Surreal.withRequestTimeout(limit)` to `transaction`, `withTransaction` or a call in its body. This replaces the per-request deadline. Use `Effect.timeout` for a time limit on the whole operation. | Pass `{ requestTimeout: limit }` to `transaction` or `withTransaction`. A separate `timeout` or `signal` can stop waiting earlier. | done |
 | `TransactionOptions.as` | Removed: a call has no identity of its own. Sign a session in as the other identity, `fork` then `signin`, and run `withTransaction` on it; over HTTP, a client of its own with that identity's `auth` | The same, with `fork()` and `signin()` | removed |
 | `isRetryableConflict` | `isTransactionConflict` | `isTransactionConflict` | done |
@@ -711,18 +711,18 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `NotFoundErrorDetail` | `NotFoundDetail` | done |
 | `AlreadyExistsErrorDetail` | `AlreadyExistsDetail` | done |
 | `ConnectionErrorDetail` | `ServerConnectionDetail` | done |
-| `RootAuth` | `Credentials` with `username` and a `Redacted` `password` | done |
-| `NamespaceAuth` | `Credentials` with `username`, a `Redacted` `password` and a `Namespace` | done |
-| `DatabaseAuth` | `Credentials` with `username`, a `Redacted` `password`, a `Namespace` and a `Database` | done |
-| `AccessSystemAuth` | `Credentials` with `username`, a `Redacted` `password` and an `AccessName` `access` | done |
-| `AccessBearerAuth` | `Credentials` with an `AccessName` `access` and a `Redacted` `key` | done |
+| `RootAuth` | `Credentials` with `username` and a `Redacted` `password`; in the facade, `CredentialsInput`, the password a string | done |
+| `NamespaceAuth` | `Credentials` with `username`, a `Redacted` `password` and a `Namespace`; in the facade, each a string | done |
+| `DatabaseAuth` | `Credentials` with `username`, a `Redacted` `password`, a `Namespace` and a `Database`; in the facade, each a string | done |
+| `AccessSystemAuth` | `Credentials` with `username`, a `Redacted` `password` and an `AccessName` `access`; in the facade, each a string | done |
+| `AccessBearerAuth` | `Credentials` with an `AccessName` `access` and a `Redacted` `key`; in the facade, each a string | done |
 | `AccessRecordAuth` | `Credentials` with an `AccessName`, a `Namespace`, a `Database` and the method's `variables`. `namespace` and `database` are required: 2.2.2 takes the session's selection when they are absent | done |
 | `SystemAuth` | `Credentials` with a `username` | done |
 | `AccessAuth` | `Credentials` that name an `access`: a system user through an access method, a bearer key, or a record access | done |
 | `AnyAuth` | `Credentials`: the system users, through an access method or not, a bearer key and the record access | done |
-| `Token` | `AccessToken`, branded and `Redacted` (decision 29) | done |
-| `AuthOrToken` | `Auth`: `Auth.token(token)` or `Auth.provider(credentials)` | done |
-| `ProvidedAuth` | `ProvidedAuth`, what `Auth.provider`'s effect gives: `Credentials`, an `AccessToken`, or `undefined` for 2.2.2's `null` | done |
+| `Token` | `AccessToken`, branded and `Redacted` (decision 29); the facade takes a string, and `reveal` gives the text of one it gave back | done |
+| `AuthOrToken` | `Auth`: `Auth.token(token)` or `Auth.provider(credentials)`; in the facade, `auth` takes credentials or a token string as 2.x did | done |
+| `ProvidedAuth` | `ProvidedAuth`, what `Auth.provider`'s effect gives: `Credentials`, an `AccessToken`, or `undefined` for 2.2.2's `null`; in the facade, `ProvidedAuthInput`, each name, password, key and token a string | done |
 | `AuthCallable` | `Auth.provider(effect)`, an `Effect` of a `ProvidedAuth`; it is given no session. In the facade, `auth: () => credentials` | done |
 | `AuthCache` | Removed: a call carries no credentials of its own (`Call`; decision 30, as ruled at the second milestone review). 2.2.2 offered `.as()` only over HTTP; 3.0's HTTP layer has no sessions (decision 30), so there another identity is a client of its own, `Surreal.layerHttp` with that identity's `auth`. Over WebSocket it is `newSession` or `fork`, then `signin` | removed |
 | `AuthResolverOnConnect` | `Auth.provider(effect)`: asked when the session is made, after a reconnect only when its token is no longer valid, and `expiryMargin` before its access token expires | done |

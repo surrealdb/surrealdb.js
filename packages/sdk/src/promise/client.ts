@@ -56,11 +56,13 @@ import {
     credentialsOf,
     isCoreAuth,
     type NameInput,
+    type PromiseTransactionOptions,
     providedAuthOf,
     type ReconnectInput,
     type RefreshableTokensInput,
     reconnectOf,
     refreshableTokensOf,
+    retryConflictsOf,
     type TokensInput,
     tokensOf,
 } from "./plain.ts";
@@ -180,6 +182,10 @@ const overlay = <O extends object, F extends object>(options: O, fields: F): Ove
 
 /** The facade's own options, which the core is not given. */
 const callFields = { signal: undefined, timeout: undefined } as const;
+
+/** A transaction's options, with `retryConflicts` as the core takes it. */
+const retrying = <O extends PromiseTransactionOptions & CallOptions>(options: O) =>
+    overlay(options, { retryConflicts: retryConflictsOf(options.retryConflicts) });
 
 /** The same, with the call's own `requestTimeout`: those of an operation. */
 const operationFields = {
@@ -520,12 +526,14 @@ class SessionFacade extends QueryableFacade {
                     sessionHandle(new SessionHandleFacade(value, runner.within(scope), scope)),
             );
     };
-    readonly transaction = (queries: ReadonlyArray<unknown>, options?: CallOptions & object) =>
-        this.one("transaction", [queries], options);
+    readonly transaction = (
+        queries: ReadonlyArray<unknown>,
+        options?: PromiseTransactionOptions & CallOptions,
+    ) => this.one("transaction", [queries], options === undefined ? undefined : retrying(options));
 
     readonly withTransaction = <A>(
         body: (tx: PromiseQueryable<never>, signal: AbortSignal) => PromiseLike<A>,
-        options?: TransactionOptions & CallOptions,
+        options?: PromiseTransactionOptions & CallOptions,
     ) => {
         // Read by name, as `part` does: `retryConflicts` may be a getter of a class.
         const own: CallOptions = {
@@ -534,7 +542,12 @@ class SessionFacade extends QueryableFacade {
             requestTimeout: options?.requestTimeout,
         };
         const rest: TransactionOptions =
-            options === undefined ? {} : overlay(options, operationFields);
+            options === undefined
+                ? {}
+                : overlay(options, {
+                      ...operationFields,
+                      retryConflicts: retryConflictsOf(options.retryConflicts),
+                  });
         const runner = this.runner;
         const session = this.session;
         const inBody = <Region>(tx: TransactionHandle<Region>) =>

@@ -22,7 +22,6 @@ import type {
     ApiEndpointOptions,
     ApiOptions,
     Auth,
-    BatchOptions,
     Bindings,
     BoundQuery,
     BufferKeysOf,
@@ -98,7 +97,6 @@ import type {
     TracedAnswer,
     TraceOptions,
     TransactionFailure,
-    TransactionOptions,
     Transport,
     UpdateFields,
     UpdateOptions,
@@ -116,6 +114,7 @@ import type {
     CredentialsInput,
     LiveQueryIdInput,
     NameInput,
+    PromiseTransactionOptions,
     ProvidedAuthInput,
     RefreshableTokensInput,
     TokensInput,
@@ -591,7 +590,7 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
     /** Several queries as one request, wrapped in BEGIN and COMMIT. Works over HTTP. */
     readonly transaction: (
         queries: ReadonlyArray<Query>,
-        options?: BatchOptions & CallOptions,
+        options?: PromiseTransactionOptions & CallOptions,
     ) => SurrealPromise<ReadonlyArray<unknown>, CallFailure>;
 
     /**
@@ -610,7 +609,7 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
         "transactions",
         <A>(
             body: (tx: PromiseQueryable<S>, signal: AbortSignal) => PromiseLike<A>,
-            options?: TransactionOptions & CallOptions,
+            options?: PromiseTransactionOptions & CallOptions,
         ) => SurrealPromise<A, TransactionFailure>
     >;
 
