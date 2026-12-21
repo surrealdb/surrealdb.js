@@ -21,14 +21,18 @@ export type {
     Gate,
     MachineOwner,
     Passed,
+    ResentCall,
     SettleCommand,
     Ticket,
+    UserWaiting,
     Waiting,
     WaitingCall,
     Written,
     WrittenCall,
 } from "./call.ts";
 export {
+    abandoned,
+    again,
     answered,
     attempt,
     offer,
@@ -38,6 +42,7 @@ export {
     withdrawWritten,
 } from "./call.ts";
 export type {
+    Abandoned,
     Alive,
     ChunkCommand,
     Compensate,
@@ -75,8 +80,22 @@ export * from "./streams.ts";
  * of them, nor the machine, can be `use`'s answer. Call it inside the effect that runs one
  * connection, so that each connection has its own machine.
  */
-export const withMachine = <A>(use: <Owner>(machine: ConnectionMachine<Owner>) => A): A =>
-    use(make());
+export const withMachine = <A>(
+    use: <Owner>(machine: ConnectionMachine<Owner>) => A,
+    options?: MachineOptions,
+): A => use(make(options));
+
+/**
+ * How a machine treats a user call written to a ready socket that ended. Without `resend`, the
+ * default, it is terminated as sent, and never written again (decision 17). With `resend`, each
+ * such call whose request `resend` allows, and that was not written in a form that is never sent
+ * twice (`SendAttempted.once`), waits to be written again on the next ready socket, in the order
+ * it was written, ahead of the calls that never had their attempt. The server may then carry it
+ * out twice. A call of the handshake, and one bound to a socket, are never written again.
+ */
+export interface MachineOptions {
+    readonly resend?: ((request: Request) => boolean) | undefined;
+}
 
 /**
  * Runs `use` with a new connection: the machine of one WebSocket connection as a whole, which
@@ -303,6 +322,12 @@ export interface SendAttempted<Owner = unknown> {
     readonly kind: "send-attempted";
     readonly ticket: Ticket<Owner>;
     readonly threw: boolean;
+    /**
+     * The call was written in a form that is never sent twice, such as a streamed query, whose
+     * reader may hold part of its answer: it is terminated when its socket ends, whatever the
+     * machine's `resend` says.
+     */
+    readonly once?: boolean;
 }
 
 /**
@@ -428,8 +453,9 @@ export type Registration<Owner = unknown, From extends Origin = Origin> =
           : { readonly accepted: false; readonly ignored: "phase" | "generation" });
 
 /**
- * The answer to `cancel`. `settled` means the machine holds no such call: it was settled, it was
- * cancelled before, or it never existed.
+ * The answer to `cancel`. `written` is also the answer for a call held to be written again
+ * (`MachineOptions`), with the generation of the socket that carried it last. `settled` means the
+ * machine holds no such call: it was settled, it was cancelled before, or it never existed.
  */
 export type Cancellation<Owner = unknown> =
     | { readonly was: "waiting"; readonly sent: false }

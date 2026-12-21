@@ -5,6 +5,7 @@
  * `unit/machine/connection.test.ts` and the property in `unit/machine/whole.test.ts`.
  */
 import type {
+    Abandoned,
     CallError,
     CallId,
     CloseReason,
@@ -178,9 +179,10 @@ export const told: {
     >;
     readonly nextIsOneWrite: Types.Equals<
         ReturnType<Connection<A>["next"]>,
-        Write<A> | Unwritable<A> | undefined
+        Write<A> | Unwritable<A> | Abandoned<A> | undefined
     >;
     readonly unwritableIsUnsent: Types.Equals<Unwritable<A>["sent"], false>;
+    readonly abandonedWasSent: Types.Equals<Abandoned<A>["sent"], true>;
 } = {
     errorsAreRead: true,
     fourCloseReasons: true,
@@ -191,6 +193,7 @@ export const told: {
     wakeAtAnInstant: true,
     nextIsOneWrite: true,
     unwritableIsUnsent: true,
+    abandonedWasSent: true,
 };
 
 declare const settle: SettleOf;

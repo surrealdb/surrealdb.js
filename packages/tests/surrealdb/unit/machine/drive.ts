@@ -87,6 +87,11 @@ export class Driver<Owner> {
     readonly outcomes = new Map<CallId<Owner>, Outcome<unknown>>();
     /** The calls that could not be framed, by their id, with the codec's cause. */
     readonly unwritable = new Map<CallId<Owner>, unknown>();
+    /**
+     * The calls held to be written again (`resendPending`) that could not be framed for a new
+     * socket, by their id, with the codec's cause.
+     */
+    readonly abandoned = new Map<CallId<Owner>, unknown>();
     /** The sockets the connection told the driver to close, and why. */
     readonly closed: Array<{ readonly generation: number; readonly reason: CloseReason }> = [];
     /** `send` throws on the socket while this is true. */
@@ -210,6 +215,10 @@ export class Driver<Owner> {
             if (next === undefined) break;
             if (next.kind === "unwritable") {
                 this.unwritable.set(next.id, next.cause);
+                continue;
+            }
+            if (next.kind === "abandoned") {
+                this.abandoned.set(next.id, next.cause);
                 continue;
             }
             const frame = this.codec.decode<Readonly<Record<string, unknown>>>(next.bytes);

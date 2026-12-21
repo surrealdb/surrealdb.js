@@ -643,4 +643,8 @@ describe("decisions 16, 17, 18, 22 and 31: the property", () => {
         // The seed is fixed, as for every property of the connection: see `whole.test.ts`.
         fc.assert(callsProperty(withMachine), { numRuns: 2000, seed: 31 });
     });
+
+    test("with resend: a user call is written once on each socket, only again when kept, and is never told it was not sent once written", () => {
+        fc.assert(callsProperty(withMachine, "resend"), { numRuns: 2000, seed: 31 });
+    });
 });

@@ -188,7 +188,7 @@ class SocketDriver<Owner> {
         for (;;) {
             const next = this.connection.next();
             if (next === undefined) return;
-            if (next.kind === "unwritable") continue;
+            if (next.kind === "unwritable" || next.kind === "abandoned") continue;
             let threw = false;
             try {
                 const socket = this.#socket;

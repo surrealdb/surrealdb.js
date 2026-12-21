@@ -3,13 +3,18 @@
  * and shutdown.
  *
  * It holds one connection's state in a closure. There is no module-level state. Every call record
- * lives in exactly one map and is taken out of it to be moved or ended. The machine offers one
+ * lives in exactly one map and is taken out of it to be moved or ended. A machine made with
+ * `resend` holds a user call written to a ready socket that ended to be written again on the
+ * next, before the calls that never had their attempt, when `resend` allows its request and it
+ * was not written in a form that is never sent twice (`SendAttempted.once`). The machine offers one
  * ticket at a time, and a call becomes written only when the driver reports the attempt to send
  * that ticket. A call bound to a socket is offered before any other that is due, so a ping is not
  * held behind a queue of user calls.
  */
 import {
+    abandoned,
     admit,
+    again,
     answered,
     attempt,
     type Gate,
@@ -21,6 +26,7 @@ import {
     readyGate,
     type Ticket,
     terminated,
+    type UserWaiting,
     unavailable,
     type WaitingCall,
     type WrittenCall,
@@ -41,6 +47,7 @@ import type {
     Ignored,
     Input,
     InputIn,
+    MachineOptions,
     MachineState,
     Registration,
     Reply,
@@ -61,14 +68,14 @@ import type {
 type State<Owner> =
     | {
           readonly phase: "connecting";
-          readonly waiting: Map<CallId<Owner>, WaitingCall<Owner, "user">>;
+          readonly waiting: Map<CallId<Owner>, UserWaiting<Owner>>;
       }
     | {
           readonly phase: "handshaking";
           readonly generation: Generation<Owner>;
           /** The right to offer this socket the calls of its handshake and those bound to it. */
           readonly gate: Gate<Owner, "handshaking">;
-          readonly waiting: Map<CallId<Owner>, WaitingCall<Owner, "user">>;
+          readonly waiting: Map<CallId<Owner>, UserWaiting<Owner>>;
           /** Calls of the handshake, in order, that have not had their attempt. */
           readonly due: Map<CallId<Owner>, WaitingCall<Owner, "internal">>;
           /** Calls bound to this socket, in order, that have not had their attempt. */
@@ -85,8 +92,8 @@ type State<Owner> =
           readonly generation: Generation<Owner>;
           /** Made only from the evidence of the handshake's version check on this socket. */
           readonly gate: Gate<Owner, "ready">;
-          /** User calls, in order, that have not had their attempt. */
-          readonly due: Map<CallId<Owner>, WaitingCall<Owner, "user">>;
+          /** User calls, in order, that have not had their attempt on this socket. */
+          readonly due: Map<CallId<Owner>, UserWaiting<Owner>>;
           readonly bound: Map<CallId<Owner>, WaitingCall<Owner, "socket">>;
           readonly written: Map<CallId<Owner>, WrittenCall<Owner, "user">>;
           readonly boundWritten: Map<CallId<Owner>, WrittenCall<Owner, "socket">>;
@@ -99,7 +106,10 @@ type In<Owner, P extends State<Owner>["phase"]> = Extract<State<Owner>, { readon
  * Makes a machine in the `connecting` phase. Only `withMachine` and `withConnection` call it. `E`
  * is what a server error in a reply is read as.
  */
-export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
+export const make = <Owner, E = unknown>(
+    options: MachineOptions = {},
+): ConnectionMachine<Owner, E> => {
+    const resend = options.resend;
     const owner = makeOwner<Owner>();
     let state: State<Owner> = { phase: "connecting", waiting: new Map() };
     /** The ticket offered last, until it is used, its call is withdrawn or the state moves on. */
@@ -164,15 +174,20 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
 
     /**
      * Ends every waiting user call, onto `commands`. Only the reasons a machine closes for are
-     * given: a user call that lost its socket waits for the next one instead. The map is left
-     * empty.
+     * given: a user call that lost its socket waits for the next one instead. A resent call was
+     * written once, so it is terminated as sent: by the client closing, or by the socket that
+     * carried it when no other came. The map is left empty.
      */
     const refuseUsers = (
         commands: Array<Command<Owner, E>>,
-        waiting: Map<CallId<Owner>, WaitingCall<Owner, "user">>,
+        waiting: Map<CallId<Owner>, UserWaiting<Owner>>,
         reason: ClosedReason,
     ): Array<Command<Owner, E>> => {
-        for (const call of waiting.values()) commands.push(unavailable(call, reason));
+        const ended = reason === "closed" ? "closed" : "disconnected";
+        for (const call of waiting.values())
+            commands.push(
+                call.state === "resent" ? abandoned(call, ended) : unavailable(call, reason),
+            );
         waiting.clear();
         return commands;
     };
@@ -301,7 +316,7 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
      * The attempt of the ticket offered last: its call, taken out of `due`, written into
      * `written`. A ticket that is not the one offered, of this socket, names no call.
      */
-    const attempted = <From extends "user" | "internal" | "socket">(
+    const attempted = <From extends "internal" | "socket">(
         input: SendAttempted<Owner>,
         generation: Generation<Owner>,
         due: Map<CallId<Owner>, WaitingCall<Owner, From>>,
@@ -310,6 +325,28 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
         const call = due.get(input.ticket.id);
         if (call === undefined || !isOffered(input, generation)) return false;
         const done = attempt(input.ticket, call);
+        if (done === undefined) return false;
+        due.delete(done.id);
+        offered = undefined;
+        written.set(done.id, done);
+        return true;
+    };
+
+    /**
+     * The attempt of the ticket offered last, of a user call: as `attempted`, and the call keeps
+     * its request when the machine resends and `resend` allows it, unless it was written in a
+     * form that is never sent twice.
+     */
+    const attemptedUser = (
+        input: SendAttempted<Owner>,
+        generation: Generation<Owner>,
+        due: Map<CallId<Owner>, UserWaiting<Owner>>,
+        written: Map<CallId<Owner>, WrittenCall<Owner, "user">>,
+    ): boolean => {
+        const call = due.get(input.ticket.id);
+        if (call === undefined || !isOffered(input, generation)) return false;
+        const keep = resend !== undefined && input.once !== true && resend(call.request);
+        const done = attempt(input.ticket, call, keep);
         if (done === undefined) return false;
         due.delete(done.id);
         offered = undefined;
@@ -388,20 +425,30 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
 
     /**
      * The socket of the ready phase ended. User calls that never had their attempt wait again;
-     * calls bound to the socket cannot be sent on another, so they are unavailable.
+     * calls bound to the socket cannot be sent on another, so they are unavailable. A written user
+     * call is terminated, unless it kept its request (`attemptedUser`): then it waits to be
+     * written again, in the order it was written, ahead of the calls that never had their attempt.
      */
     const closeReady = (
         now: In<Owner, "ready">,
         failed: "send-failed" | undefined,
     ): Step<Owner, E> => {
-        const commands = terminateAll([], now.written, "disconnected");
+        const commands: Array<Command<Owner, E>> = [];
+        const waiting = new Map<CallId<Owner>, UserWaiting<Owner>>();
+        for (const call of now.written.values()) {
+            const held = again(call);
+            if (held === undefined) commands.push(terminated(call, "disconnected"));
+            else waiting.set(held.id, held);
+        }
+        now.written.clear();
+        for (const [id, call] of now.due) waiting.set(id, call);
+        now.due.clear();
         terminateAll(commands, now.boundWritten, "disconnected");
         refuseOfSocket(commands, now.bound, "disconnected");
         if (failed !== undefined) {
             commands.push(closeSocket(now.generation, failed));
         }
-        enter({ phase: "connecting", waiting: new Map(now.due) });
-        now.due.clear();
+        enter({ phase: "connecting", waiting });
         return accepted(commands);
     };
 
@@ -410,7 +457,7 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
             case "send-attempted": {
                 const done =
                     attempted(input, now.generation, now.bound, now.boundWritten) ||
-                    attempted(input, now.generation, now.due, now.written);
+                    attemptedUser(input, now.generation, now.due, now.written);
                 if (!done) return ignored("ticket");
                 if (!input.threw) return accepted([]);
                 return closeReady(now, "send-failed");
@@ -578,13 +625,17 @@ export const make = <Owner, E = unknown>(): ConnectionMachine<Owner, E> => {
         }
     }
 
-    const cancelWaiting = (waiting: Map<CallId<Owner>, WaitingCall<Owner>>, id: CallId<Owner>) => {
+    const cancelWaiting = (
+        waiting: Map<CallId<Owner>, WaitingCall<Owner> | UserWaiting<Owner>>,
+        id: CallId<Owner>,
+    ) => {
         const call = waiting.get(id);
         if (call === undefined) return undefined;
         waiting.delete(id);
         // A ticket for a call that is withdrawn is good for nothing.
         if (offered?.id === id) offered = undefined;
-        return withdrawWaiting(call);
+        // A resent call was written once: withdrawing it says so.
+        return call.state === "resent" ? withdrawWritten(call) : withdrawWaiting(call);
     };
 
     const cancelWritten = (written: Map<CallId<Owner>, WrittenCall<Owner>>, id: CallId<Owner>) => {

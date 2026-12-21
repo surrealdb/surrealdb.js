@@ -10,6 +10,7 @@ import {
     Auth,
     BoundQuery,
     Surreal,
+    SurrealCallTerminatedError,
     SurrealConnectError,
     SurrealEncodeError,
     SurrealExpressionError,
@@ -266,6 +267,45 @@ const anyInput = (schedule: object | undefined): Schedule.Schedule<unknown, unkn
     if (schedule === undefined) throw new Error("no schedule");
     return schedule as Schedule.Schedule<unknown, unknown>; // type assertion: the facade's schedules read no field of their input but `catch`'s, which these do not set
 };
+
+describe("resendPending, in the reconnect options", () => {
+    const quick = { retryDelay: 1, retryDelayMax: 2, retryDelayJitter: 0 } as const;
+    /** Waits, on the real clock, until `ready` holds. */
+    const until = async (ready: () => boolean): Promise<void> => {
+        for (let tries = 0; tries < 500 && !ready(); tries++) await Bun.sleep(2);
+        if (!ready()) throw new Error("timed out");
+    };
+    const ok = (result: unknown) => [{ status: "OK", time: "1ms", result }];
+
+    test("true writes a call again after the connection drops, and resolves with that answer", async () => {
+        const server = fakeServer({ version: "surrealdb-3.0.0" });
+        await using db = await Facade.SurrealClient.connect(url, {
+            reconnect: { ...quick, resendPending: true },
+            transport: { dial: server.dial },
+        });
+        const answer = db.query("CREATE x");
+        await until(() => server.pending("query").length === 1);
+        server.sockets[0]?.emit("close", { code: 1006 });
+        await until(() => server.pending("query").length === 2);
+        const [, again] = server.pending("query");
+        if (again === undefined) throw new Error("not written again");
+        server.result(again, ok(["created"]));
+        expect(await answer).toEqual([["created"]]);
+    });
+
+    test("left out, a call written before the connection drops rejects as terminated", async () => {
+        const server = fakeServer({ version: "surrealdb-3.0.0" });
+        await using db = await Facade.SurrealClient.connect(url, {
+            reconnect: quick,
+            transport: { dial: server.dial },
+        });
+        const answer = reason(db.query("CREATE x"));
+        await until(() => server.pending("query").length === 1);
+        server.sockets[0]?.emit("close", { code: 1006 });
+        expect(await answer).toBeInstanceOf(SurrealCallTerminatedError);
+        expect(server.received.filter((request) => request.method === "query")).toHaveLength(1);
+    });
+});
 
 describe("the waits, as 2.2.2 made them", () => {
     test("reconnect options: from retryDelay × multiplier, doubling, capped, without a limit", async () => {

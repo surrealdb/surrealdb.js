@@ -12,7 +12,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import fc from "fast-check";
-import { callsProperty, type WithMachine } from "./property.ts";
+import { callsProperty, type Resending, type WithMachine } from "./property.ts";
 import { type WithConnection, wholeProperty } from "./whole-property.ts";
 
 const source = resolve(import.meta.dir, "../../../../connection/src");
@@ -62,8 +62,11 @@ const connectionMutant = async (
  * uses: the rarest of these mutants, measured over 40 seeds, took up to 1,975 runs to find and
  * once took more than 2,000. The search stops at the first counterexample.
  */
-const refused = (withMachine: WithMachine, numRuns = 20_000): boolean =>
-    fc.check(callsProperty(withMachine), { numRuns, seed: 31 }).failed;
+const refused = (
+    withMachine: WithMachine,
+    numRuns = 20_000,
+    resending: Resending = "never",
+): boolean => fc.check(callsProperty(withMachine, resending), { numRuns, seed: 31 }).failed;
 
 const stale = 'if (input.generation !== now.generation) return ignored("generation");';
 
@@ -73,6 +76,8 @@ const cases: ReadonlyArray<{
     readonly to: string;
     readonly nth?: number;
     readonly occurs?: number;
+    /** The property of a machine made to resend. */
+    readonly resending?: Resending;
 }> = [
     {
         // The fourth and fifth of five: the reply and the close of the ready phase.
@@ -130,8 +135,8 @@ const cases: ReadonlyArray<{
     },
     {
         breaks: "user calls that never had their attempt are lost when the socket ends",
-        from: 'enter({ phase: "connecting", waiting: new Map(now.due) });',
-        to: 'enter({ phase: "connecting", waiting: new Map() });',
+        from: "for (const [id, call] of now.due) waiting.set(id, call);",
+        to: "",
     },
     {
         breaks: "a send that threw is not taken as the end of its socket",
@@ -140,8 +145,38 @@ const cases: ReadonlyArray<{
     },
     {
         breaks: "a user call is told it was unavailable because its socket ended",
-        from: 'enter({ phase: "connecting", waiting: new Map(now.due) });',
-        to: 'refuseOfSocket(commands, now.due, "disconnected");\n        enter({ phase: "connecting", waiting: new Map() });',
+        from: "for (const [id, call] of now.due) waiting.set(id, call);",
+        to: 'refuseOfSocket(commands, now.due, "disconnected");',
+    },
+    {
+        breaks: "a call kept to be written again is terminated when its socket ends",
+        from: "const held = again(call);",
+        to: "const held = undefined;",
+        resending: "resend",
+    },
+    {
+        breaks: "a call written in a form that is never sent twice is kept anyway",
+        from: "input.once !== true && ",
+        to: "",
+        resending: "resend",
+    },
+    {
+        breaks: "a call is kept whatever its request",
+        from: "resend(call.request)",
+        to: "true",
+        resending: "resend",
+    },
+    {
+        breaks: "a call held to be written again is told at shutdown that it was never sent",
+        from: 'call.state === "resent" ? abandoned(call, ended) : unavailable(call, reason)',
+        to: "unavailable(call, reason)",
+        resending: "resend",
+    },
+    {
+        breaks: "a call held to be written again is withdrawn as one never sent",
+        from: 'call.state === "resent" ? withdrawWritten(call) : withdrawWaiting(call)',
+        to: "withdrawWaiting(call)",
+        resending: "resend",
     },
     {
         // The second of two: the ready phase's.
@@ -167,9 +202,14 @@ describe("decision 31: the property refuses a machine that breaks it", () => {
         expect(refused(original, 2000)).toBe(false);
     });
 
-    for (const { breaks, from, to, nth, occurs } of cases) {
+    test("the machine made to resend, as it is, passes", async () => {
+        const original = await mutant("", "");
+        expect(refused(original, 2000, "resend")).toBe(false);
+    });
+
+    for (const { breaks, from, to, nth, occurs, resending } of cases) {
         test(`a machine where ${breaks} fails`, async () => {
-            expect(refused(await mutant(from, to, nth, occurs))).toBe(true);
+            expect(refused(await mutant(from, to, nth, occurs), 20_000, resending)).toBe(true);
         });
     }
 });

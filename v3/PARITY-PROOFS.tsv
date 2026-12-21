@@ -1,6 +1,6 @@
 parity-proofs	1	1ff743084216d1cdec496c84071b82f87e5189b9
 file	1	node_modules/@surrealdb/cbor/dist/index.mjs	c9c2181b32662e9d1e2af32fbcb1d5e8e09297381f438fd83553bfea531e8716
-file	2	packages/connection/src/connection.ts	b2047263682158cfc2bd93e49ceed6de011343b77b8e13cff726eb5315f29676
+file	2	packages/connection/src/connection.ts	1ac40a2b3bb728a6b1f437ba8275627cb9f7271455af2f841d2665e604555ee4
 file	3	packages/connection/src/server-errors.ts	aa6deaa28d7614d91a4bb4c49e7bb67f4c0faab0f89ae34cfae6ab57c7df719e
 file	4	packages/connection/src/streams.ts	347d123109c9078df981ec50e6cd9feea6ff19352b82b15ff0d5dbe21687f9e5
 file	5	packages/memory/src/client.ts	0428d202895ffa2aed4434b9e95b3513cb161ad799ae98f7b6a43b37f58cc638
@@ -31,7 +31,7 @@ file	29	packages/sdk/src/Route.ts	e794376483d16b642d529298e838fd4ddc23c84805d11b
 file	30	packages/sdk/src/Session.ts	5414ac32b644dd064dc0cd36a0b4fd7cfc074a1455b9bc795fdf744e1d76bd35
 file	31	packages/sdk/src/Sql.ts	56ac4d68db0033c3f0632f64722efd51d05903a9e766b1e2d0fd83f978b3d332
 file	32	packages/sdk/src/StatementResult.ts	ca541e60d82dc34ffb00b3133e694cc2ec7efe855646ca3b67d9f0cec08d3345
-file	33	packages/sdk/src/Surreal.ts	3eba6badc74ff4aa81699a3efb08256cfdc02d58f44586c06f5bb2166c250b58
+file	33	packages/sdk/src/Surreal.ts	7c3f92cb6f4020e860149efb95a46c818d1f893f35d64099eae29c38743da38b
 file	34	packages/sdk/src/Trace.ts	cf657a695fd3e60e41612068525e7cc1aebfc79ea1fa9cb678db9d5e600cb42e
 file	35	packages/sdk/src/Transaction.ts	5301a13feedea66837bc5fa85fb07a09980e691fd6e2aca2b26eb2847ca3d976
 file	36	packages/sdk/src/Transfer.ts	9d4da680964c4c211d0a3972433329d9a4cb79c3d3bb7e6d7e3f19a41f41ccd7
@@ -42,7 +42,7 @@ file	40	packages/sdk/src/errors.ts	a4ab0c4136551d6fee788436867d02f1f1ff05f148c5c
 file	41	packages/sdk/src/index.ts	2578a4819c080d748be117ae34d12c62a7ea5866d36fc7928084f21dd20cacaa
 file	42	packages/sdk/src/internal/api-endpoint.ts	c847aec080173bfeaa6cbd3cbd8c7e5c93fc53f57f3d18cea1787e0173ca3906
 file	43	packages/sdk/src/internal/api.ts	39334fb48f17a95f223e8aa7d0bc90a4e38c94037dc55f2c8c065fe3a3faf6c3
-file	44	packages/sdk/src/internal/calls.ts	c9bb822a58863e6863765c4c0389c1888d5e2378e021e9ceaf99d991fd087a53
+file	44	packages/sdk/src/internal/calls.ts	cd9580ffe9c9486c4772acdffc137f004f281f0e6f463186445748ebae5a0553
 file	45	packages/sdk/src/internal/endpoints.ts	667d4386ef5bcc3f634481738557b01f0000eb5a7da23612ce798587df1528d8
 file	46	packages/sdk/src/internal/health.ts	3b9a234e32a1c2678d2aac358b4be1331444034394a6c739e9e15c1ab8a64497
 file	47	packages/sdk/src/internal/http.ts	3a7b42a6d54e3527cb41fd0c564f2ae6254eb19efe74854cc08138a4e76b35b6
@@ -54,13 +54,13 @@ file	52	packages/sdk/src/internal/sessions.ts	473856778b804533d704d7025cbd858f4a
 file	53	packages/sdk/src/internal/socket.ts	1b2643b2703049acdf79a892d427f40c2c15b8ba9a1d85a7c0b503ae2322274d
 file	54	packages/sdk/src/internal/tokens.ts	c608bb7a1744b74a4180e2e35e4a6f6824ba99e7b16e39dd21b5d81a897fa382
 file	55	packages/sdk/src/internal/version.ts	ecf05369eb9921dc0bdf6bc09e77ebeecf086cc8040495b1c5c78944522fafd8
-file	56	packages/sdk/src/promise/client.ts	a85315c2c9a0c6bf395b849846485c01eef7e1ede06a241174b54266424f9293
+file	56	packages/sdk/src/promise/client.ts	4fccfde1f457c1961b941816db7e090256087f38812a96133694335ba37eee7e
 file	57	packages/sdk/src/promise/iterate.ts	839acd86fcb1a3ba4e5ed8270f49893b34006d7b020853783942c213899bdc3f
 file	58	packages/sdk/src/promise/run.ts	cc9fdd1b604deb94bd76263eff71cc3e33880e75a636893bb276776d0089ec9c
 file	59	packages/sdk/src/statements.ts	5aa31b78aa12adc287cbbabc7410fcee792946285ed1872bc6ef3d249c1f34ee
 file	60	packages/sdk/src/transport/Http.ts	4aa3d0b0213950bcfd86c2c3037256378001b2519933c56eeef1431944c4de46
 file	61	packages/sdk/src/transport/Transport.ts	78d95c59afcf95797f868bf3b5699ee248f6ee3d8f6bf498a04dc25cce74d454
-file	62	packages/sdk/src/transport/WebSocket.ts	7417b262edd16c0e2b50ee41282a197ceeb5aba3ad4bd0ff5337398873bd8247
+file	62	packages/sdk/src/transport/WebSocket.ts	8470b877063fdd9e81183afc29f3c83b5171a30a827b582ae88bad17931dd665
 file	63	packages/sqon/src/codec/cbor/codec.ts	8f25d3ed70254c0bfff45bd539fc606cd29e307538fe174361fb98d630017ba6
 file	64	packages/sqon/src/codec/cbor/decode.ts	1ec65894216d031aacf8bdeac492d9146c093e791a2e54768640543b2fa13884
 file	65	packages/sqon/src/codec/flatbuffer/codec.ts	d25e7c9ce3aaaf087b392160423489381fc236310ec232fe5299b303dd4919e5
@@ -186,7 +186,7 @@ file	185	packages/tests/surrealdb/typecheck/records/a-answers.ts	81d1621cea62ba4
 file	186	packages/tests/surrealdb/typecheck/records/a-auth.ts	2bff025660e5fc767c150700c755cc76978f298ca8f383ca3e3afa644baefc30
 file	187	packages/tests/surrealdb/typecheck/records/a-clauses.ts	d46cab7c6220dcd7e12530554a285805cbe4bda30c87fc35e0f6afbb8e89d845
 file	188	packages/tests/surrealdb/typecheck/records/a-errors.ts	bedb35ee43eb93b178caff258977985d0d7b3de410825fd5e820213e06f406c0
-file	189	packages/tests/surrealdb/typecheck/records/a-session.ts	5d77fcee862e6dbaca26e87ba95c405d7620f8277012ee43be40d2ac184d7962
+file	189	packages/tests/surrealdb/typecheck/records/a-session.ts	cbc8ec8fc57c0ed9f200244ce9fa19a594f2c0ed1d00b51ebc6cd45c2cd8a9e7
 file	190	packages/tests/surrealdb/typecheck/records/a-values.ts	5197e75658270937de8421de2334a802883afa6f95752a575c7f486a222c51d8
 file	191	packages/tests/surrealdb/typecheck/records/b-session.ts	158f8785f6b801405b7bd0c74b242900d698e9142bd25b7610e16b5140f6959b
 file	192	packages/tests/surrealdb/typecheck/records/b-statement-result.ts	88b365e6eca51c50366da90adc0efa67b64d93632228b68dba69b5c93505d4cf
@@ -329,7 +329,7 @@ file	335	packages/tests/surrealdb/unit/transport/rpc-span.test.ts	e92a9c0a1abd35
 file	336	packages/tests/surrealdb/unit/transport/server-error-cause.test.ts	4a8680ce96e0a2b47dda7ecd872cba38b189efec2d850c68654f3a1c2878a90f
 file	337	packages/tests/surrealdb/unit/transport/server-error.test.ts	bdb8d17a0645da07ad9a5f03068847e1944af19945484b3592ce12d9eb03d191
 file	338	packages/tests/surrealdb/unit/transport/server.integration.ts	ae99c41e389e1fc4ea5d7ef07e4384e2667b9bce845a6db9dd80f13af9c9de73
-file	339	packages/tests/surrealdb/unit/transport/websocket.test.ts	5b2f8d26c6c28ecb5e8e6fd414b61e9d490d38a665aa196889269e07e39a5c2b
+file	339	packages/tests/surrealdb/unit/transport/websocket.test.ts	3b39bae4624f5c385f938913c2d615848fd1dc630ba26a0e9552feea28dd9900
 file	340	packages/tests/surrealdb/unit/values/cbor/cbor.test.ts	6070c71bbae5515a55cbace5e7a177c2b4044593538e5df885e1d33c455dcfa9
 file	341	packages/tests/surrealdb/unit/values/datetime-text.test.ts	b86495e11d88c698c1459167f85649160ab8b00fe3684ecb983ce16d572670e5
 file	342	packages/tests/surrealdb/unit/values/datetime.test.ts	e5065cef3dba2ff70f61896a3864899622cedf71d3f222d6d57589826e79ecc5

@@ -48,7 +48,10 @@ export async function main() {
     });
     await using _byProvider = await SurrealClient.connect("ws://localhost:8000/rpc", {
         auth: async () => ({ username: "root", password: "root" }),
-        reconnect: { catch: (failure) => failure._tag === "SurrealConnectError" },
+        reconnect: {
+            catch: (failure) => failure._tag === "SurrealConnectError",
+            resendPending: true,
+        },
     });
     await using _overHttp = await SurrealClient.connect("http://localhost:8000/rpc", {
         auth: () => "an.access.token",

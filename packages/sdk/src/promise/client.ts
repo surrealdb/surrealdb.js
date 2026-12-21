@@ -62,6 +62,7 @@ import {
     type RefreshableTokensInput,
     reconnectOf,
     refreshableTokensOf,
+    resendPendingOf,
     retryConflictsOf,
     type TokensInput,
     tokensOf,
@@ -868,7 +869,12 @@ const configOf = (
     const call = { signal: options.signal, timeout: options.timeout };
     const given: ReconnectInput | undefined = options.reconnect;
     const reconnect = given === undefined ? undefined : reconnectOf(given);
-    const config = withAuth(overlay(options, { ...callFields, engine: undefined, reconnect }));
+    const resendPending = resendPendingOf(given);
+    const own = "transport" in options ? options.transport : undefined;
+    const transport = resendPending === undefined ? own : overlay(own ?? {}, { resendPending });
+    const config = withAuth(
+        overlay(options, { ...callFields, engine: undefined, reconnect, transport }),
+    );
     return { call, config: config as WebSocketConfig }; // type assertion: a name the facade takes as a string is the brand's value at run time, and `auth` and `reconnect` are the core's
 };
 

@@ -251,4 +251,61 @@ describe("decision 17: nothing written is written again", () => {
         expect(errorTag(exit)).toBe("SurrealCallTerminatedError");
         expect(server.received.filter((request) => request.method === "query")).toHaveLength(1);
     });
+
+    test("with resendPending, the call waits for the next socket, is written to it, and its answer there is the answer", async () => {
+        const server = fakeServer();
+        const answer = await run(
+            Effect.gen(function* () {
+                const connection = yield* connect(url, {
+                    dial: server.dial,
+                    reconnect: everySecond,
+                    resendPending: true,
+                });
+                const fiber = yield* Effect.forkScoped(
+                    connection.request({ method: "query", params: ["CREATE x"] }),
+                );
+                yield* settle;
+                server.sockets[0]?.emit("close", { code: 1006 });
+                yield* settle;
+                expect(fiber.pollUnsafe()).toBeUndefined();
+                yield* TestClock.adjust("1 second");
+                yield* settle;
+                expect(server.sockets).toHaveLength(2);
+                const [, again] = server.pending("query");
+                if (again === undefined) throw new Error("not written again");
+                server.result(again, ["created"]);
+                return yield* Fiber.join(fiber);
+            }),
+        );
+        expect(answer).toEqual(["created"]);
+        expect(server.received.filter((request) => request.method === "query")).toHaveLength(2);
+    });
+
+    test("with resendPending, a call held for the next socket fails as terminated when the client closes", async () => {
+        const server = fakeServer();
+        const exit = await run(
+            Effect.gen(function* () {
+                const scope = yield* Scope.make();
+                const connection = yield* Scope.provide(
+                    connect(url, {
+                        dial: server.dial,
+                        reconnect: everySecond,
+                        resendPending: true,
+                    }),
+                    scope,
+                );
+                const fiber = yield* Effect.forkScoped(
+                    Effect.exit(connection.request({ method: "query", params: ["CREATE x"] })),
+                );
+                yield* settle;
+                server.sockets[0]?.emit("close", { code: 1006 });
+                yield* settle;
+                yield* Scope.close(scope, Exit.void);
+                return yield* Fiber.join(fiber);
+            }),
+        );
+        expect(errorTag(exit)).toBe("SurrealCallTerminatedError");
+        const found = Exit.findErrorOption(exit);
+        expect(found._tag === "Some" ? found.value : undefined).toMatchObject({ reason: "closed" });
+    });
 });

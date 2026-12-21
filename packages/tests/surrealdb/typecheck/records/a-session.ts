@@ -109,6 +109,11 @@ export const httpReconnect: HttpConfig = { reconnect: Schedule.recurs(3) };
 // @ts-expect-error a socket is dialled by the WebSocket transport only
 export const httpDial: HttpConfig = { transport: { dial } };
 
+/** A call written to a socket that dropped is written again only when asked (decision 17). */
+export const resending: WebSocketConfig = { transport: { resendPending: true } };
+// @ts-expect-error HTTP holds no socket, so it has nothing to write again
+export const httpResending: HttpConfig = { transport: { resendPending: true } };
+
 export const connectOptions: ReadonlyArray<SurrealConfig> = [{}, { reconnect: Schedule.recurs(3) }];
 
 /** `reconnect` is a `Schedule`. */

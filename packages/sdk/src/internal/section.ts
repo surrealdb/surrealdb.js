@@ -14,8 +14,10 @@
  * waits, which the connection answers as not sent, and comes back as `unwritable`: the sink fails
  * it with the codec's cause. The sink may also withhold a write, when a check made as the call is
  * about to be sent says it must not go (`Withheld`): the call is withdrawn the same way, before
- * anything is handed to the socket. A write whose socket the sink no longer has means that socket
- * ended: the section steps `socket-closed` for it.
+ * anything is handed to the socket. A call held to be written again (`resendPending`) was carried
+ * by a socket that ended, so when either happens to it the sink is told it was `abandoned`, not
+ * that it was never sent. A write whose socket the sink no longer has means that socket ended: the
+ * section steps `socket-closed` for it.
  *
  * A re-entrancy guard queues any input that arrives while a step is being applied, such as one a
  * socket reports from inside `send`, and applies it before the next write is taken. A
@@ -59,10 +61,15 @@ export type Sent<Reason> =
     | { readonly kind: "withheld"; readonly reason: Reason }
     | { readonly kind: "no-socket" };
 
-/** Why a call was withdrawn before anything of it was handed to its socket. */
+/**
+ * Why a call was withdrawn before anything of it was handed to its socket. `abandoned` is a call
+ * held to be written again (`resendPending`) that could not be, or must not be, written now: a
+ * socket that ended carried it, so its outcome there is not known.
+ */
 export type Refused<Reason> =
     | { readonly kind: "unencodable"; readonly cause: unknown }
-    | { readonly kind: "withheld"; readonly reason: Reason };
+    | { readonly kind: "withheld"; readonly reason: Reason }
+    | { readonly kind: "abandoned" };
 
 /**
  * What the commands of a step do. Each returns a plain value, so an async function, or one that
@@ -161,12 +168,18 @@ export const make = <Owner, Reason = never>(
                     at: now(),
                 });
                 return;
-            case "withheld":
+            case "withheld": {
                 // Nothing was handed over: the call is withdrawn while it waits, so the
-                // connection says it was not sent.
-                connection.cancel(write.id);
-                sink.refused(write.id, { kind: "withheld", reason: sent.reason });
+                // connection says it was not sent, unless a socket that ended carried it.
+                const withdrawn = connection.cancel(write.id);
+                sink.refused(
+                    write.id,
+                    withdrawn.was === "written"
+                        ? { kind: "abandoned" }
+                        : { kind: "withheld", reason: sent.reason },
+                );
                 return;
+            }
             case "no-socket":
                 stepNow({ kind: "socket-closed", generation: write.generation });
                 return;
@@ -192,6 +205,10 @@ export const make = <Owner, Reason = never>(
                 if (next === undefined) break;
                 if (next.kind === "unwritable") {
                     sink.refused(next.id, { kind: "unencodable", cause: next.cause });
+                    continue;
+                }
+                if (next.kind === "abandoned") {
+                    sink.refused(next.id, { kind: "abandoned" });
                     continue;
                 }
                 sendOne(next);

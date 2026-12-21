@@ -96,7 +96,23 @@ export interface ConnectionOptions {
     readonly heartbeat?: HeartbeatConfig;
     /** The bound of the live notifications staged before their query's id is known. */
     readonly staging?: BufferPolicy<"sliding" | "dropping">;
+    /**
+     * Write a user call again on the next ready socket when the socket it was written to ended
+     * before its answer (`MachineOptions`). `false` by default: it is terminated as sent. The
+     * server may carry out a call written again twice. A call of a transaction (`begin`,
+     * `commit`, `cancel`, or one that names a transaction), one that attaches or detaches a
+     * session, and a streamed query are never written again: the transaction or the stream ended
+     * with the socket, and the restore of the next socket attaches what is to be attached.
+     */
+    readonly resendPending?: boolean;
 }
+
+/** The methods whose call is never written again: what they act on ended with the socket. */
+const neverResent: ReadonlySet<string> = new Set(["begin", "commit", "cancel", "attach", "detach"]);
+
+/** Whether a user call may be written again on the next socket (`resendPending`). */
+const resendable = (request: Request): boolean =>
+    request.txn === undefined && !neverResent.has(request.method);
 
 // ---------------------------------------------------------------------------------------------
 // Writes
@@ -143,6 +159,18 @@ export interface Unwritable<Owner = unknown> {
     readonly kind: "unwritable";
     readonly id: CallId<Owner>;
     readonly sent: false;
+    readonly cause: unknown;
+}
+
+/**
+ * A call held to be written again (`resendPending`) whose frame could not be made for the new
+ * socket. It was withdrawn; a socket that ended carried it, so its outcome there is not known, and
+ * the driver fails it as terminated, with `cause`, the codec's own error.
+ */
+export interface Abandoned<Owner = unknown> {
+    readonly kind: "abandoned";
+    readonly id: CallId<Owner>;
+    readonly sent: true;
     readonly cause: unknown;
 }
 
@@ -345,9 +373,10 @@ export interface Connection<Owner = unknown> {
     /**
      * The write of the next call to send on the open socket, or nothing when none is due. The
      * same write until a `send-attempted` input uses it, or the call is withdrawn. A call whose
-     * frame cannot be made is withdrawn and given back as `unwritable`.
+     * frame cannot be made is withdrawn and given back as `unwritable`, or as `abandoned` when it
+     * was held to be written again (`resendPending`).
      */
-    next(): Write<Owner> | Unwritable<Owner> | undefined;
+    next(): Write<Owner> | Unwritable<Owner> | Abandoned<Owner> | undefined;
     /** What the reader of `id` on the socket of `generation` has to take. */
     pull(generation: Generation<Owner>, id: LiveQueryId): Pull;
     /** Takes one input and returns the commands it causes. */
@@ -388,7 +417,9 @@ const isConflict = (error: CallError | undefined): boolean =>
 
 /** Makes a connection in the `connecting` phase. Only `withConnection` calls it. */
 export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Owner> => {
-    const core: ConnectionMachine<Owner, CallError> = make<Owner, CallError>();
+    const core: ConnectionMachine<Owner, CallError> = make<Owner, CallError>(
+        options.resendPending === true ? { resend: resendable } : {},
+    );
     const config = options.heartbeat ?? defaultHeartbeat();
     /** The identity of this connection, which every write it makes holds. */
     const self = Object.freeze({});
@@ -730,7 +761,13 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
         const ticket = input.write instanceof WriteRecord ? input.write.ticketFor(self) : undefined;
         if (ticket === undefined || pending !== input.write) return ignored("ticket");
         const open = socket;
-        const step = core.step({ kind: "send-attempted", ticket, threw: input.threw });
+        // A streamed query is never written again: its reader may hold part of its answer.
+        const step = core.step({
+            kind: "send-attempted",
+            ticket,
+            threw: input.threw,
+            once: input.write.streamed,
+        });
         if (!step.accepted) return ignored(step.ignored);
         pending = undefined;
         const out: Array<ConnectionCommand<Owner>> = [];
@@ -832,7 +869,7 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
         ignored(why === "left" || why === "over" ? "unknown-reader" : why);
 
     /** The write of the call the machine offers, made once for its socket. */
-    const next = (): Write<Owner> | Unwritable<Owner> | undefined => {
+    const next = (): Write<Owner> | Unwritable<Owner> | Abandoned<Owner> | undefined => {
         for (;;) {
             const ticket = core.next();
             if (ticket === undefined) return undefined;
@@ -861,12 +898,20 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
             streamable.delete(ticket.id);
             compensations.delete(ticket.id);
             if (own.delete(ticket.id)) continue;
+            const cause = framed.reason === "encode" ? framed.cause : framed.reason;
+            if (withdrawn.was === "written")
+                return Object.freeze({
+                    kind: "abandoned",
+                    id: ticket.id,
+                    sent: true as const,
+                    cause,
+                });
             if (withdrawn.was !== "waiting") continue;
             return Object.freeze({
                 kind: "unwritable",
                 id: ticket.id,
                 sent: false as const,
-                cause: framed.reason === "encode" ? framed.cause : framed.reason,
+                cause,
             });
         }
     };

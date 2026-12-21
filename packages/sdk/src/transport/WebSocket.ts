@@ -220,6 +220,16 @@ export interface WebSocketOptions {
      */
     readonly reconnect?: ReconnectSchedule;
     /**
+     * Write a call again on the next socket when the socket it was written to dropped before its
+     * answer. `false` by default: it fails with `SurrealCallTerminatedError` (decision 17). With
+     * `true`, the call waits for the reconnect, behind the restore of its session, and is written
+     * again in its order, so the server may carry it out twice. A call of a transaction, one that
+     * attaches or detaches a session, and a streamed query still fail: what they act on ended
+     * with the socket. One that is written again and is then withheld, or cannot be framed for
+     * the new socket, also fails with `SurrealCallTerminatedError`.
+     */
+    readonly resendPending?: boolean;
+    /**
      * The heartbeat. 2.2.2's default: a ping every 30 seconds, answered within 10. A length that
      * is not one, or a timeout of zero, fails `ready` at once.
      */
@@ -278,9 +288,9 @@ export interface RequestOptions<W> {
 /** One WebSocket connection. Nothing here outlives the scope it was made in. */
 export interface WebSocketConnection {
     /**
-     * One call. It waits for a connection that is ready, and is written once at most. With a
-     * `recheck`, it fails with the check's error, unsent, when the check fails as it is about to
-     * be written.
+     * One call. It waits for a connection that is ready, and is written once at most, or once on
+     * each socket with `resendPending`. With a `recheck`, it fails with the check's error, unsent,
+     * when the check fails as it is about to be written.
      */
     readonly request: <W = never>(
         request: RpcRequest,
@@ -487,6 +497,7 @@ export const open = (
                 codecs: options.codecs ?? defaultCodecs,
                 values: Sqon,
                 heartbeat: heartbeat ?? defaultHeartbeat(),
+                resendPending: options.resendPending === true,
             },
             <Owner>(made: Connection<Owner>) =>
                 // An address without `/rpc` names its `/rpc` endpoint, as in 2.2.2 (ruling 10).

@@ -12,7 +12,10 @@
  *
  * A call may carry a check that is made again in the turn it is about to be written (`Recheck`):
  * a call that waited for a connection may have outlived what admitted it. A check that fails
- * withholds the call, which is withdrawn unsent, and the call fails with the check's error.
+ * withholds the call, which is withdrawn unsent, and the call fails with the check's error. A
+ * call held to be written again (`resendPending`) that is withdrawn that way, or whose frame cannot
+ * be made on the new socket, was carried by a socket that ended: it fails with
+ * `SurrealCallTerminatedError`, as it would have without `resendPending`.
  *
  * An error is built from the connection's outcome, never from a guess (decision 31).
  */
@@ -267,7 +270,14 @@ const fromEnding = <Owner, E, W>(
 > => {
     if (ending.kind === "outcome") return fromOutcome(method, ending.outcome, unavailable);
     const why = ending.why;
-    return why.kind === "unencodable" ? encodeFailure(why.cause) : onWithheld(why.reason);
+    switch (why.kind) {
+        case "unencodable":
+            return encodeFailure(why.cause);
+        case "withheld":
+            return onWithheld(why.reason);
+        case "abandoned":
+            return Effect.fail(new SurrealCallTerminatedError({ method, reason: "disconnected" }));
+    }
 };
 
 const encodeFailure = (cause: unknown): Effect.Effect<never, SurrealEncodeError> =>
@@ -299,9 +309,12 @@ const fromOutcome = <E>(
 const refusedWith = <E>(refusal: Refusal, unavailable: Unavailable<E>): Effect.Effect<never, E> =>
     unavailable(refusal.outcome.reason);
 
-/** Whether a held call's ending says it reached the socket. */
-const wasSent = <Owner>(held: Held<Owner> | undefined): boolean =>
-    held?.ending?.kind === "outcome" && held.ending.outcome.sent;
+/** Whether a held call's ending says it reached a socket. */
+const wasSent = <Owner>(held: Held<Owner> | undefined): boolean => {
+    const ending = held?.ending;
+    if (ending === undefined) return false;
+    return ending.kind === "outcome" ? ending.outcome.sent : ending.why.kind === "abandoned";
+};
 
 /**
  * Whether a call that timed out had been sent, from what the connection said when it was
@@ -335,7 +348,8 @@ const deliveredOf = <Owner>(
 ): Delivered => {
     if (ending === undefined)
         return withdrawn.was === "written" ? { kind: "unknown" } : { kind: "refused" };
-    if (ending.kind === "refused") return { kind: "refused" };
+    if (ending.kind === "refused")
+        return ending.why.kind === "abandoned" ? { kind: "unknown" } : { kind: "refused" };
     switch (ending.outcome.kind) {
         case "result":
             return { kind: "answered", value: ending.outcome.value };

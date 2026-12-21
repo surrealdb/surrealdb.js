@@ -882,6 +882,7 @@ const webSocketOptions = (config: WebSocketConfig): WebSocketOptions => {
     const handshakeTimeout = own?.handshakeTimeout;
     const checkVersion = own?.checkVersion;
     const streamBuffer = own?.streamBuffer;
+    const resendPending = own?.resendPending;
     return {
         ...(dial === undefined ? {} : { dial }),
         ...(health === undefined ? {} : { health }),
@@ -895,6 +896,7 @@ const webSocketOptions = (config: WebSocketConfig): WebSocketOptions => {
         ...(invalidateOnExpiry === undefined ? {} : { invalidateOnExpiry }),
         ...(checkVersion === undefined ? {} : { checkVersion }),
         ...(streamBuffer === undefined ? {} : { streamBuffer }),
+        ...(resendPending === undefined ? {} : { resendPending }),
     };
 };
 

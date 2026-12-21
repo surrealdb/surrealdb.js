@@ -2,16 +2,20 @@
  * The record of a call, its states, the ticket of a send, the evidence of a handshake step, and
  * the only functions that make, move or end any of them.
  *
- * The types carry four rules, so no test has to observe them:
+ * The types carry these rules, so no test has to observe them:
  *
  * - A call becomes written only through a send attempt. `offer` makes a ticket from a waiting
  *   call, and `attempt` makes a written call from a ticket and from nothing else. The machine
  *   calls `attempt` only for the ticket of a `send-attempted` input, one ticket at a time.
- * - Nothing written is written again. A written call does not fit `offer`, and holds no request.
+ * - Nothing written is written again on its own socket. A written call does not fit `offer`, and
+ *   holds no request that can be read. Only a machine made to resend (`MachineOptions`) asks
+ *   `attempt` to keep the request of a user call, and only `again` reads it, once that call's
+ *   socket has ended: it makes a resent call, which waits for the next ready socket.
  * - A user call is not written before the connection is ready. `offer` needs a gate, and the gate
- *   of the handshake lets internal calls through and nothing else.
+ *   of the handshake lets internal calls through and nothing else, resent calls included.
  * - An error never misreports delivery. A waiting call can only become `unavailable`, which says
- *   it was not sent. A written call can only become an outcome that says it was.
+ *   it was not sent. A written call, and a resent call, which was written once, can only become
+ *   an outcome that says it was.
  * - A user call is never unavailable for `disconnected`: `unavailable` takes, for a user call,
  *   only the reasons a machine closes for, and a settle command says which origin its call had,
  *   so a check of `origin` narrows its outcome.
@@ -117,12 +121,13 @@ class TicketRecord<Owner, From extends Origin = Origin> {
 
     constructor(
         owner: OwnerRecord<Owner>,
-        call: WaitingRecord<Owner, From>,
+        call: WaitingRecord<Owner, From> | ResentRecord<Owner>,
+        origin: From,
         generation: Generation<Owner>,
     ) {
         this.#owner = owner;
         this.id = call.id;
-        this.origin = call.origin;
+        this.origin = origin;
         this.generation = generation;
         this.request = call.request;
         this.step = call.step;
@@ -137,25 +142,66 @@ class TicketRecord<Owner, From extends Origin = Origin> {
 
 /**
  * A call that was handed to the socket. It holds the generation of the socket that carried it. It
- * holds no request: there is nothing to send again.
+ * holds no request that can be read: there is nothing to send again on its socket. A user call of
+ * a machine made to resend keeps its request in a private field, which only `again` reads.
  */
 class WrittenRecord<Owner, From extends Origin = Origin> {
     readonly #state = "written";
+    readonly #again: Request | undefined;
     readonly id: CallId<Owner>;
     readonly origin: From;
     readonly generation: Generation<Owner>;
     readonly step: HandshakeStep | undefined;
 
-    constructor(call: WaitingRecord<Owner, From>, ticket: TicketRecord<Owner>) {
+    constructor(
+        call: WaitingRecord<Owner, From> | ResentRecord<Owner>,
+        origin: From,
+        ticket: TicketRecord<Owner>,
+        again: Request | undefined,
+    ) {
         this.id = call.id;
-        this.origin = call.origin;
+        this.origin = origin;
         this.generation = ticket.generation;
         this.step = call.step;
+        this.#again = again;
         Object.freeze(this);
     }
 
     /** The state of the call. It reads a private field, which only this class can give. */
     get state(): "written" {
+        return this.#state;
+    }
+
+    /** The request kept to be sent again, when the machine kept one. Read by `again` alone. */
+    get kept(): Request | undefined {
+        return this.#again;
+    }
+}
+
+/**
+ * A user call that was written to a socket that ended, held to be written again on the next
+ * ready socket. It holds its request, and the generation of the socket that carried it last.
+ * It was written once, so every outcome it can have says it was sent: no function makes it
+ * `unavailable`.
+ */
+class ResentRecord<Owner> {
+    readonly #state = "resent";
+    readonly id: CallId<Owner>;
+    readonly origin = "user";
+    readonly request: Request;
+    readonly step = undefined;
+    /** The socket that carried it last. */
+    readonly generation: Generation<Owner>;
+
+    constructor(call: WrittenRecord<Owner, "user">, request: Request) {
+        this.id = call.id;
+        this.request = request;
+        this.generation = call.generation;
+        Object.freeze(this);
+    }
+
+    /** The state of the call. It reads a private field, which only this class can give. */
+    get state(): "resent" {
         return this.#state;
     }
 }
@@ -241,6 +287,10 @@ class SettleRecord<Owner, Ended extends Outcome<unknown> = Outcome, From extends
 export type MachineOwner<Owner> = OwnerRecord<Owner>;
 export type WaitingCall<Owner = unknown, From extends Origin = Origin> = WaitingRecord<Owner, From>;
 export type WrittenCall<Owner = unknown, From extends Origin = Origin> = WrittenRecord<Owner, From>;
+/** A user call written to a socket that ended, held to be written again (`MachineOptions`). */
+export type ResentCall<Owner = unknown> = ResentRecord<Owner>;
+/** A user call the machine holds until its turn: never written, or held to be written again. */
+export type UserWaiting<Owner = unknown> = WaitingCall<Owner, "user"> | ResentCall<Owner>;
 export type Ticket<Owner = unknown, From extends Origin = Origin> = TicketRecord<Owner, From>;
 /**
  * The right to offer a call to a socket. Only the state of an open phase has a gate, so nothing is
@@ -324,24 +374,51 @@ export const readyGate = <Owner>(
 
 /**
  * Offers a waiting call to be sent through a gate. This is the only source of a ticket. A user
- * call needs the gate of the ready phase.
+ * call, and a resent call, which is a user call, need the gate of the ready phase.
  */
 export const offer = <Owner, P extends OpenPhase, From extends WritableIn<P>>(
     owner: MachineOwner<Owner>,
     gate: Gate<Owner, P>,
-    call: WaitingCall<Owner, From>,
-): Ticket<Owner, From> => new TicketRecord(owner, call, gate.generation);
+    call: WaitingCall<Owner, From> | ("user" extends From ? ResentCall<Owner> : never),
+): Ticket<Owner, From> =>
+    // type assertion: a resent call is offered only where `From` admits "user", its origin
+    new TicketRecord(owner, call, call.origin as From, gate.generation);
 
 /**
- * A waiting call whose ticket's frame was handed to the socket, now written to the ticket's
- * socket. This is the only way a call becomes written. It takes one ticket and the one call it
- * names: one attempt, one call. A ticket of another call gives nothing.
+ * A waiting call, or a resent one, whose ticket's frame was handed to the socket, now written to
+ * the ticket's socket. This is the only way a call becomes written. It takes one ticket and the
+ * one call it names: one attempt, one call. A ticket of another call gives nothing. With `keep`,
+ * a user call keeps its request, so that `again` can hold it to be written on another socket.
  */
-export const attempt = <Owner, From extends Origin>(
+export function attempt<Owner, From extends Origin>(
     ticket: Ticket<Owner>,
     call: WaitingCall<Owner, From>,
-): WrittenCall<Owner, From> | undefined =>
-    ticket.id === call.id ? new WrittenRecord(call, ticket) : undefined;
+    keep?: boolean,
+): WrittenCall<Owner, From> | undefined;
+export function attempt<Owner>(
+    ticket: Ticket<Owner>,
+    call: UserWaiting<Owner>,
+    keep?: boolean,
+): WrittenCall<Owner, "user"> | undefined;
+export function attempt<Owner>(
+    ticket: Ticket<Owner>,
+    call: WaitingCall<Owner> | ResentCall<Owner>,
+    keep = false,
+): WrittenCall<Owner> | undefined {
+    if (ticket.id !== call.id) return undefined;
+    const kept = keep && call.origin === "user" ? call.request : undefined;
+    return new WrittenRecord(call, call.origin, ticket, kept);
+}
+
+/**
+ * A user call written to a socket that ended, held to be written again on the next ready socket,
+ * or nothing when its request was not kept (`attempt`). Used by the machine alone, when that
+ * socket ends.
+ */
+export const again = <Owner>(call: WrittenCall<Owner, "user">): ResentCall<Owner> | undefined => {
+    const request = call.kept;
+    return request === undefined ? undefined : new ResentRecord(call, request);
+};
 
 /** True when a ticket or a piece of evidence is genuine and of this machine. */
 export const isOf = <Owner>(
@@ -378,6 +455,16 @@ export const terminated = <Owner, From extends Origin>(
     call: WrittenCall<Owner, From>,
     reason: TerminationReason,
 ): Settle<Owner, "written", From, never> =>
+    new SettleRecord(call.id, call.origin, { kind: "terminated", sent: true, reason });
+
+/**
+ * Ends a resent call before it was written again: the machine closed first. It was written once,
+ * so the outcome says it was sent, and was terminated for `reason`.
+ */
+export const abandoned = <Owner>(
+    call: ResentCall<Owner>,
+    reason: TerminationReason,
+): Settle<Owner, "written", "user", never> =>
     new SettleRecord(call.id, call.origin, { kind: "terminated", sent: true, reason });
 
 /**
@@ -424,8 +511,11 @@ export const withdrawWaiting = <Owner>(
 ): Extract<Cancellation<Owner>, { was: "waiting" }> =>
     Object.freeze({ was: "waiting", sent: false } as const);
 
-/** The answer to cancelling a call that was written. */
+/**
+ * The answer to cancelling a call that was written, or a resent call, which was written once: the
+ * generation of the socket that carried it last.
+ */
 export const withdrawWritten = <Owner>(
-    call: WrittenCall<Owner>,
+    call: WrittenCall<Owner> | ResentCall<Owner>,
 ): Extract<Cancellation<Owner>, { was: "written" }> =>
     Object.freeze({ was: "written", sent: true, generation: call.generation } as const);

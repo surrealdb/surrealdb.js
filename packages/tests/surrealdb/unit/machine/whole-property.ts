@@ -347,6 +347,9 @@ const run = <Owner>(connection: Connection<Owner>, actions: ReadonlyArray<Action
     const send = (threw: boolean): void => {
         const next = connection.next();
         if (next === undefined) return;
+        // This connection does not resend, so no call it gives back was held to be sent again.
+        expect(next.kind).not.toBe("abandoned");
+        if (next.kind === "abandoned") return;
         if (next.kind === "unwritable") {
             expect(next.sent).toBe(false);
             reached.unwritable += 1;

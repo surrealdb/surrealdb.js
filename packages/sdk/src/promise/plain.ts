@@ -235,6 +235,13 @@ export interface ReconnectOptions {
      * `false`.
      */
     readonly catch?: ((failure: Transport.ReadyFailure) => boolean) | undefined;
+    /**
+     * Write a call again after reconnecting when the connection dropped after the call was written
+     * and before its answer. `false` by default: such a call fails with
+     * `SurrealCallTerminatedError`. With `true` the server may carry a call out twice. A call of a
+     * transaction and a streamed query still fail. The WebSocket transport's `resendPending`.
+     */
+    readonly resendPending?: boolean | undefined;
 }
 
 type ReconnectSchedule = NonNullable<SurrealConfig["reconnect"]>;
@@ -271,6 +278,12 @@ export const reconnectOf = (reconnect: ReconnectInput): ReconnectSchedule | unde
             input === undefined || keep(input),
     );
 };
+
+/** The WebSocket transport's `resendPending` that reconnect options ask for, if they ask. */
+export const resendPendingOf = (reconnect: ReconnectInput | undefined): boolean | undefined =>
+    typeof reconnect === "object" && !Schedule.isSchedule(reconnect)
+        ? reconnect.resendPending
+        : undefined;
 
 /**
  * How a transaction is repeated after a conflict, as 2.2.2's `RetryOptions`. Each field left out

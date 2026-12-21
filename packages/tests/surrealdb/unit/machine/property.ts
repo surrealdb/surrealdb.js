@@ -8,6 +8,11 @@
  * refusal or an ignored input changes nothing, and each answer of `cancel` is what happened. A
  * call bound to a socket is sent only on that socket, a user call is never told it was unavailable
  * because its socket ended, and a close that names an older socket is not accepted.
+ *
+ * With `resend`, the machine is made to write user calls again (`MachineOptions`), for requests
+ * that allow it, and sends are sometimes marked `once`. Then a user call is written at most once
+ * on each socket, again only when its last write kept its request and that socket ended before
+ * its answer, and it is never told it was not sent once it was written.
  */
 import { expect } from "bun:test";
 import type {
@@ -17,6 +22,7 @@ import type {
     Generation,
     HandshakeStep,
     Input,
+    MachineOptions,
     Outcome,
     Passed,
     Request,
@@ -25,7 +31,16 @@ import type {
 import fc from "fast-check";
 
 /** How a machine is made: `withMachine`, or the same function of a changed copy. */
-export type WithMachine = <A>(use: <Owner>(machine: ConnectionMachine<Owner>) => A) => A;
+export type WithMachine = <A>(
+    use: <Owner>(machine: ConnectionMachine<Owner>) => A,
+    options?: MachineOptions,
+) => A;
+
+/** Whether the machine is made to resend, and which requests it resends. */
+export type Resending = "never" | "resend";
+
+/** The requests a resending machine writes again: those not named `once-`. */
+const resendable = (request: Request): boolean => !request.method.startsWith("once-");
 
 /** Whether an input names the socket that is open, or one of the sockets there has been. */
 type Stale = { readonly use: false } | { readonly use: true; readonly pick: number };
@@ -34,7 +49,7 @@ type Stale = { readonly use: false } | { readonly use: true; readonly pick: numb
 type Honesty = "honest" | "drop-restore" | "replay";
 
 type Action =
-    | { readonly do: "register"; readonly origin: "user" }
+    | { readonly do: "register"; readonly origin: "user"; readonly resendable: boolean }
     | {
           readonly do: "register";
           readonly origin: "internal";
@@ -49,7 +64,12 @@ type Action =
     | { readonly do: "connect"; readonly restores: number; readonly drop: boolean }
     /** Take the ticket that is due without attempting it. */
     | { readonly do: "peek" }
-    | { readonly do: "send"; readonly threw: boolean; readonly replay: boolean }
+    | {
+          readonly do: "send";
+          readonly threw: boolean;
+          readonly replay: boolean;
+          readonly once: boolean;
+      }
     | { readonly do: "handshake-done"; readonly stale: Stale; readonly honesty: Honesty }
     | { readonly do: "close"; readonly stale: Stale }
     | { readonly do: "shutdown"; readonly reason: "closed" | "reconnect-exhausted" };
@@ -66,6 +86,10 @@ const action: fc.Arbitrary<Action> = fc.oneof(
             fc.record({
                 do: fc.constant("register" as const),
                 origin: fc.constant("user" as const),
+                resendable: fc.oneof(
+                    { weight: 3, arbitrary: fc.constant(true) },
+                    fc.constant(false),
+                ),
             }),
             fc.record({
                 do: fc.constant("register" as const),
@@ -106,6 +130,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
             do: fc.constant("send" as const),
             threw: fc.oneof({ weight: 6, arbitrary: fc.constant(false) }, fc.constant(true)),
             replay: fc.oneof({ weight: 6, arbitrary: fc.constant(false) }, fc.constant(true)),
+            once: fc.oneof({ weight: 4, arbitrary: fc.constant(false) }, fc.constant(true)),
         }),
     },
     {
@@ -131,24 +156,39 @@ interface Seen<Owner> {
     readonly step: HandshakeStep | undefined;
     /** The request the call was registered with. Each call has its own. */
     readonly request: Request;
+    /** A user call whose request a resending machine writes again. */
+    readonly resendable: boolean;
     /** The socket a call of the handshake, or a bound call, belongs to. */
     readonly socket: Generation<Owner> | undefined;
     writes: number;
-    /** The socket that carried the call, once it was written. */
+    /** The socket that carried the call last, once it was written. */
     writtenTo: Generation<Owner> | undefined;
+    /** Every socket that carried the call. */
+    readonly writtenOn: Array<Generation<Owner>>;
+    /** Its last write kept its request, so the machine may write it again on another socket. */
+    kept: boolean;
+    /** Its socket ended before its answer and the machine holds it to write again. */
+    held: boolean;
     ends: number;
     toldSent: boolean | undefined;
     /** For a call of the handshake answered with a result: its evidence. */
     passed: Passed<Owner> | undefined;
 }
 
-/** The property, for machines made by `withMachine`. */
-export const callsProperty = (withMachine: WithMachine) =>
+/** The property, for machines made by `withMachine`, made to resend or not. */
+export const callsProperty = (withMachine: WithMachine, resending: Resending = "never") =>
     fc.property(fc.array(action, { maxLength: 80, size: "max" }), (actions) =>
-        withMachine((machine) => run(machine, actions)),
+        withMachine(
+            (machine) => run(machine, actions, resending),
+            resending === "resend" ? { resend: resendable } : {},
+        ),
     );
 
-const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Action>): void => {
+const run = <Owner>(
+    machine: ConnectionMachine<Owner>,
+    actions: ReadonlyArray<Action>,
+    resending: Resending,
+): void => {
     const seen = new Map<CallId<Owner>, Seen<Owner>>();
     const ids: Array<CallId<Owner>> = [];
     const generations: Array<Generation<Owner>> = [];
@@ -203,11 +243,34 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
     const currentOr = (choice: Stale): Generation<Owner> | undefined =>
         choice.use ? pick(generations, choice.pick) : open();
 
-    /** The calls of this origin that have not ended and were not written. */
+    /** The calls of this origin that have not ended and wait for a write. */
     const unsent = (origin: "user" | "internal" | "socket") =>
         [...seen.values()].filter(
-            (call) => call.origin === origin && call.ends === 0 && call.writes === 0,
+            (call) => call.origin === origin && call.ends === 0 && (call.writes === 0 || call.held),
         );
+
+    /** The calls written last to `socket` that wait for its answer. */
+    const awaiting = (socket: Generation<Owner>): Array<Seen<Owner>> =>
+        [...seen.values()].filter(
+            (call) => call.writtenTo === socket && call.ends === 0 && !call.held,
+        );
+
+    /**
+     * After a socket ended, of the calls that waited for its answer: each one kept is held to be
+     * written again, and has not ended; every other was terminated, as sent.
+     */
+    const socketEnded = (waited: ReadonlyArray<Seen<Owner>>): void => {
+        for (const call of waited) {
+            if (call.kept) {
+                expect(call.origin).toBe("user");
+                expect(call.ends).toBe(0);
+                call.held = true;
+            } else {
+                expect(call.ends).toBe(1);
+                expect(call.toldSent).toBe(true);
+            }
+        }
+    };
 
     /** Steps an input, checks that an ignored one changes nothing, and records a new socket. */
     const step = (input: Input<Owner>) => {
@@ -225,7 +288,10 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
     for (const next of actions) {
         switch (next.do) {
             case "register": {
-                const own: Request = { method: `call-${ids.length}` };
+                const own: Request =
+                    next.origin === "user" && !next.resendable
+                        ? { method: `once-${ids.length}` }
+                        : { method: `call-${ids.length}` };
                 const before = machine.state;
                 let registration: ReturnType<ConnectionMachine<Owner>["register"]>;
                 let socket: Generation<Owner> | undefined;
@@ -257,6 +323,10 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                         socket,
                         writes: 0,
                         writtenTo: undefined,
+                        writtenOn: [],
+                        kept: false,
+                        held: false,
+                        resendable: next.origin === "user" && next.resendable,
                         ends: 0,
                         toldSent: undefined,
                         passed: undefined,
@@ -280,7 +350,8 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 // The answer is what happened to the call, and nothing else.
                 if (call.ends === 1) {
                     expect(answer).toEqual({ was: "settled" });
-                } else if (call.writes === 1) {
+                } else if (call.writes >= 1) {
+                    // A call held to be written again was written: its last socket is named.
                     expect<unknown>(answer).toEqual({
                         was: "written",
                         sent: true,
@@ -292,6 +363,7 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 if (answer.was !== "settled") {
                     call.ends += 1;
                     call.toldSent = answer.sent;
+                    call.held = false;
                 }
                 break;
             }
@@ -303,7 +375,8 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 // A reply is taken only for a call written to the open socket that has not ended.
                 const held =
                     open() === generation &&
-                    call.writes === 1 &&
+                    call.writes >= 1 &&
+                    !call.held &&
                     call.ends === 0 &&
                     call.writtenTo === generation;
                 const result = step({
@@ -346,6 +419,10 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                         socket: generation,
                         writes: 0,
                         writtenTo: undefined,
+                        writtenOn: [],
+                        kept: false,
+                        held: false,
+                        resendable: false,
                         ends: 0,
                         toldSent: undefined,
                         passed: undefined,
@@ -359,6 +436,7 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                     const call = seenOf(ticket.id);
                     call.writes += 1;
                     call.writtenTo = generation;
+                    call.writtenOn.push(generation);
                     used.push(ticket);
                     step({
                         kind: "reply",
@@ -442,7 +520,10 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 if (fresh) offered.push(ticket);
                 const call = seenOf(ticket.id);
                 expect(call.ends).toBe(0);
-                expect(call.writes).toBe(0);
+                // Written before only when held to be written again, and never on this socket.
+                if (call.writes > 0) expect(call.held).toBe(true);
+                expect(call.writtenOn).not.toContain(state.generation);
+                // A call written again is offered with the request it was registered with.
                 expect(ticket.request).toBe(call.request);
                 expect(ticket.generation).toBe(state.generation);
                 // A user call is offered only once the machine is ready, and a call of the
@@ -451,16 +532,29 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 else expect(call.socket).toBe(state.generation);
                 // A ticket offered before stays the one offered, so only a new one shows the order.
                 if (fresh && bound.length > 0) expect(call.origin).toBe("socket");
-                const result = step({ kind: "send-attempted", ticket, threw: next.threw });
+                const waited = awaiting(state.generation);
+                const result = step({
+                    kind: "send-attempted",
+                    ticket,
+                    threw: next.threw,
+                    once: next.once,
+                });
                 expect(result.accepted).toBe(true);
                 call.writes += 1;
                 call.writtenTo = ticket.generation;
+                call.writtenOn.push(ticket.generation);
+                call.held = false;
+                call.kept =
+                    resending === "resend" &&
+                    call.origin === "user" &&
+                    call.resendable &&
+                    !next.once;
                 used.push(ticket);
                 if (next.threw) {
-                    // The socket ended: the attempted call is terminated as sent.
+                    // The socket ended: the attempted call is terminated as sent, or held to be
+                    // written again when it was kept, as is every other call it carried.
                     expect(machine.state.phase).toBe("connecting");
-                    expect(call.ends).toBe(1);
-                    expect(call.toldSent).toBe(true);
+                    socketEnded([...waited, call]);
                 }
                 break;
             }
@@ -532,11 +626,14 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
                 // A close is taken only from the socket that is open.
                 const live = open() === generation;
                 const before = machine.state;
+                const waited = awaiting(generation);
                 const result = step({ kind: "socket-closed", generation });
                 // A stale close is not accepted: it names a socket that is not the open one.
                 expect(result.accepted).toBe(live);
-                if (live) expect(machine.state.phase).toBe("connecting");
-                else {
+                if (live) {
+                    expect(machine.state.phase).toBe("connecting");
+                    socketEnded(waited);
+                } else {
                     expect(result).toEqual({
                         accepted: false,
                         ignored: open() === undefined ? "phase" : "generation",
@@ -547,14 +644,19 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
             }
             case "shutdown":
                 step({ kind: "shutdown", reason: next.reason });
+                for (const call of seen.values()) call.held = false;
                 break;
         }
 
-        // After every action: nothing was written twice, nothing ended twice, and a user call
-        // that was not written has not been told anything.
+        // After every action: nothing was written twice to one socket, nor at all without
+        // `resend`, nothing ended twice, and only a user call is written more than once.
         for (const call of seen.values()) {
-            expect(call.writes).toBeLessThanOrEqual(1);
+            expect(new Set(call.writtenOn).size).toBe(call.writtenOn.length);
+            if (resending === "never" || call.origin !== "user") {
+                expect(call.writes).toBeLessThanOrEqual(1);
+            }
             expect(call.ends).toBeLessThanOrEqual(1);
+            if (call.held) expect(call.ends).toBe(0);
         }
     }
 
@@ -563,9 +665,9 @@ const run = <Owner>(machine: ConnectionMachine<Owner>, actions: ReadonlyArray<Ac
     expect(machine.state.phase).toBe("closed");
 
     for (const call of seen.values()) {
-        expect(call.writes).toBeLessThanOrEqual(1);
+        if (resending === "never") expect(call.writes).toBeLessThanOrEqual(1);
         expect(call.ends).toBe(1);
-        // What the call was told about delivery is what happened.
-        expect(call.toldSent).toBe(call.writes === 1);
+        // What the call was told about delivery is what happened: written, on any socket, or not.
+        expect(call.toldSent).toBe(call.writes >= 1);
     }
 };
