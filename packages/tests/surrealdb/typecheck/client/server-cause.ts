@@ -6,14 +6,15 @@
  * - A cause cannot be written.
  * - `RpcErrorCause` is the wire's shape, as 2.2.2 exported it.
  */
-import type { Types } from "effect";
+
 import type {
     OpenDetail,
     RpcErrorCause,
     ServerErrorCause,
     ServerFailure,
     SurrealQueryError,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
 
 type Assert<T extends true> = T;
 
@@ -31,15 +32,17 @@ export const causeReadOnly = (cause: ServerErrorCause) => {
     cause.message = "changed";
 };
 
-type Authentication = import("surrealdb").SurrealAuthenticationError;
+type Authentication = import("@surrealdb/effect").SurrealAuthenticationError;
 type Refusal =
-    | import("surrealdb").SurrealNotAllowedError
-    | import("surrealdb").SurrealNotFoundError;
+    | import("@surrealdb/effect").SurrealNotAllowedError
+    | import("@surrealdb/effect").SurrealNotFoundError;
 
 export type AuthenticationSource = [
     Assert<Types.Equals<Authentication["serverError"], Refusal | undefined>>,
     Assert<Types.Equals<Refusal["kind"], "NotAllowed" | "NotFound">>,
-    Assert<Types.Equals<Authentication, import("surrealdb/promise").SurrealAuthenticationError>>,
+    Assert<
+        Types.Equals<Authentication, import("@surrealdb/effect/promise").SurrealAuthenticationError>
+    >,
 ];
 
 export const refusalReadOnly = (error: Authentication, refusal: Refusal) => {

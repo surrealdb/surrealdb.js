@@ -6,13 +6,13 @@
  * server. Each test runs over every target with live queries.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal, SurrealLiveClosedError } from "@surrealdb/effect";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { RecordId, Surreal, SurrealLiveClosedError } from "surrealdb";
 import { run, suite } from "../harness.ts";
 import { personTable } from "./fixtures.ts";
 

@@ -4,9 +4,13 @@
  * `signal` and `timeout` are the facade's and do not reach the endpoint.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
+import {
+    SurrealDecodeError,
+    SurrealEncodeError,
+    SurrealUnsuccessfulApiError,
+} from "@surrealdb/effect";
 import { Effect, Layer, Schema } from "effect";
-import * as Core from "surrealdb";
-import { SurrealDecodeError, SurrealEncodeError, SurrealUnsuccessfulApiError } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import type { EndpointRequest } from "../../../../sdk/src/transport/Transport.ts";

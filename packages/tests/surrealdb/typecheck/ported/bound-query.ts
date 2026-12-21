@@ -5,7 +5,7 @@
  * 3.0's query is an immutable value: there is nothing to copy, the constructor takes text, and
  * `append` takes another query or text.
  */
-import { BoundQuery, surql } from "surrealdb";
+import { BoundQuery, surql } from "@surrealdb/effect";
 
 const original = new BoundQuery("SELECT * FROM $table", { table: "person" });
 

@@ -28,12 +28,12 @@ export const tests = join(root, "packages/tests/surrealdb");
 export const sdkDist = join(root, "packages/sdk/dist");
 
 /**
- * The file of the built SDK that an import of `surrealdb` or `surrealdb/<entry>` names, or
+ * The file of the built SDK that an import of `@surrealdb/effect` or `@surrealdb/effect/<entry>` names, or
  * `undefined` for another import. Bun reads the workspace's `tsconfig.json`, whose paths name
  * the SDK's source, so a program Bun runs or bundles takes the built entries only through this.
  */
 export const builtEntryOf = (specifier: string): string | undefined => {
-    const match = /^surrealdb(?:\/(\w+))?$/.exec(specifier);
+    const match = /^@surrealdb\/effect(?:\/(\w+))?$/.exec(specifier);
     if (match === null) return undefined;
     return join(sdkDist, `${match[1] ?? "index"}.mjs`);
 };
@@ -42,7 +42,7 @@ export const builtEntryOf = (specifier: string): string | undefined => {
 export const builtSdk: BunPlugin = {
     name: "the built surrealdb",
     setup: (build) => {
-        build.onResolve({ filter: /^surrealdb(\/\w+)?$/ }, ({ path }) => {
+        build.onResolve({ filter: /^@surrealdb\/effect(\/\w+)?$/ }, ({ path }) => {
             const file = builtEntryOf(path);
             if (file === undefined || !existsSync(file)) {
                 throw new Error(`${path} is not built: run \`bun run build:sdk\` first`);

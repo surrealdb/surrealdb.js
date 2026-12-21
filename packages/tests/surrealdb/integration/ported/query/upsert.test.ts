@@ -5,8 +5,8 @@
  * `replace` and `compile` tests are recorded on the file's row of `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { RecordId, Surreal } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 
 run(

@@ -8,8 +8,16 @@
  * which the reader of a SQL answer (`Sql.ts`) keeps, as 2.2.2 passed it on.
  */
 import { describe, expect } from "bun:test";
+import {
+    BigDecimal,
+    Interval,
+    PlainDate,
+    PlainTime,
+    Regex,
+    Surreal,
+    Timestamp,
+} from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { BigDecimal, Interval, PlainDate, PlainTime, Regex, Surreal, Timestamp } from "surrealdb";
 import { testOn, types40 } from "../server-version.ts";
 import { codecServer, over, transports } from "./server.ts";
 

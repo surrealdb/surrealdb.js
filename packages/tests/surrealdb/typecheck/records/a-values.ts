@@ -3,7 +3,7 @@
  * `@surrealdb/sqon` by `surrealdb`, with its schemas in `surrealdb/schema`. Imported by the
  * names a consumer uses, so a lost re-export fails this file. Nothing runs.
  */
-import type { Types } from "effect";
+
 import {
     DateTime,
     Decimal,
@@ -12,7 +12,7 @@ import {
     type InvalidDurationError,
     RecordId,
     type RecordIdValue,
-} from "surrealdb";
+} from "@surrealdb/effect";
 import type {
     DateTimeFromString,
     DateTimeSchema,
@@ -20,7 +20,8 @@ import type {
     DecimalSchema,
     DurationFromString,
     DurationSchema,
-} from "surrealdb/schema";
+} from "@surrealdb/effect/schema";
+import type { Types } from "effect";
 
 export const dateTime: {
     readonly value: DateTime;

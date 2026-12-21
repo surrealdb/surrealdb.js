@@ -9,8 +9,12 @@
  * stop reaching it, or if the client, a session handle or a live subscription stops being
  * `AsyncDisposable`.
  */
-import type { Capability } from "surrealdb";
-import type { LiveSubscription, PromiseClient, PromiseSessionHandle } from "surrealdb/promise";
+import type { Capability } from "@surrealdb/effect";
+import type {
+    LiveSubscription,
+    PromiseClient,
+    PromiseSessionHandle,
+} from "@surrealdb/effect/promise";
 
 declare const client: PromiseClient<Capability.All>;
 declare const session: PromiseSessionHandle<Capability.All>;

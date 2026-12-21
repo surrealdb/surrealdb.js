@@ -9,15 +9,16 @@
  * - 2.2.2's tags `s`, `d`, `r` and `u` are not: they passed their values as one array (D36), and a
  *   value has its own constructor.
  */
-import type { Layer, Types } from "effect";
-import * as Schedule from "effect/Schedule";
+
 import {
     type Capability,
     isVersionSupported,
     MAXIMUM_VERSION,
     MINIMUM_VERSION,
     Surreal,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Layer, Types } from "effect";
+import * as Schedule from "effect/Schedule";
 
 declare const wsUrl: `ws://${string}`;
 declare const httpUrl: `http://${string}`;

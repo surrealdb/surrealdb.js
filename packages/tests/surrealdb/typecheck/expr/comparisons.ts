@@ -3,7 +3,7 @@
  * tests the text of each one: a comparison added to the entry without a case there does not
  * compile, nor does a case for one that is not a comparison. Nothing here runs.
  */
-import type * as Next from "surrealdb";
+import type * as Next from "@surrealdb/effect";
 
 /** The type of a comparison helper: `field <operator> $value`. */
 export type Comparison = (field: string, value: unknown) => Next.Expr;

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
-import { Surreal } from "surrealdb";
 import { startHookLimit } from "../limits.ts";
 import { serverBefore, streaming, testOn } from "../server-version.ts";
 import { type Server, start } from "./server.ts";

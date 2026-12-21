@@ -500,7 +500,7 @@ describe("rule 4: one copy of the client", () => {
     test("an entry may import its own directory, the core by name, and Effect", () => {
         expect(
             inPromise(`
-                import { SurrealUsageError, type SessionId } from "surrealdb";
+                import { SurrealUsageError, type SessionId } from "@surrealdb/effect";
                 import * as ManagedRuntime from "effect/ManagedRuntime";
                 import { helper } from "./helper.ts";
                 import { deep } from "./internal/deep.ts";
@@ -513,7 +513,7 @@ describe("rule 4: one copy of the client", () => {
 
     test("rejects a relative import that leaves the entry, even of a type", () => {
         expect(inPromise(`import { SurrealUsageError } from "../errors.ts";`)).toEqual([
-            'imports "../errors.ts", which is outside the promise entry: import the core as "surrealdb" instead',
+            'imports "../errors.ts", which is outside the promise entry: import the core as "@surrealdb/effect" instead',
         ]);
         expect(inPromise(`import type { SessionId } from "../Brand.ts";`)).toHaveLength(1);
         expect(inPromise(`export type { Transaction } from "../Transaction.ts";`)).toHaveLength(1);
@@ -528,11 +528,11 @@ describe("rule 4: one copy of the client", () => {
 
     test("rejects a package that is built into the core", () => {
         expect(inPromise(`import { RecordId } from "@surrealdb/sqon";`)).toEqual([
-            'imports "@surrealdb/sqon", which is built into the core: import what it exports from "surrealdb" instead',
+            'imports "@surrealdb/sqon", which is built into the core: import what it exports from "@surrealdb/effect" instead',
         ]);
         expect(inPromise(`import type { CallId } from "@surrealdb/connection";`)).toHaveLength(1);
-        expect(inPromise(`import { Surreal } from "surrealdb";`)).toEqual([]);
-        expect(inPromise(`import { SessionId } from "surrealdb/schema";`)).toHaveLength(1);
+        expect(inPromise(`import { Surreal } from "@surrealdb/effect";`)).toEqual([]);
+        expect(inPromise(`import { SessionId } from "@surrealdb/effect/schema";`)).toHaveLength(1);
     });
 
     test("does not apply to the core or to code outside the client", () => {

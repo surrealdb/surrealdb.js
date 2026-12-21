@@ -7,8 +7,9 @@
  * class, so a caller takes them from `surrealdb`: against the built declarations a class of
  * a separate `@surrealdb/sqon` is another type, as it is another class at run time.
  */
+
+import type * as Core from "@surrealdb/effect";
 import type * as Sqon from "@surrealdb/sqon";
-import type * as Core from "surrealdb";
 
 type Assert<T extends true> = T;
 

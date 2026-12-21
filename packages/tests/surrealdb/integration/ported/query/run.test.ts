@@ -4,8 +4,8 @@
  * `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { Surreal } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 
 run(

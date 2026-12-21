@@ -12,8 +12,8 @@
  */
 /// <reference lib="esnext.disposable" />
 import { beforeAll, describe, expect, test } from "bun:test";
+import type { WebSocketUrl } from "@surrealdb/effect";
 import { Redacted } from "effect";
-import type { WebSocketUrl } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";

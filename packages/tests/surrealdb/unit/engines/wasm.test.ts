@@ -3,6 +3,7 @@
  * The worker runs the package's own worker script. No server, no network.
  */
 import { describe, expect, test } from "bun:test";
+import { SurrealCallTerminatedError, SurrealTransport, type Transport } from "@surrealdb/effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
-import { SurrealCallTerminatedError, SurrealTransport, type Transport } from "surrealdb";
 import { running } from "../../../../node/src-ts/embedded/engine.ts";
 import { WasmEngine } from "../../../../wasm/src-ts/index.ts";
 import { openWorker } from "../../../../wasm/src-ts/remote.ts";

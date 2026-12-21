@@ -8,8 +8,7 @@ import type {
     LiveQueryId as MachineLiveQueryId,
     Sealed,
 } from "@surrealdb/connection";
-import { Brand, Redacted, Schema, type Types } from "effect";
-import * as Client from "surrealdb";
+import * as Client from "@surrealdb/effect";
 import {
     AccessName,
     AccessToken,
@@ -19,7 +18,8 @@ import {
     RefreshToken,
     type SessionId,
     type TransactionId,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Brand, Redacted, Schema, type Types } from "effect";
 
 const secret = Redacted.make("secret");
 

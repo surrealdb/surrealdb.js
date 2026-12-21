@@ -3,7 +3,7 @@
  * of `surrealdb`. Each compiles as the row writes it, and each row cites the name here that
  * holds its form; nothing here runs.
  */
-import { Effect, Redacted, Schedule, type Scope, Stream, type Types } from "effect";
+
 import {
     AccessToken,
     Auth,
@@ -17,7 +17,8 @@ import {
     Surreal,
     surql,
     type Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Redacted, Schedule, type Scope, Stream, type Types } from "effect";
 
 declare const db: Connection;
 declare const id: RecordId;

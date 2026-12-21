@@ -5,6 +5,7 @@
  * in its place. The three channels of each form are type tests, in `typecheck/client/layers.ts`.
  */
 import { describe, expect, test } from "bun:test";
+import { Capability, Database, Namespace, Surreal, SurrealConnectError } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -15,7 +16,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-import { Capability, Database, Namespace, Surreal, SurrealConnectError } from "surrealdb";
 import type { Fetch } from "../../../../sdk/src/transport/Http.ts";
 import { run, settle } from "../transport/clock.ts";
 import { answer, fakeServer } from "../transport/fake-server.ts";

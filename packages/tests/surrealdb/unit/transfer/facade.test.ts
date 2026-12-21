@@ -4,10 +4,10 @@
  * and its options by name, and rejects with the core's own error class.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
+import { SurrealImportError } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import { Effect, Layer } from "effect";
-import * as Core from "surrealdb";
-import { SurrealImportError } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import type { EndpointAnswer, EndpointRequest } from "../../../../sdk/src/transport/Transport.ts";

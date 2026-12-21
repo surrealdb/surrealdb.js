@@ -1,6 +1,7 @@
 /** Helpers of the facade's unit tests. */
+
+import { SurrealQueryError } from "@surrealdb/effect";
 import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect";
-import { SurrealQueryError } from "surrealdb";
 import { Runner, Shared } from "../../../../sdk/src/promise/run.ts";
 
 /** A query error, as the server's frame reader makes one. */

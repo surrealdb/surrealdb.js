@@ -2,17 +2,7 @@
  * Mistakes that must not compile. Each `@ts-expect-error` fails the build if the line compiles.
  * Every rule in `v3/TYPES.md` that a type enforces has at least one case here.
  */
-import {
-    Context,
-    Data,
-    Effect,
-    Redacted,
-    Schedule,
-    Schema,
-    Stream,
-    SubscriptionRef,
-    type Types,
-} from "effect";
+
 import {
     AccessName,
     AccessToken,
@@ -40,7 +30,18 @@ import {
     Table,
     type TransactionHandle,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import {
+    Context,
+    Data,
+    Effect,
+    Redacted,
+    Schedule,
+    Schema,
+    Stream,
+    SubscriptionRef,
+    type Types,
+} from "effect";
 
 declare const db: Connection;
 const id = new RecordId("person", "x");
@@ -116,7 +117,7 @@ export const recordAsLiveOptions = db.live(person, anyRecord);
 // @ts-expect-error an option a form does not have is refused beside one it has
 export const extraOption = db.query("RETURN 1", { bindings: {}, signal });
 
-declare const liveId: import("surrealdb").LiveQueryId;
+declare const liveId: import("@surrealdb/effect").LiveQueryId;
 // @ts-expect-error a query attached to by its id is never restarted
 export const restartAttached = db.liveOf(liveId, {
     buffer: { capacity: 1, strategy: "fail" },

@@ -10,8 +10,6 @@
  * before 3.0.0 misreads inside `r"…"`, as `toSurqlString` writes a record id (D49).
  */
 import { expect } from "bun:test";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import {
     BoundExcluded,
     BoundIncluded,
@@ -24,7 +22,9 @@ import {
     Table,
     TextCodec,
     toSurqlString,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { run, suite } from "../harness.ts";
 import { serverBefore } from "../server-version.ts";
 

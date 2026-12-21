@@ -9,9 +9,9 @@
  * case's name promised.
  */
 import { describe, expect, test } from "bun:test";
+import { RecordId, Surreal } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
-import { RecordId, Surreal } from "surrealdb";
 import { codecServer, over, transports } from "./server.ts";
 
 const { client } = codecServer(6);

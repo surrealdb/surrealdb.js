@@ -7,7 +7,7 @@
  * layer. Each operation of an engine declares its exact error union, which is narrower than the
  * contract's: an engine has no socket to time out and no HTTP.
  */
-import type { Effect, Layer, Scope, Stream, Types } from "effect";
+
 import type {
     Capability,
     ServerFailure,
@@ -23,7 +23,8 @@ import type {
     SurrealUnsupportedFeatureError,
     TransactionId,
     Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Effect, Layer, Scope, Stream, Types } from "effect";
 import type {
     EngineBeginFailure,
     EngineCallFailure,

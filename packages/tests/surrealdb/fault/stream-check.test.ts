@@ -4,6 +4,8 @@
  * that the stream hands it on is behaviour, so this runs the client over the scripted transport.
  */
 import { describe, expect, test } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
+import { layer, type Script, TestTransport } from "@surrealdb/effect/testing";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -11,8 +13,6 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Surreal } from "surrealdb";
-import { layer, type Script, TestTransport } from "surrealdb/testing";
 
 const script: Script = {
     query: () => Effect.succeed([{ status: "OK", result: [1, 2, 3] }]),

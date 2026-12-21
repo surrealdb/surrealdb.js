@@ -18,11 +18,11 @@
  *   it is sent (`unit/ported/utilities/bound-query.test.ts`); here the query records the name.
  */
 import { describe, expect, test } from "bun:test";
+import { BoundQuery, eq, expr, raw, Surreal, surql, Table } from "@surrealdb/effect";
+import { layer, TestTransport } from "@surrealdb/effect/testing";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { BoundQuery, eq, expr, raw, Surreal, surql, Table } from "surrealdb";
-import { layer, TestTransport } from "surrealdb/testing";
 
 describe("Tagged template", () => {
     test("empty string", () => {

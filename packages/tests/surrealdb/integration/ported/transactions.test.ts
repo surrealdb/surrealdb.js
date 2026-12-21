@@ -9,9 +9,9 @@
  * sent (decision 11, as ruled), and so is a `RETURN` followed by another statement (ruling 13).
  */
 import { expect } from "bun:test";
+import { BoundQuery, RecordId, Surreal, type SurrealError, Table } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { BoundQuery, RecordId, Surreal, type SurrealError, Table } from "surrealdb";
 import { run, suite } from "../harness.ts";
 import { returnIsLast, sessions, structuredErrors } from "../server-version.ts";
 

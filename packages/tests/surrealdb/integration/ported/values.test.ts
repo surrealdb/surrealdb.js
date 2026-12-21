@@ -4,8 +4,8 @@
  * tests run on is one.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { RecordId, Surreal } from "surrealdb";
 import { run, suite } from "../harness.ts";
 import { sets } from "../server-version.ts";
 

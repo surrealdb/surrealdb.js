@@ -5,8 +5,8 @@
  * session's type has no such field (`typecheck/ported/records.ts`).
  */
 import { expect } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { Surreal } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 
 run(

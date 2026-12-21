@@ -11,7 +11,7 @@
  *   fails this file until the facade has it.
  * - The capabilities of the layer decide what is callable (decision 30).
  */
-import { Effect, type Layer, Redacted, Schedule, Schema, type Stream, type Types } from "effect";
+
 import {
     AccessToken,
     Auth,
@@ -68,7 +68,8 @@ import {
     type UpdateFields,
     type UpdateOptions,
     type WebSocketConfig,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, type Layer, Redacted, Schedule, Schema, type Stream, type Types } from "effect";
 import {
     type Failures,
     type HttpConnectOptions,

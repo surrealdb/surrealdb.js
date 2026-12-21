@@ -3,8 +3,9 @@
  *
  * The module is imported by path until the machine's contract exports it.
  */
+
+import type * as Client from "@surrealdb/effect";
 import type { Types } from "effect";
-import type * as Client from "surrealdb";
 import type { LiveQueryId } from "../../../../connection/src/index.ts";
 import {
     type BufferPolicy,

@@ -5,9 +5,9 @@
  * server is a `fetch` that answers the version check and never answers anything else.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Layer from "effect/Layer";
-import * as Core from "surrealdb";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
 import * as Facade from "../../../../sdk/src/promise/index.ts";

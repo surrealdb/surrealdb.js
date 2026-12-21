@@ -20,12 +20,12 @@
     "demo/expo": {
       "name": "@surrealdb/expo-demo",
       "dependencies": {
+        "@surrealdb/effect": "workspace:*",
         "expo": "~57.0.7",
         "expo-crypto": "~57.0.1",
         "expo-status-bar": "~57.0.1",
         "react": "19.2.3",
         "react-native": "0.86.0",
-        "surrealdb": "workspace:*",
       },
       "devDependencies": {
         "@types/react": "~19.2.2",
@@ -35,15 +35,15 @@
     "demo/node": {
       "name": "@surrealdb/node-demo",
       "dependencies": {
+        "@surrealdb/effect": "workspace:*",
         "@surrealdb/node": "workspace:*",
-        "surrealdb": "workspace:*",
       },
     },
     "demo/wasm": {
       "name": "@surrealdb/wasm-demo",
       "dependencies": {
+        "@surrealdb/effect": "workspace:*",
         "@surrealdb/wasm": "workspace:*",
-        "surrealdb": "workspace:*",
       },
       "devDependencies": {
         "typescript": "~5.8.3",
@@ -72,20 +72,20 @@
       "name": "@surrealdb/node",
       "version": "4.2.0",
       "devDependencies": {
+        "@surrealdb/effect": "^3.0.0-0",
         "@surrealdb/node-native": "4.0.0",
         "dts-bundle-generator": "^9.5.1",
         "rolldown": "1.0.0-beta.31",
-        "surrealdb": "^3.0.0-0",
       },
       "peerDependencies": {
+        "@surrealdb/effect": "^3.0.0-0",
         "@surrealdb/node-native": "^3.3.0-beta.3 || ^4.0.0",
         "effect": "^4.1.7",
-        "surrealdb": "^3.0.0-0",
       },
     },
     "packages/sdk": {
-      "name": "surrealdb",
-      "version": "3.0.0-alpha.14",
+      "name": "@surrealdb/effect",
+      "version": "3.0.0-alpha.15",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "uuidv7": "^1.0.1",
@@ -116,15 +116,30 @@
         "typescript": "^5.0.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta",
       },
     },
+    "packages/surrealdb": {
+      "name": "surrealdb",
+      "version": "3.0.0-alpha.15",
+      "dependencies": {
+        "@surrealdb/effect": "workspace:^",
+        "effect": "^4.1.7",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.2.21",
+        "@types/node": "^24.3.0",
+      },
+      "peerDependencies": {
+        "typescript": "^5.9.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta || 7.1.1-rc",
+      },
+    },
     "packages/tests": {
       "name": "@surrealdb/tests",
       "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
+        "@surrealdb/effect": "workspace:*",
         "@surrealdb/memory": "workspace:*",
         "@surrealdb/node": "workspace:*",
         "@surrealdb/wasm": "workspace:*",
         "get-port": "^7.1.0",
-        "surrealdb": "workspace:*",
       },
       "devDependencies": {
         "@surrealdb/protocol": "github:surrealdb/surrealdb-protocol#d9cd1f10f90056d1bd1af4b111440033854edb01",
@@ -135,15 +150,15 @@
       "name": "@surrealdb/wasm",
       "version": "4.2.0",
       "devDependencies": {
+        "@surrealdb/effect": "^3.0.0-0",
         "@surrealdb/wasm-native": "4.0.0",
         "dts-bundle-generator": "^9.5.1",
         "rolldown": "1.0.0-beta.31",
-        "surrealdb": "^3.0.0-0",
       },
       "peerDependencies": {
+        "@surrealdb/effect": "^3.0.0-0",
         "@surrealdb/wasm-native": "^3.3.0-beta.3 || ^4.0.0",
         "effect": "^4.1.7",
-        "surrealdb": "^3.0.0-0",
       },
     },
   },
@@ -566,6 +581,8 @@
     "@surrealdb/cbor": ["@surrealdb/cbor@2.0.0-alpha.4", "", {}, "sha512-l/hNZ3ZCOJq8rzwx1y5ZV/8b2bYCWdhGqRVY33Pu50NAHyAW5qLsMn3ZBkZow77mAKwNCsbDsRGnyYEuU95mjw=="],
 
     "@surrealdb/connection": ["@surrealdb/connection@workspace:packages/connection"],
+
+    "@surrealdb/effect": ["@surrealdb/effect@workspace:packages/sdk"],
 
     "@surrealdb/expo-demo": ["@surrealdb/expo-demo@workspace:demo/expo"],
 
@@ -1233,7 +1250,7 @@
 
     "supports-preserve-symlinks-flag": ["supports-preserve-symlinks-flag@1.0.0", "", {}, "sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w=="],
 
-    "surrealdb": ["surrealdb@workspace:packages/sdk"],
+    "surrealdb": ["surrealdb@workspace:packages/surrealdb"],
 
     "terminal-link": ["terminal-link@2.1.1", "", { "dependencies": { "ansi-escapes": "^4.2.1", "supports-hyperlinks": "^2.0.0" } }, "sha512-un0FmiRUQNr5PJqy9kP7c40F5BOfpGlYTrxonDChEZB7pzZxRNp/bt+ymiy9/npwXya9KH99nJ/GXFIiUkYGFQ=="],
 

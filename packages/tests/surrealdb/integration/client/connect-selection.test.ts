@@ -12,8 +12,8 @@
  */
 /// <reference lib="esnext.disposable" />
 import { beforeAll, describe, expect, test } from "bun:test";
+import { Database, Namespace, SurrealNotFoundError, type WebSocketUrl } from "@surrealdb/effect";
 import { Redacted } from "effect";
-import { Database, Namespace, SurrealNotFoundError, type WebSocketUrl } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { reason } from "../../unit/promise/support.ts";
 import { type Server, server as start, stopAfterFile } from "../harness-host.ts";

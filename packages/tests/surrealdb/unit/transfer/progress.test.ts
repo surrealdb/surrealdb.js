@@ -74,7 +74,8 @@ const run = <A, E>(
     ) => Effect.Effect<
         A,
         E,
-        import("surrealdb").Capability.Endpoints | import("surrealdb").Capability.Transfer
+        | import("@surrealdb/effect").Capability.Endpoints
+        | import("@surrealdb/effect").Capability.Transfer
     >,
 ) =>
     Effect.runPromise(

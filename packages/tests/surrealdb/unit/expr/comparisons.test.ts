@@ -9,7 +9,6 @@
  * does not compile, and nor does a case for one that was removed.
  */
 import { describe, expect, test } from "bun:test";
-import * as Effect from "effect/Effect";
 import {
     contains,
     containsAll,
@@ -26,7 +25,8 @@ import {
     lte,
     ne,
     outside,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
 import type { Comparison, ComparisonName } from "../../typecheck/expr/comparisons.ts";
 
 /** Each comparison, by its name, and the operator it writes. */

@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { Effect, Layer, Redacted } from "effect";
 import {
     AccessToken,
     Surreal,
@@ -7,9 +6,10 @@ import {
     SurrealNotAllowedError,
     SurrealNotFoundError,
     SurrealServerInternalError,
-} from "surrealdb";
-import * as Facade from "surrealdb/promise";
-import * as TestTransport from "surrealdb/testing";
+} from "@surrealdb/effect";
+import * as Facade from "@surrealdb/effect/promise";
+import * as TestTransport from "@surrealdb/effect/testing";
+import { Effect, Layer, Redacted } from "effect";
 import { fakeServer } from "../transport/fake-server.ts";
 import { reason } from "./support.ts";
 

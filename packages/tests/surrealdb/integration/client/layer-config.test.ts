@@ -8,11 +8,11 @@
  * `bun test ./integration/client/layer-config.test.ts`.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Database, Namespace, Surreal } from "surrealdb";
 import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 

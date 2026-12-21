@@ -13,8 +13,9 @@
  * with the core's brand: the build refuses an entry whose declarations repeat a name of the core. A token is read into a `Redacted` value, so it does not print, and is never encoded
  * back to text.
  */
+
+import type * as Core from "@surrealdb/effect";
 import * as Schema from "effect/Schema";
-import type * as Core from "surrealdb";
 
 /** A name the server checks. It may hold any text but must not be empty. */
 const Name = Schema.String.check(Schema.isNonEmpty());

@@ -3,7 +3,7 @@
  * from the SDK, and its values are plain records, so its JavaScript loads nothing of Effect or of
  * the SDK. A query builder or a module generated from a `.surql` file is such a producer.
  */
-import type { Connection, Err, Ok, Statement } from "surrealdb";
+import type { Connection, Err, Ok, Statement } from "@surrealdb/effect";
 
 interface NotFound {
     readonly _tag: "NotFound";

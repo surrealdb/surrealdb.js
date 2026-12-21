@@ -4,9 +4,10 @@
  * compile at the client's configuration either, as it does not at the transport's. Nothing here
  * runs.
  */
+
+import { Surreal, type SurrealConfig, type WebSocketOptions } from "@surrealdb/effect";
 import type { Types } from "effect";
 import * as Schedule from "effect/Schedule";
-import { Surreal, type SurrealConfig, type WebSocketOptions } from "surrealdb";
 
 type ReconnectSchedule = NonNullable<WebSocketOptions["reconnect"]>;
 

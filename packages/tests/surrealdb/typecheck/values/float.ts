@@ -1,7 +1,7 @@
 /** Public consumer, checked against both the source and the built SDK declarations. */
-import { CborCodec, Float, RecordId, ShapedCodec, Surreal } from "surrealdb";
+import { CborCodec, Float, RecordId, ShapedCodec, Surreal } from "@surrealdb/effect";
 
-import type { FloatFromNumber, FloatSchema } from "surrealdb/schema";
+import type { FloatFromNumber, FloatSchema } from "@surrealdb/effect/schema";
 
 export function floatSchema(n: typeof FloatFromNumber.Encoded): typeof FloatSchema.Type {
     return new Float(n);

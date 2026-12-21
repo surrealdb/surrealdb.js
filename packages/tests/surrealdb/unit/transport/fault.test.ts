@@ -4,6 +4,7 @@
  * prove: what happens first, what is let go of, and what is never done twice.
  */
 import { describe, expect, test } from "bun:test";
+import { Auth, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -13,7 +14,6 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Auth, Surreal } from "surrealdb";
 import { connect, open } from "../../../../sdk/src/transport/WebSocket.ts";
 import { run, settle } from "./clock.ts";
 import { answer, fakeServer } from "./fake-server.ts";

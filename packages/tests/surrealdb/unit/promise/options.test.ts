@@ -6,9 +6,9 @@
  * object, frozen or not, sets no invariant the view could break.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
+import { SurrealDecodeError, Table } from "@surrealdb/effect";
 import { Effect, Layer, Redacted, Schedule, Schema } from "effect";
-import * as Core from "surrealdb";
-import { SurrealDecodeError, Table } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import { fakeConnection, fakeLayer, fakeLayerWithAll, type Reached } from "./fake.ts";

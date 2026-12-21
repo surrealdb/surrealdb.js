@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
+import {
+    BoundQuery,
+    Capability,
+    CborCodec,
+    deliveryOf,
+    HttpQueryBudget,
+    Surreal,
+} from "@surrealdb/effect";
 import { Effect, ManagedRuntime } from "effect";
-import { BoundQuery, Capability, CborCodec, deliveryOf, HttpQueryBudget, Surreal } from "surrealdb";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 
 const open = () => {

@@ -6,7 +6,7 @@
  * requirement added or removed fails here. The members of each part of the surface are those the
  * target named, written out at the end of this file.
  */
-import { type Effect, Redacted, Schema, type Scope, Stream, type Types } from "effect";
+
 import {
     AccessToken,
     type CallFailure,
@@ -32,7 +32,8 @@ import {
     type SurrealUnsupportedFeatureError,
     type Table,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { type Effect, Redacted, Schema, type Scope, Stream, type Types } from "effect";
 
 declare const db: Connection;
 declare const liveId: LiveQueryId;

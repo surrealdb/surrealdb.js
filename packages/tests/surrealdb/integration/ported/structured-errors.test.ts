@@ -10,11 +10,11 @@
  * over WebSocket and HTTP, as an engine has no users. The rest run on every target.
  */
 import { expect } from "bun:test";
+import { Surreal, type SurrealError } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
-import { Surreal, type SurrealError } from "surrealdb";
 import { remoteTargets, run, suite } from "../harness.ts";
 import { streaming, structuredErrors } from "../server-version.ts";
 

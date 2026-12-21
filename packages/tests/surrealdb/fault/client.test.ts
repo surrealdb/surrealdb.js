@@ -11,6 +11,8 @@
  *   read by no one.
  */
 import { describe, expect, test } from "bun:test";
+import { type LiveEvent, LiveQueryId, Surreal, SurrealLiveClosedError } from "@surrealdb/effect";
+import { layer, type Script, TestTransport } from "@surrealdb/effect/testing";
 import { RecordId, Table, Uuid } from "@surrealdb/sqon";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,8 +22,6 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { type LiveEvent, LiveQueryId, Surreal, SurrealLiveClosedError } from "surrealdb";
-import { layer, type Script, TestTransport } from "surrealdb/testing";
 
 const uuid = new Uuid("0189c2a4-7c34-7000-8000-000000000001");
 const id = LiveQueryId(uuid.toString());

@@ -2,15 +2,16 @@
  * Type tests of what the driver wires into the core's entry: the transport layers of decision 15,
  * exported with exactly the shapes the contract declares. Nothing here runs.
  */
-import type * as Layer from "effect/Layer";
-import type * as Schedule from "effect/Schedule";
+
 import {
     type Capability,
     HttpTransport,
     type SurrealTransport,
     type Transport,
     type WebSocketTransport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type * as Layer from "effect/Layer";
+import type * as Schedule from "effect/Schedule";
 
 type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
     ? true

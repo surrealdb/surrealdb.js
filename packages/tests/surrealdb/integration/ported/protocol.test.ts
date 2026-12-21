@@ -8,6 +8,7 @@
  * keeps its data on disk across the restart, rather than the server every other test shares.
  */
 import { expect } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -15,7 +16,6 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { Surreal } from "surrealdb";
 import { committedLayers } from "../../conformance/layers.ts";
 import { clientOf, run, suite, Target } from "../harness.ts";
 import { unusedPort } from "../harness-host.ts";

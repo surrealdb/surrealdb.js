@@ -3,8 +3,15 @@
  * parts can be written, no list in it can be added to, and no entry of a list changed. Nothing
  * here runs.
  */
+
+import type {
+    QueryTrace,
+    TraceKind,
+    TraceLink,
+    TraceReference,
+    TraceRelation,
+} from "@surrealdb/effect";
 import type { RecordId, Uuid } from "@surrealdb/sqon";
-import type { QueryTrace, TraceKind, TraceLink, TraceReference, TraceRelation } from "surrealdb";
 
 declare const record: RecordId;
 declare const id: Uuid;

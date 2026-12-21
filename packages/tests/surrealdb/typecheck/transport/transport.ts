@@ -5,7 +5,7 @@
  * it; and each layer's success, error and requirement are asserted with equality, one channel at
  * a time, so that a capability, an error or a requirement added or removed fails here.
  */
-import { Effect, type Layer, Stream, type Types } from "effect";
+
 import {
     type CallFailure,
     type Capability,
@@ -22,7 +22,8 @@ import {
     type SurrealUsageError,
     Transport,
     type TransportFailure,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, type Layer, Stream, type Types } from "effect";
 
 declare const webSocket: Transport.WebSocketTransportShape;
 declare const http: Transport.HttpTransportShape;

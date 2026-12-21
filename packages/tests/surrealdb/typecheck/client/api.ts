@@ -4,7 +4,7 @@
  * with equality (decision 32); a decoder is never dropped (decision 36), and its output must be
  * the type the definition names; without one, a body is `unknown` (decision 10).
  */
-import { type Effect, Schema, type Types } from "effect";
+
 import type {
     ApiEndpointFailure,
     ApiFailure,
@@ -18,7 +18,8 @@ import type {
     SurrealUnsuccessfulApiError,
     Transaction,
     TransactionHandle,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { type Effect, Schema, type Types } from "effect";
 
 declare const db: Connection;
 declare const tx: TransactionHandle<"region">;

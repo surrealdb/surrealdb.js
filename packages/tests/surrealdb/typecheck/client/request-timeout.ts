@@ -8,9 +8,10 @@
  * - The facade takes it as `requestTimeout` beside `signal` and `timeout`, on an operation; not
  *   on `connect`, whose `requestTimeout` is the client's configured one.
  */
+
+import { type Connection, type RequestTimeoutLimit, Surreal } from "@surrealdb/effect";
+import type { PromiseClient } from "@surrealdb/effect/promise";
 import { type Duration, Effect, type Types } from "effect";
-import { type Connection, type RequestTimeoutLimit, Surreal } from "surrealdb";
-import type { PromiseClient } from "surrealdb/promise";
 
 declare const db: Connection;
 declare const client: PromiseClient<never>;

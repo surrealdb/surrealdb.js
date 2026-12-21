@@ -3,8 +3,8 @@
  * ruling), with the `LiveAction` type it names.
  */
 import { describe, expect, test } from "bun:test";
-import { LIVE_ACTIONS as coreActions } from "surrealdb";
-import { LIVE_ACTIONS, type LiveAction } from "surrealdb/promise";
+import { LIVE_ACTIONS as coreActions } from "@surrealdb/effect";
+import { LIVE_ACTIONS, type LiveAction } from "@surrealdb/effect/promise";
 
 describe("LIVE_ACTIONS through the facade", () => {
     test("is the core's list itself", () => {

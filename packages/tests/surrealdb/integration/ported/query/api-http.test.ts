@@ -7,10 +7,10 @@
  * a namespace cannot start; over HTTP the selection goes as headers. 2.x tested HTTP only.
  */
 import { afterAll, beforeAll, expect } from "bun:test";
+import { AccessName, Auth, Database, Namespace, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import getPort from "get-port";
-import { AccessName, Auth, Database, Namespace, Surreal } from "surrealdb";
 import { type ServerGate, testOn } from "../../server-version.ts";
 
 /** `DEFINE API` and its `/api` endpoint: SurrealDB 3.0.0 and later. */

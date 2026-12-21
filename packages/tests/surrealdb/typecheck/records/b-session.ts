@@ -7,8 +7,15 @@
  * - `authenticate` takes an `AccessToken` and answers nothing.
  * - `signin` and `signup` answer `Tokens` whose access token is `Redacted`.
  */
+
+import {
+    type AccessToken,
+    type Connection,
+    Database,
+    Namespace,
+    type Tokens,
+} from "@surrealdb/effect";
 import type { Effect, Redacted, Types } from "effect";
-import { type AccessToken, type Connection, Database, Namespace, type Tokens } from "surrealdb";
 
 declare const db: Connection;
 declare const token: AccessToken;

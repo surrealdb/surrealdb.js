@@ -1,7 +1,8 @@
 /** The caller already owns a dedicated worker. No second worker is needed for OPFS. */
+
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import { Layer } from "effect";
-import { Database, Namespace, Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 import { WasmEngine, type WasmStorage } from "../../../../../wasm/src-ts/index.ts";
 
 self.onmessage = async (event: MessageEvent<WasmStorage>) => {

@@ -7,10 +7,10 @@
  * `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { AccessName, Auth, DateTime, RecordId, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
-import { AccessName, Auth, DateTime, RecordId, Surreal } from "surrealdb";
 import { remoteClient, remoteTargets, run, suite, Target } from "../harness.ts";
 import { type ServerGate, serverBefore, structuredErrors } from "../server-version.ts";
 

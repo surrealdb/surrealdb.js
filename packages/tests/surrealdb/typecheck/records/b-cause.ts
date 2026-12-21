@@ -2,7 +2,7 @@
  * A server error's cause is read-only data (rows `RpcErrorCause` and `ServerErrorOptions.cause`
  * of `v3/PARITY.md`): none of a `ServerErrorCause`'s four fields can be written. Nothing here runs.
  */
-import type { OpenDetail, ServerErrorCause } from "surrealdb";
+import type { OpenDetail, ServerErrorCause } from "@surrealdb/effect";
 
 declare const detail: OpenDetail;
 

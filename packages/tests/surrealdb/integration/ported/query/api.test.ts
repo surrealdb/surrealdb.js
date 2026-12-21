@@ -7,10 +7,10 @@
  * is `unknown` unless the call has a decoder (decision 10).
  */
 import { expect } from "bun:test";
+import { AccessName, RecordId, Surreal, SurrealUnsuccessfulApiError } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AccessName, RecordId, Surreal, SurrealUnsuccessfulApiError } from "surrealdb";
 import { run, suite, Target } from "../../harness.ts";
 import { inPage } from "../../harness-host.ts";
 import type { ServerGate } from "../../server-version.ts";

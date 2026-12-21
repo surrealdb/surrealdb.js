@@ -1,9 +1,6 @@
 /** The migration guide's builder replacements on the same installed connection.
  * Frozen options combine the former Promise gaps with actual server readback. */
 import { beforeAll, expect, test } from "bun:test";
-import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
 import {
     Database,
     Duration,
@@ -13,7 +10,10 @@ import {
     Surreal,
     surql,
     Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import { type PromiseSession, SurrealClient } from "../../../../sdk/src/promise/index.ts";
 import { type Server, server as start, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";

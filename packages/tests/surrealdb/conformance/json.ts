@@ -6,9 +6,6 @@
  * `Unrepresentable`, which the driver reports to the runner as `Unsupported`. Nothing throws.
  */
 
-import { BoundExcluded, BoundIncluded } from "@surrealdb/sqon";
-import * as Data from "effect/Data";
-import * as Effect from "effect/Effect";
 import {
     DateTime,
     Decimal,
@@ -37,7 +34,10 @@ import {
     U32,
     U64,
     Uuid,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { BoundExcluded, BoundIncluded } from "@surrealdb/sqon";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 
 /** A value of typed JSON, as the runner writes it. */
 export type Json =

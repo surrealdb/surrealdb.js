@@ -10,6 +10,14 @@
  * a stand-in handle; these run the client's own handle, as `Surreal` builds it.
  */
 import { describe, expect, test } from "bun:test";
+import {
+    type Capability,
+    type Connection,
+    Surreal,
+    type Transaction,
+    type TransactionHandle,
+} from "@surrealdb/effect";
+import { layer, type Received, type Script, TestTransport } from "@surrealdb/effect/testing";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -18,14 +26,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import {
-    type Capability,
-    type Connection,
-    Surreal,
-    type Transaction,
-    type TransactionHandle,
-} from "surrealdb";
-import { layer, type Received, type Script, TestTransport } from "surrealdb/testing";
 
 /**
  * A query answers one statement. A stream of rows, sent as `ROWS`, answers three rows, which

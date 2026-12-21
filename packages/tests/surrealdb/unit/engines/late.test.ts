@@ -6,6 +6,7 @@
  * holds its answer to the first call of a method until the test lets it go.
  */
 import { describe, expect, test } from "bun:test";
+import { type SessionId, SurrealTimeoutError, Uuid } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -13,7 +14,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
-import { type SessionId, SurrealTimeoutError, Uuid } from "surrealdb";
 import { type NativeEngine, shapesOf } from "../../../../node/src-ts/embedded/engine.ts";
 import { killLate } from "../../../../sdk/src/Live.ts";
 import { capturedLogs } from "../client/tx-live-fakes.ts";

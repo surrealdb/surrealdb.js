@@ -9,7 +9,7 @@
  * - One connection carries a session for each namespace, database and principal, and code
  *   written against `Surreal` runs on each.
  */
-import { Effect, Redacted, type Scope, type Types } from "effect";
+
 import {
     Auth,
     type Capability,
@@ -20,7 +20,8 @@ import {
     type SessionFailure,
     Surreal,
     type TransactionHandle,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Redacted, type Scope, type Types } from "effect";
 
 declare const db: Connection;
 declare const session: Session;

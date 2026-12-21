@@ -6,18 +6,18 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { CborCodec } from "@surrealdb/sqon";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import {
     Surreal,
     SurrealConnectionUnavailableError,
     SurrealImportError,
     SurrealServerInternalError,
     SurrealTimeoutError,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { CborCodec } from "@surrealdb/sqon";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import {
     layer as engineLayer,
     type NativeEngine,

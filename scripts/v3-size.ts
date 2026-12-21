@@ -24,11 +24,11 @@ export interface Program {
 }
 
 const person = `export const Person = Schema.Struct({ name: Schema.String, age: Schema.Number });`;
-const legacyClient = `import { Surreal } from "surrealdb";
+const legacyClient = `import { Surreal } from "@surrealdb/effect";
 export const connect = () => new Surreal().connect("wss://db.example.com/rpc");`;
 
 const coreClient = `import * as Effect from "effect/Effect";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 const live = Surreal.layerWebSocket("wss://db.example.com/rpc");`;
 
 export const programs: ReadonlyArray<Program> = [
@@ -67,8 +67,8 @@ export const decoder = Schema.toStandardSchemaV1(Person);`,
     },
     {
         name: "The Promise facade",
-        current: `import { connect } from "surrealdb/promise";
-import { Surreal } from "surrealdb";
+        current: `import { connect } from "@surrealdb/effect/promise";
+import { Surreal } from "@surrealdb/effect";
 export const open = async () => {
     const db = await connect(Surreal.layerWebSocket("wss://db.example.com/rpc"));
     return db.query("RETURN 1");

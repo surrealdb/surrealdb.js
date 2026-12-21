@@ -4,8 +4,8 @@
  * entry exports, and the entry declares no error class of its own. Run `bun run build:sdk` first.
  */
 import { describe, expect, test } from "bun:test";
-import { Table } from "surrealdb";
-import * as Built from "surrealdb/promise";
+import { Table } from "@surrealdb/effect";
+import * as Built from "@surrealdb/effect/promise";
 import { fakeLayer } from "./fake.ts";
 
 const bundle = (file: string): Promise<string> =>

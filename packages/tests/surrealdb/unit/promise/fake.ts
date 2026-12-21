@@ -3,14 +3,15 @@
  * core's own operations and nothing else, so what reaches each one, and what each answers, is
  * all a test needs to see.
  */
-import { Effect, Layer, Stream } from "effect";
+
 import {
     type Capability,
     type Connection,
     type RenewalFailure,
     Surreal,
     SurrealAuthResolverError,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Layer, Stream } from "effect";
 
 /** The failed renewal the fake connection's status view shows. */
 export const fakeRenewal: RenewalFailure = Object.freeze({

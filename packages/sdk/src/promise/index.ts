@@ -52,7 +52,7 @@ export {
     type TransactionConflict,
     type TransportFailure,
     timeoutOf,
-} from "surrealdb";
+} from "@surrealdb/effect";
 export type { PromiseApi, PromiseApiAnswer } from "./api.ts";
 export {
     type ClientLayer,

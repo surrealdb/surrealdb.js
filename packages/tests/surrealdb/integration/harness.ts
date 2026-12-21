@@ -14,12 +14,6 @@
  * embedded engines run in memory, with no sign-in: an engine has no users.
  */
 import { beforeAll, describe, test } from "bun:test";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import type * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
-import type * as Scope from "effect/Scope";
 import {
     Auth,
     type Capability,
@@ -32,7 +26,13 @@ import {
     type SurrealError,
     type SurrealLayers,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import type * as Scope from "effect/Scope";
 import { committedLayers } from "../conformance/layers.ts";
 import {
     type Engine,

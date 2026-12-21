@@ -2,7 +2,7 @@
  * Type tests of the 2.x transaction integration tests that 3.0 replaces with a type. Nothing here
  * runs.
  */
-import type { Surreal } from "surrealdb";
+import type { Surreal } from "@surrealdb/effect";
 
 declare const db: Surreal["Service"];
 

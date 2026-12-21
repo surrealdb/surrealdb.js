@@ -5,7 +5,7 @@
     "dependencies": {
         "@surrealdb/cbor": "2.0.0-alpha.4",
         "@surrealdb/memory": "workspace:*",
-        "surrealdb": "workspace:*",
+        "@surrealdb/effect": "workspace:*",
         "@surrealdb/node": "workspace:*",
         "@surrealdb/wasm": "workspace:*",
         "get-port": "^7.1.0"

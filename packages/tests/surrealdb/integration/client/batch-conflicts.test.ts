@@ -9,12 +9,12 @@
  * WebSocket, the transport of 2.x's remote target.
  */
 import { describe, expect } from "bun:test";
+import { isTransactionConflict, Surreal } from "@surrealdb/effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
-import { isTransactionConflict, Surreal } from "surrealdb";
 import { codecServer } from "../codec/server.ts";
 import {
     conflictsReported,

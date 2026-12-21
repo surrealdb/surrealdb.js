@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RecordId } from "surrealdb";
+import { RecordId } from "@surrealdb/effect";
 import { NodeEngine } from "../../../../node/src-ts/index.ts";
 import { streamed } from "./streamed.ts";
 

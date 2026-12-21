@@ -15,12 +15,12 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
+import { Auth, type Capability, Database, Namespace, Surreal } from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
-import { Auth, type Capability, Database, Namespace, Surreal } from "surrealdb";
 import { type Server, start } from "../integration/client/server.ts";
 import { startHookLimit } from "../integration/limits.ts";
 import { names } from "./statements.ts";
@@ -73,7 +73,7 @@ describe("a .surql file through effect-surrealkit's content mapper (check 14)", 
         const sdk = realpathSync(`${import.meta.dir}/../../../sdk/dist/index.mjs`);
         const effect = realpathSync(Bun.resolveSync("effect", sdk));
         for (const from of [kit, import.meta.path]) {
-            expect(realpathSync(Bun.resolveSync("surrealdb", from))).toBe(sdk);
+            expect(realpathSync(Bun.resolveSync("@surrealdb/effect", from))).toBe(sdk);
             expect(realpathSync(Bun.resolveSync("effect", from))).toBe(effect);
         }
     });

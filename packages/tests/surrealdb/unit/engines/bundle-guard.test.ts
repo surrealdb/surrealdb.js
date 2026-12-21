@@ -28,8 +28,8 @@ const output = { format: "esm" } as const;
 
 /** Each engine entry, with what its `build.ts` keeps external. */
 const engines = [
-    ["packages/node/src-ts/index.ts", ["surrealdb", "@surrealdb/node-native", effect]],
-    ["packages/wasm/src-ts/index.ts", ["surrealdb", "@surrealdb/wasm-native", effect]],
+    ["packages/node/src-ts/index.ts", ["@surrealdb/effect", "@surrealdb/node-native", effect]],
+    ["packages/wasm/src-ts/index.ts", ["@surrealdb/effect", "@surrealdb/wasm-native", effect]],
     ["packages/wasm/src-ts/worker/worker-agent.ts", ["@surrealdb/wasm-native"]],
 ] as const;
 
@@ -43,14 +43,14 @@ describe("decision 4: an engine's bundle holds no copy of the value classes or t
 
     test("an entry that imports @surrealdb/sqon is refused", async () => {
         const input = entry("copies", 'export { CborCodec } from "@surrealdb/sqon";\n');
-        const { copied } = await engineBundle(input, ["surrealdb", effect], output);
+        const { copied } = await engineBundle(input, ["@surrealdb/effect", effect], output);
         expect(copied.length).toBeGreaterThan(0);
         expect(copied.every(isSqonModule)).toBe(true);
     });
 
     test("an entry that takes the codec from surrealdb keeps it as an import", async () => {
-        const input = entry("takes", 'export { CborCodec } from "surrealdb";\n');
-        const { copied } = await engineBundle(input, ["surrealdb", effect], output);
+        const input = entry("takes", 'export { CborCodec } from "@surrealdb/effect";\n');
+        const { copied } = await engineBundle(input, ["@surrealdb/effect", effect], output);
         expect(copied).toEqual([]);
     });
 

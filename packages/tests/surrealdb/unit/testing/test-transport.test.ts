@@ -4,14 +4,6 @@
  * fires, in what order answers come back, and what each failure says about delivery.
  */
 import { describe, expect, test } from "bun:test";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 import {
     Capability,
     deliveryOf,
@@ -21,7 +13,15 @@ import {
     SurrealUsageError,
     type Transport,
     WireValueError,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import {
     Fault,
     layer,

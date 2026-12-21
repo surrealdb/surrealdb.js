@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import * as Client from "surrealdb";
+import * as Client from "@surrealdb/effect";
 import { frozen } from "../../../../../scripts/v3-parity.ts";
 
 describe("the RPC methods are those 2.2.2 sends", () => {

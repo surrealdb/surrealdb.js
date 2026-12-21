@@ -8,16 +8,6 @@
  * leaves no fiber of it running.
  */
 import { describe, expect, test } from "bun:test";
-import { CborCodec } from "@surrealdb/sqon";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Redacted from "effect/Redacted";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import fc from "fast-check";
 import {
     AccessToken,
     deliveryOf,
@@ -35,7 +25,17 @@ import {
     SurrealUsageError,
     SurrealValidationError,
     Uuid,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { CborCodec } from "@surrealdb/sqon";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import fc from "fast-check";
 import {
     isRefusal,
     liveBuffer,

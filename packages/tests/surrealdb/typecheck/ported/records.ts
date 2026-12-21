@@ -2,7 +2,7 @@
  * Type tests of the 2.x record-operation integration tests that 3.0 replaces with a type.
  * Nothing here runs. Each mark is a 2.x test whose call 3.0 does not take, but `relateMany`.
  */
-import { DateTime, RecordId, type Surreal, Table } from "surrealdb";
+import { DateTime, RecordId, type Surreal, Table } from "@surrealdb/effect";
 
 declare const db: Surreal["Service"];
 const person = new Table("person");

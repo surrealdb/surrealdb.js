@@ -2,9 +2,10 @@
  * `api` in the Promise facade, as types: each call's answer and error union are the core's
  * (decision 14), its members are the core's, and what the core refuses the facade refuses.
  */
+
+import type { ApiEndpointFailure, Capability, Connection, SurrealApi } from "@surrealdb/effect";
+import type { Failures, SurrealClient } from "@surrealdb/effect/promise";
 import { type Effect, Schema, type Types } from "effect";
-import type { ApiEndpointFailure, Capability, Connection, SurrealApi } from "surrealdb";
-import type { Failures, SurrealClient } from "surrealdb/promise";
 
 declare const db: SurrealClient<Capability.All>;
 declare const core: Connection;

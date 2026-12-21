@@ -2,7 +2,7 @@
  * The 3.0 forms of the `ApiPromise` members removed by decision 9 and 10, each compiled: the row of
  * each in `v3/PARITY.md` names its form here.
  */
-import { Effect, type Stream, type Types } from "effect";
+
 import {
     type ApiResponse,
     type CallFailure,
@@ -12,7 +12,8 @@ import {
     type QueryChunk,
     type SurrealUnsupportedFeatureError,
     surql,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, type Stream, type Types } from "effect";
 
 declare const db: Connection;
 

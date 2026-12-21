@@ -5,9 +5,9 @@
  * does not have is recorded on the file's row of `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal, surql } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { RecordId, Surreal, surql } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 import { streaming } from "../../server-version.ts";
 

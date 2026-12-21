@@ -17,17 +17,7 @@
  * `Queryable<R>`, sent into the body of `withTransaction`, where `R` is the body's own region:
  * the handle never leaves its body (decision 33).
  */
-import * as Context from "effect/Context";
-import * as Data from "effect/Data";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as Queue from "effect/Queue";
-import * as Redacted from "effect/Redacted";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
+
 import {
     AccessName,
     AccessToken,
@@ -50,7 +40,18 @@ import {
     type SurrealLayers,
     Table,
     type Tokens,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import sdk from "../../../sdk/package.json";
 import { fromJson, type Json, toJson, type Unrepresentable } from "./json.ts";
 import { committedLayers } from "./layers.ts";

@@ -13,12 +13,12 @@
  * engine layer's scope, not in the reader's.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal } from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
-import { RecordId, Surreal } from "surrealdb";
 import { remoteClient, remoteTargets, root, run, suite, Target } from "../harness.ts";
 import { sessions, streaming, structuredErrors } from "../server-version.ts";
 

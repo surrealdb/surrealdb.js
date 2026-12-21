@@ -2,8 +2,9 @@
  * Mistakes with the embedded engines that do not compile. Each marked line must fail for the
  * reason it names; `bun run v3:types` fails if one compiles.
  */
+
+import type { SessionId, TransactionId, Transport } from "@surrealdb/effect";
 import type { Effect } from "effect";
-import type { SessionId, TransactionId, Transport } from "surrealdb";
 import type {
     EngineCallFailure,
     EngineShapes,

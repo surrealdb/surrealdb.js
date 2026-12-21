@@ -7,9 +7,6 @@
  * and over HTTP, where 2.x ran it on its one remote target.
  */
 import { describe, expect, test } from "bun:test";
-import { CborCodec } from "@surrealdb/sqon";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import {
     Decimal,
     deliveryOf,
@@ -26,7 +23,10 @@ import {
     U16,
     U32,
     U64,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { CborCodec } from "@surrealdb/sqon";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { cbor2Protocol, testOn } from "../server-version.ts";
 import { codecServer, exitOver, over, transports } from "./server.ts";
 

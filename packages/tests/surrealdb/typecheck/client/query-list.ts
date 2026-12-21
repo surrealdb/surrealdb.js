@@ -8,7 +8,7 @@
  * - A list holds only texts and bound queries: 3.0 has no builders (decision 9).
  * - The facade's `query` takes the same list.
  */
-import { type Effect, Schema, type Types } from "effect";
+
 import {
     type BoundQuery,
     type CallFailure,
@@ -17,8 +17,9 @@ import {
     type SurrealDecodeError,
     type SurrealUnsupportedFeatureError,
     surql,
-} from "surrealdb";
-import type { PromiseClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import type { PromiseClient } from "@surrealdb/effect/promise";
+import { type Effect, Schema, type Types } from "effect";
 
 declare const db: Connection;
 declare const client: PromiseClient<never>;

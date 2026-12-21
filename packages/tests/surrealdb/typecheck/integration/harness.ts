@@ -5,8 +5,9 @@
  * a suite runs only on the targets that provide what it names, and a test body uses only what
  * its suite named.
  */
+
+import { Capability, Surreal } from "@surrealdb/effect";
 import { Effect, type Types } from "effect";
-import { Capability, Surreal } from "surrealdb";
 import {
     type ContractCapabilities,
     type Provides,

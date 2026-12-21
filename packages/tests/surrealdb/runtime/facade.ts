@@ -4,9 +4,7 @@
  * query, a call's own deadline, an abort and the close. Like `program.ts`, it imports nothing of
  * one runtime. `runChecks` runs it after the Effect API's checks.
  */
-import * as Duration from "effect/Duration";
-import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
+
 import {
     Database,
     Namespace,
@@ -15,8 +13,11 @@ import {
     SurrealUnsupportedFeatureError,
     Table,
     versionSupports,
-} from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
+import * as Duration from "effect/Duration";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import type { Addresses, Line } from "./program.ts";
 
 const detail = (cause: unknown): string =>

@@ -10,7 +10,7 @@
  * compiling until the line reads `= Surreal`. So the driver cannot stay switched off by mistake
  * after the layers land.
  */
-import { Surreal, type SurrealLayers } from "surrealdb";
+import { Surreal, type SurrealLayers } from "@surrealdb/effect";
 
 /** True once `Surreal` carries the layers `SurrealLayers` declares. */
 export type LayersLanded = typeof Surreal extends SurrealLayers ? true : false;

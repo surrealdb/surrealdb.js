@@ -5,12 +5,12 @@
  * what 2.x read from `parameters` is read from the server with `RETURN`.
  */
 import { expect } from "bun:test";
+import { Surreal, Table } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { Surreal, Table } from "surrealdb";
 import { root, run, suite, Target } from "../harness.ts";
 import { sessions } from "../server-version.ts";
 

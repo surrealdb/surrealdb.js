@@ -3,8 +3,7 @@
  * its row names, imported from `surrealdb` and used. Each constant is named after the 2.2.2 name.
  * Nothing runs.
  */
-import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
+
 import {
     AccessName,
     AccessToken,
@@ -15,7 +14,9 @@ import {
     RefreshToken,
     SurrealAuthResolverError,
     type Tokens,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 
 const password = Redacted.make("secret");
 

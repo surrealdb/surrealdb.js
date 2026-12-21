@@ -18,10 +18,7 @@
  * - `export`, `exportModel` and `import`, and a list of queries given to `query`: their rows of
  *   `v3/PARITY.md` say what is left.
  */
-import * as Redacted from "effect/Redacted";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import type * as Types from "effect/Types";
+
 import {
     AccessName,
     AccessToken,
@@ -40,8 +37,12 @@ import {
     surql,
     Table,
     Uuid,
-} from "surrealdb";
-import { SurrealClient, type WebSocketConnectOptions } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import { SurrealClient, type WebSocketConnectOptions } from "@surrealdb/effect/promise";
+import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import type * as Types from "effect/Types";
 
 const Person = Schema.Struct({ name: Schema.String, age: Schema.Number });
 type Person = typeof Person.Type;

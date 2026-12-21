@@ -7,7 +7,7 @@
     },
     "dependencies": {
         "@surrealdb/wasm": "workspace:*",
-        "surrealdb": "workspace:*"
+        "@surrealdb/effect": "workspace:*"
     },
     "devDependencies": {
         "typescript": "~5.8.3",

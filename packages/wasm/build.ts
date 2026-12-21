@@ -20,7 +20,7 @@ console.log("🔨 Generating the package bundles");
 
 await writeEngineBundle(
     "./src-ts/index.ts",
-    ["surrealdb", "@surrealdb/wasm-native", /^effect(\/|$)/],
+    ["@surrealdb/effect", "@surrealdb/wasm-native", /^effect(\/|$)/],
     { format: "esm", file: "./dist/index.mjs" },
 );
 

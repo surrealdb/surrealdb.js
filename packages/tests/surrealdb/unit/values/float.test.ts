@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
 import {
     BlockReader,
     BoundIncluded,
@@ -21,7 +20,8 @@ import {
     toSurqlString,
     WireValueError,
     writeBlock,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import fc from "fast-check";
 import { defined, field, instance, items } from "./sqon/narrow.ts";
 
 const exact = (value: unknown) => instance(value, Float).value;

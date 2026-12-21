@@ -12,11 +12,11 @@ import { afterAll } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HttpUrl, Transport, WebSocketUrl } from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import { WasmEngine } from "@surrealdb/wasm";
 import type { Subprocess } from "bun";
 import getPort from "get-port";
-import type { HttpUrl, Transport, WebSocketUrl } from "surrealdb";
 import { serverStartLimit } from "./limits.ts";
 
 export interface Server {

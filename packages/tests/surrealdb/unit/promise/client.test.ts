@@ -6,9 +6,7 @@
  * error before the runtime goes (decision 22).
  */
 import { describe, expect, test } from "bun:test";
-import { Deferred, Effect, Layer, Schedule, Schema, Stream } from "effect";
-import * as TestClock from "effect/testing/TestClock";
-import * as Core from "surrealdb";
+import * as Core from "@surrealdb/effect";
 import {
     SurrealCallTerminatedError,
     SurrealConnectError,
@@ -17,7 +15,9 @@ import {
     SurrealQueryError,
     Surreal as SurrealService,
     Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Deferred, Effect, Layer, Schedule, Schema, Stream } from "effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import {

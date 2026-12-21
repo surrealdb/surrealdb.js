@@ -7,15 +7,15 @@
  * `tsconfig.built.json` would not resolve, and this file would not compile.
  */
 
+import type * as Core from "@surrealdb/effect";
+import type * as SurrealPromise from "@surrealdb/effect/promise";
+import type * as SurrealSchema from "@surrealdb/effect/schema";
+import type { TestTransport, TestTransportLayer } from "@surrealdb/effect/testing";
 import type { NodeEngine } from "@surrealdb/node";
 import type { WasmEngine } from "@surrealdb/wasm";
 import type { Types } from "effect";
 import type * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
-import type * as Core from "surrealdb";
-import type * as SurrealPromise from "surrealdb/promise";
-import type * as SurrealSchema from "surrealdb/schema";
-import type { TestTransport, TestTransportLayer } from "surrealdb/testing";
 
 type Channels<L extends Layer.Any> = Core.Transport.Channels<L>;
 

@@ -11,13 +11,14 @@
  * death is latched: what waits then fails, a request or a frame pull, and so does everything asked
  * after it, at once. A worker that dies answers nothing, so nothing is left waiting on it.
  */
+
+import { SurrealConnectError } from "@surrealdb/effect";
 import type { ConnectionOptions } from "@surrealdb/wasm-native";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Scope from "effect/Scope";
-import { SurrealConnectError } from "surrealdb";
 import {
     type NativeEngine,
     type NativeFrames,

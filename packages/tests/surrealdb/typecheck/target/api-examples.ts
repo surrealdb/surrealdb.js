@@ -1,21 +1,5 @@
 /** Examples that must compile against `surrealdb` 3.0 unchanged. */
 
-import { WasmEngine } from "@surrealdb/wasm";
-import {
-    Config,
-    Context,
-    Data,
-    type Duration,
-    Effect,
-    Layer,
-    Redacted,
-    Schedule,
-    Schema,
-    type Scope,
-    type StandardSchema,
-    Stream,
-    type Types,
-} from "effect";
 import {
     AccessToken,
     type ApiEndpointFailure,
@@ -61,7 +45,23 @@ import {
     type TransactionHandle,
     type Transport,
     WebSocketTransport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { WasmEngine } from "@surrealdb/wasm";
+import {
+    Config,
+    Context,
+    Data,
+    type Duration,
+    Effect,
+    Layer,
+    Redacted,
+    Schedule,
+    Schema,
+    type Scope,
+    type StandardSchema,
+    Stream,
+    type Types,
+} from "effect";
 
 const Person = Schema.Struct({ id: Schema.Unknown, name: Schema.String, age: Schema.Number });
 const person = new Table("person");

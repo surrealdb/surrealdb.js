@@ -20,8 +20,8 @@ import { workerdConfig } from "../../../../../scripts/v3-runtime-workerd.ts";
 describe("the runtime program", () => {
     test("imports nothing of one runtime, so that every runtime runs the same file", () => {
         const allowed: Record<string, ReadonlyArray<string>> = {
-            "program.ts": ["surrealdb", "./facade.ts"],
-            "facade.ts": ["surrealdb", "surrealdb/promise", "./program.ts"],
+            "program.ts": ["@surrealdb/effect", "./facade.ts"],
+            "facade.ts": ["@surrealdb/effect", "@surrealdb/effect/promise", "./program.ts"],
         };
         for (const [file, names] of Object.entries(allowed)) {
             const source = readFileSync(join(tests, "runtime", file), "utf8");
@@ -63,8 +63,8 @@ describe("the workerd smoke test", () => {
 
 describe("a program Bun runs or bundles", () => {
     test("takes surrealdb and each of its entries from the built package, not the source", () => {
-        expect(builtEntryOf("surrealdb")).toBe(join(sdkDist, "index.mjs"));
-        expect(builtEntryOf("surrealdb/promise")).toBe(join(sdkDist, "promise.mjs"));
+        expect(builtEntryOf("@surrealdb/effect")).toBe(join(sdkDist, "index.mjs"));
+        expect(builtEntryOf("@surrealdb/effect/promise")).toBe(join(sdkDist, "promise.mjs"));
         expect(builtEntryOf("surrealdb-other")).toBeUndefined();
         expect(builtEntryOf("effect/Effect")).toBeUndefined();
     });

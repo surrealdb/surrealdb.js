@@ -1,8 +1,8 @@
 /// <reference lib="esnext.disposable" />
 import { describe, test } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import { Layer } from "effect";
-import { Surreal } from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { exercise, prepare } from "./run-effect-cases.ts";
 

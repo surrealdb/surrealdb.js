@@ -40,7 +40,7 @@ export const writeEngineBundle = async (
     const { bundle, copied } = await engineBundle(input, external, output);
     if (copied.length > 0) {
         console.error(
-            `The bundle of ${input} copies @surrealdb/sqon. Import it from "surrealdb" instead:\n  ${copied.join("\n  ")}`,
+            `The bundle of ${input} copies @surrealdb/sqon. Import it from "@surrealdb/effect" instead:\n  ${copied.join("\n  ")}`,
         );
         process.exit(1);
     }

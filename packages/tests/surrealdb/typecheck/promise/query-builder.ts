@@ -8,8 +8,6 @@
  * sessions, `beginTransaction`, retries, connection events and live subscriptions.
  */
 
-import type { Layer } from "effect";
-import { Schedule, Schema } from "effect";
 import {
     BoundQuery,
     type Capability,
@@ -21,14 +19,16 @@ import {
     type Surreal,
     statement,
     Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
 import {
     type Failures,
     isSurrealError,
     type PromiseQueryable,
     type StartupFailure,
     SurrealClient,
-} from "surrealdb/promise";
+} from "@surrealdb/effect/promise";
+import type { Layer } from "effect";
+import { Schedule, Schema } from "effect";
 
 /** What the library compiles a query to: text and bindings, as it did for 2.x. */
 interface Compiled {

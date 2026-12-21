@@ -5,7 +5,7 @@
  * An engine imports these by the package's name, so it reads an error into the core's own ten
  * classes and gates a feature as the core's transports do, from one copy of each.
  */
-import type { Types } from "effect";
+
 import {
     type ErrorSource,
     type isVersionSupported,
@@ -13,7 +13,8 @@ import {
     type ServerFailure,
     type ServerFeature,
     versionSupports,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
 
 export const readsServerFailure: Types.Equals<
     typeof readServerError,

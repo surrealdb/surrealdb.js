@@ -2,9 +2,7 @@
  * Type tests of `import`, `export` and `exportModel` (decision 32): the exact success, error and
  * requirements of each, in the core and in the Promise facade, and what does not compile.
  */
-import type * as Effect from "effect/Effect";
-import type * as Stream from "effect/Stream";
-import type * as Types from "effect/Types";
+
 import type {
     Capability,
     Connection,
@@ -20,8 +18,11 @@ import type {
     SurrealUnsupportedFeatureError,
     SurrealUsageError,
     TransferProgress,
-} from "surrealdb";
-import type { SurrealClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import type { SurrealClient } from "@surrealdb/effect/promise";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+import type * as Types from "effect/Types";
 
 declare const db: Connection;
 

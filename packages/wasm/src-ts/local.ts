@@ -1,11 +1,12 @@
 /**
  * The WebAssembly engine in this thread, as the byte interface of the embedded transport.
  */
+
+import { SurrealConnectError } from "@surrealdb/effect";
 import init, { type ConnectionOptions, SurrealWasmEngine } from "@surrealdb/wasm-native";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
-import { SurrealConnectError } from "surrealdb";
 import {
     type NativeEngine,
     type NativeFrames,

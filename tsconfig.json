@@ -23,10 +23,10 @@
         "noImplicitOverride": true,
 
         "paths": {
-            "surrealdb": ["./packages/sdk/src"],
-            "surrealdb/promise": ["./packages/sdk/src/promise"],
-            "surrealdb/schema": ["./packages/sdk/src/schema"],
-            "surrealdb/testing": ["./packages/sdk/src/testing"],
+            "@surrealdb/effect": ["./packages/sdk/src"],
+            "@surrealdb/effect/promise": ["./packages/sdk/src/promise"],
+            "@surrealdb/effect/schema": ["./packages/sdk/src/schema"],
+            "@surrealdb/effect/testing": ["./packages/sdk/src/testing"],
             "@surrealdb/node": ["./packages/node/src-ts"],
             "@surrealdb/wasm": ["./packages/wasm/src-ts"],
             "@surrealdb/sqon": ["./packages/sqon/src"],

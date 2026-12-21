@@ -12,7 +12,7 @@
  * address read as text the two both have. What it reads keeps its type: a namespace is a
  * `Namespace`, and a password is `Redacted`.
  */
-import { Config, Effect, Layer, Schedule, Schema, Stream, type Types } from "effect";
+
 import {
     type Capability,
     type ConfigLayerFailure,
@@ -24,7 +24,8 @@ import {
     type SurrealConfig,
     type SurrealTransport,
     type WebSocketUrl,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Config, Effect, Layer, Schedule, Schema, Stream, type Types } from "effect";
 
 const ws = Surreal.layerWebSocket("ws://localhost:8000/rpc");
 const http = Surreal.layerHttp("http://localhost:8000/rpc");
@@ -93,13 +94,13 @@ export const badStart = Surreal.layerWebSocket("ws://localhost:8000/rpc", { star
 
 // The client's internals are not exported: what a session keeps cannot be reached or written.
 // @ts-expect-error the state kept of a session is not exported
-export type NoSessionState = import("surrealdb").SessionState;
+export type NoSessionState = import("@surrealdb/effect").SessionState;
 // @ts-expect-error nor the route a call is sent on
-export type NoRoute = import("surrealdb").Route;
+export type NoRoute = import("@surrealdb/effect").Route;
 // @ts-expect-error nor the implementation of the calls, which takes a route
-export type NoQueryable = typeof import("surrealdb").queryable;
+export type NoQueryable = typeof import("@surrealdb/effect").queryable;
 // @ts-expect-error nor the implementation of `execute`
-export type NoExecuteOn = typeof import("surrealdb").executeOn;
+export type NoExecuteOn = typeof import("@surrealdb/effect").executeOn;
 
 /** Merging a transport's layer keeps its capabilities; the client over it adds none. */
 declare const transport: Layer.Layer<SurrealTransport | Capability.All>;

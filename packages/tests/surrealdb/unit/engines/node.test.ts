@@ -5,6 +5,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+    RecordId,
+    SurrealCallTerminatedError,
+    SurrealConnectError,
+    SurrealTransport,
+} from "@surrealdb/effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -12,12 +18,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
-import {
-    RecordId,
-    SurrealCallTerminatedError,
-    SurrealConnectError,
-    SurrealTransport,
-} from "surrealdb";
 import nodePackage from "../../../../node/package.json";
 import { acquireSupervised } from "../../../../node/src-ts/acquire.ts";
 import { NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";

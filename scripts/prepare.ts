@@ -37,7 +37,8 @@ import { join, relative, resolve } from "node:path";
 export const publishedPackages = {
     sqon: "@surrealdb/sqon",
     connection: "@surrealdb/connection",
-    sdk: "surrealdb",
+    sdk: "@surrealdb/effect",
+    surrealdb: "surrealdb",
     node: "@surrealdb/node",
     wasm: "@surrealdb/wasm",
     memory: "@surrealdb/memory",

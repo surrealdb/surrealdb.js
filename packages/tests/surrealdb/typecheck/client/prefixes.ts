@@ -6,8 +6,9 @@
  * - A value is text, a number, a bigint or a boolean: 2.2.2's `s` dropped a `null` or an
  *   `undefined` without a word, so here one does not compile.
  */
+
+import { type DateTime, d, r, type StringRecordId, s, type Uuid, u } from "@surrealdb/effect";
 import type { Types } from "effect";
-import { type DateTime, d, r, type StringRecordId, s, type Uuid, u } from "surrealdb";
 
 type Assert<T extends true> = T;
 declare const year: number;

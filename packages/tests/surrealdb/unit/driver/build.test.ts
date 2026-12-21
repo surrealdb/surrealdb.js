@@ -30,7 +30,7 @@ describe("decision 4: an entry's bundle holds nothing of the core", () => {
     test("an entry that imports the core by the package's name keeps it as an import", async () => {
         const { input, own } = entry(
             "by-name",
-            'import { SurrealUsageError } from "surrealdb";\nexport const made = () => new SurrealUsageError({ reason: "session-closed" });\n',
+            'import { SurrealUsageError } from "@surrealdb/effect";\nexport const made = () => new SurrealUsageError({ reason: "session-closed" });\n',
         );
         const { copied, code } = await bundleEntry(input, own, { format: "esm" });
         expect(copied).toEqual([]);
@@ -139,7 +139,10 @@ describe("decision 4: an entry's declarations declare nothing of the core again"
             ),
         ).toEqual(["Inner"]);
         expect(
-            repeatedDeclarations(coreText, 'export { SurrealUsageError } from "surrealdb";\n'),
+            repeatedDeclarations(
+                coreText,
+                'export { SurrealUsageError } from "@surrealdb/effect";\n',
+            ),
         ).toEqual([]);
     });
 
@@ -147,7 +150,7 @@ describe("decision 4: an entry's declarations declare nothing of the core again"
         expect(
             repeatedDeclarations(
                 coreText,
-                'import { SurrealUsageError } from "surrealdb";\nexport declare const client: SurrealUsageError;\n',
+                'import { SurrealUsageError } from "@surrealdb/effect";\nexport declare const client: SurrealUsageError;\n',
             ),
         ).toEqual([]);
     });

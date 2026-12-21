@@ -3,7 +3,7 @@
  * `FetchOptions`, `VersionInfo`), against the real declarations of `surrealdb`: each is 2.2.2's
  * definition. Nothing here runs.
  */
-import type { Effect, Types } from "effect";
+
 import {
     type Bindings,
     type DataStream,
@@ -14,7 +14,8 @@ import {
     type SurrealEncodeError,
     type Version,
     type VersionInfo,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Effect, Types } from "effect";
 
 type Assert<T extends true> = T;
 

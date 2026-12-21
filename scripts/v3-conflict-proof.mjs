@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { CborCodec, Database, isTransactionConflict, Namespace } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import { Redacted, Schedule } from "effect";
-import { CborCodec, Database, isTransactionConflict, Namespace } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 
 const bin = process.env.SURREAL_BIN && Bun.which(process.env.SURREAL_BIN);
 assert(bin, "Set SURREAL_BIN to the local surreal executable");

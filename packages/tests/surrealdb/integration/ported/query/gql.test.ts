@@ -9,10 +9,10 @@
  * (decision 10). `.responses()` of a `gql` query is `gqlAnswers`.
  */
 import { expect } from "bun:test";
+import { Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { Surreal } from "surrealdb";
 import { remoteTargets, run, suite } from "../../harness.ts";
 
 const Names = Schema.Tuple([Schema.Array(Schema.Struct({ name: Schema.String }))]);

@@ -4,7 +4,7 @@
  * `expr` fails with exactly `SurrealExpressionError` and needs nothing; each operator has the
  * target's type; an expression written for 2.x, with only `def` in its context, still fits.
  */
-import { Effect, type Types } from "effect";
+
 import {
     and,
     type BoundQuery,
@@ -17,7 +17,8 @@ import {
     raw,
     type SurrealExpressionError,
     surql,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, type Types } from "effect";
 
 /** What `expr` gives, read from its type, so no value of it is declared here. */
 type Made = ReturnType<typeof expr>;

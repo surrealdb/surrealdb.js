@@ -5,6 +5,17 @@
  * nothing here runs.
  */
 
+import {
+    type Capability,
+    type Connection,
+    type DateTime,
+    isTransactionConflict,
+    ok,
+    type RecordId,
+    Surreal,
+    statement,
+    type Table,
+} from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import { WasmEngine } from "@surrealdb/wasm";
 import {
@@ -18,17 +29,6 @@ import {
     Stream,
     type Types,
 } from "effect";
-import {
-    type Capability,
-    type Connection,
-    type DateTime,
-    isTransactionConflict,
-    ok,
-    type RecordId,
-    Surreal,
-    statement,
-    type Table,
-} from "surrealdb";
 
 declare const db: Connection;
 declare const id: RecordId;

@@ -21,7 +21,7 @@ import type {
     ValidPaths,
     WithDecoder,
     WithoutDecoder,
-} from "surrealdb";
+} from "@surrealdb/effect";
 import type { CallOptions, SurrealPromise } from "./run.ts";
 import type { Only, Within } from "./types.ts";
 

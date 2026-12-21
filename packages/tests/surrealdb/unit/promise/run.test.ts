@@ -4,9 +4,13 @@
  * interrupt the call, and the order in which a cause is read, run time shows.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
+import {
+    SurrealConnectionUnavailableError,
+    SurrealQueryError,
+    SurrealUsageError,
+} from "@surrealdb/effect";
 import { Effect } from "effect";
-import * as Core from "surrealdb";
-import { SurrealConnectionUnavailableError, SurrealQueryError, SurrealUsageError } from "surrealdb";
 import { isSurrealError } from "../../../../sdk/src/promise/index.ts";
 import { makeRunner, queryError, reason } from "./support.ts";
 

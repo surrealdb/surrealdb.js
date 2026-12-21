@@ -55,11 +55,11 @@ export const consumerManifest = (address: string, effect: string) => ({
  * so the library is `esnext`.
  */
 export const typesProbes = {
-    "core.ts": `import { isWebSocketUrl, type SurrealQueryError } from "surrealdb";
+    "core.ts": `import { isWebSocketUrl, type SurrealQueryError } from "@surrealdb/effect";
 export const address: boolean = isWebSocketUrl("wss://db.example.com");
 export type Failure = SurrealQueryError;
 `,
-    "promise.ts": `import { SurrealClient } from "surrealdb/promise";
+    "promise.ts": `import { SurrealClient } from "@surrealdb/effect/promise";
 export const connect: typeof SurrealClient.connect = SurrealClient.connect;
 `,
 } as const;
@@ -93,12 +93,12 @@ export const consumerWorkspace = (address: string): string =>
     `allowBuilds:\n  '${allowBuildsKey(address).replaceAll("'", "''")}': true\n`;
 
 /** What the ES module prints: one line of JSON. */
-export const esmProbe = `import * as client from "surrealdb";
+export const esmProbe = `import * as client from "@surrealdb/effect";
 import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
 const require = createRequire(import.meta.url);
-const required = require("surrealdb");
-const effectOfSdk = createRequire(require.resolve("surrealdb")).resolve("effect");
+const required = require("@surrealdb/effect");
+const effectOfSdk = createRequire(require.resolve("@surrealdb/effect")).resolve("effect");
 console.log(JSON.stringify({
     client: typeof client.SurrealQueryError === "function" && client.isWebSocketUrl("wss://db.example.com"),
     sameClass: required.SurrealQueryError === client.SurrealQueryError,
@@ -107,7 +107,7 @@ console.log(JSON.stringify({
 `;
 
 /** What the CommonJS file prints: one line of JSON. */
-export const cjsProbe = `const client = require("surrealdb");
+export const cjsProbe = `const client = require("@surrealdb/effect");
 console.log(JSON.stringify({
     client: typeof client.SurrealQueryError === "function" && client.isWebSocketUrl("wss://db.example.com"),
 }));
@@ -243,7 +243,7 @@ if (import.meta.main) {
                 120_000,
             );
             console.log(
-                `v3:link  ${types.ok ? "pass" : "FAIL"}  ${version}, strict, skipLibCheck off: the ${name === "core" ? "surrealdb" : "surrealdb/promise"} entry type-checks on its own`,
+                `v3:link  ${types.ok ? "pass" : "FAIL"}  ${version}, strict, skipLibCheck off: the ${name === "core" ? "@surrealdb/effect" : "@surrealdb/effect/promise"} entry type-checks on its own`,
             );
             if (!types.ok) {
                 console.error(types.out);

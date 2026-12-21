@@ -1,8 +1,14 @@
+import {
+    type Capability,
+    type ConnectionStatus,
+    type LiveEvent,
+    RecordId,
+    Table,
+} from "@surrealdb/effect";
+import { isSurrealError, SurrealClient } from "@surrealdb/effect/promise";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { type Capability, type ConnectionStatus, type LiveEvent, RecordId, Table } from "surrealdb";
-import { isSurrealError, SurrealClient } from "surrealdb/promise";
 import {
     DEMO_TABLE,
     SURREAL_CREDENTIALS,

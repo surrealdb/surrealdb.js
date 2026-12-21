@@ -4,8 +4,8 @@
  * shows.
  */
 import { describe, expect, test } from "bun:test";
+import type { SurrealQueryError } from "@surrealdb/effect";
 import { Effect, Exit, Scope, Stream } from "effect";
-import type { SurrealQueryError } from "surrealdb";
 import { SurrealClient } from "../../../../sdk/src/promise/index.ts";
 import { iterate } from "../../../../sdk/src/promise/iterate.ts";
 import { fakeLayerWithAll, type Reached } from "./fake.ts";

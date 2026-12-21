@@ -10,8 +10,9 @@
  * the transport and the four capabilities an engine has, named one by one, and fails only with
  * `SurrealConnectError`. Both have the type `Transport.EngineShape` declares.
  */
+
+import type { Transport } from "@surrealdb/effect";
 import type { ConnectionOptions } from "@surrealdb/wasm-native";
-import type { Transport } from "surrealdb";
 import { layer as engineLayer } from "../../node/src-ts/embedded/engine.ts";
 import { openLocal } from "./local.ts";
 import { openWorker } from "./remote.ts";

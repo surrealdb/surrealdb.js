@@ -1,11 +1,11 @@
 // Exercise the obsolete JavaScript call directly. Neither public transaction type has run.
 import assert from "node:assert/strict";
+import { deliveryOf, Surreal, SurrealUsageError } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
+import { layer, TestTransport } from "@surrealdb/effect/testing";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { deliveryOf, Surreal, SurrealUsageError } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
-import { layer, TestTransport } from "surrealdb/testing";
 
 const { test } = await import(process.versions.bun ? "bun:test" : "node:test");
 const client = (script = {}) => Surreal.layer().pipe(Layer.provideMerge(layer({ script })));

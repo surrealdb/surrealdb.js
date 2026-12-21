@@ -6,11 +6,11 @@
  * file's row of `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { LiveQueryId, RecordId, Surreal, Uuid } from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Stream from "effect/Stream";
-import { LiveQueryId, RecordId, Surreal, Uuid } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 import { killedOnRemove } from "../../server-version.ts";
 import { insertMockRecords, personTable } from "../fixtures.ts";

@@ -2,13 +2,11 @@ import { afterAll, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-
 import * as Layer from "effect/Layer";
-
-import { Database, Namespace, Surreal } from "surrealdb";
 import { run, suite } from "../harness.ts";
 
 const folders: Array<string> = [];

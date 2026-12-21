@@ -3,11 +3,11 @@
  * The client runs over WebSocket and HTTP with the codecs each case supplies.
  */
 import { beforeAll } from "bun:test";
+import { Auth, Database, Namespace, Surreal, type SurrealError } from "@surrealdb/effect";
 import type { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { Auth, Database, Namespace, Surreal, type SurrealError } from "surrealdb";
 import { runId, type Server, server, stopAfterFile } from "../harness-host.ts";
 
 export const transports = ["ws", "http"] as const;

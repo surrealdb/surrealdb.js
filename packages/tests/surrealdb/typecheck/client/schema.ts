@@ -7,7 +7,7 @@
  *
  * The entry is not wired into the package's exports yet, so this file imports it by its path.
  */
-import { type Effect, Schema, type Types } from "effect";
+
 import type {
     AccessName,
     AccessToken,
@@ -15,7 +15,8 @@ import type {
     LiveQueryId,
     Namespace,
     RefreshToken,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { type Effect, Schema, type Types } from "effect";
 import * as SurrealSchema from "../../../../sdk/src/schema/index.ts";
 
 const namespace: Types.Equals<typeof SurrealSchema.NamespaceFromString.Type, Namespace> = true;

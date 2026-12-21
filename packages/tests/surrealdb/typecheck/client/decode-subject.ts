@@ -8,8 +8,9 @@
  * 2.2.2's `issues` is `cause`. A value that was refused before it was sent is `SurrealEncodeError`,
  * whose `path` says where.
  */
+
+import type { Connection, SurrealDecodeError, SurrealEncodeError } from "@surrealdb/effect";
 import { type Effect, Schema, type Types } from "effect";
-import type { Connection, SurrealDecodeError, SurrealEncodeError } from "surrealdb";
 
 declare const db: Connection;
 declare const decodeError: SurrealDecodeError;

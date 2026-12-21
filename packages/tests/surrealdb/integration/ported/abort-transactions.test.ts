@@ -5,10 +5,10 @@
  * HTTP only, and so do these: closing an embedded engine waits for the calls it is running.
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal } from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { RecordId, Surreal } from "surrealdb";
 import { remoteClient, remoteTargets, run, suite, Target } from "../harness.ts";
 import { structuredErrors } from "../server-version.ts";
 

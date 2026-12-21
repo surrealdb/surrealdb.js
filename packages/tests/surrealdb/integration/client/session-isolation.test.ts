@@ -1,8 +1,8 @@
 /// <reference lib="esnext.disposable" />
 import { expect } from "bun:test";
+import { Auth, Database, Namespace, Surreal } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import { Effect, Redacted, Schedule } from "effect";
-import { Auth, Database, Namespace, Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 import { runId, server, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 import { sessions, testOn } from "../server-version.ts";

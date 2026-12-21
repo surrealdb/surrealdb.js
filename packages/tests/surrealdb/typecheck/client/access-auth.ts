@@ -6,7 +6,7 @@
  * - The key, like a password, is `Redacted`, and the access method an `AccessName` (decision 29).
  * - 2.2.2's `authenticate(tokens)`, which exchanged a refresh token, is `refresh`.
  */
-import { Effect, Redacted, type Types } from "effect";
+
 import {
     AccessName,
     AccessToken,
@@ -19,7 +19,8 @@ import {
     type SignInFailure,
     type SurrealUnsupportedFeatureError,
     type Tokens,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Redacted, type Types } from "effect";
 
 const password = Redacted.make("secret");
 const key = Redacted.make("surreal-bearer-id-secret");

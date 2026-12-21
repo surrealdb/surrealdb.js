@@ -2,7 +2,7 @@
  * The same inputs as the pinned runner, independent of its report. The package exports only
  * its client, so like run.ts we use the runner installed by the workspace's frozen install.
  */
-import { isVersionSupported } from "surrealdb";
+import { isVersionSupported } from "@surrealdb/effect";
 import {
     loadScenarios,
     type Scenario,

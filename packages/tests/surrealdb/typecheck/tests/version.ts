@@ -5,7 +5,7 @@
  *
  * - Both take a `DateTime`, so a version is never text the caller wrote into the statement.
  */
-import type { Connection, DateTime, RecordId, Table } from "surrealdb";
+import type { Connection, DateTime, RecordId, Table } from "@surrealdb/effect";
 
 declare const db: Connection;
 declare const id: RecordId;

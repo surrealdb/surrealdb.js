@@ -3,9 +3,7 @@
  * and HTTP layers grant it, an embedded engine does not, a request is always admitted, and the
  * request's channels are exact.
  */
-import type * as Effect from "effect/Effect";
-import type * as Layer from "effect/Layer";
-import type * as Types from "effect/Types";
+
 import type {
     Capability,
     HttpTransport,
@@ -17,7 +15,10 @@ import type {
     SurrealUsageError,
     Transport,
     WebSocketTransport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type * as Effect from "effect/Effect";
+import type * as Layer from "effect/Layer";
+import type * as Types from "effect/Types";
 
 declare const endpoints: Capability.EndpointsShape;
 type WithHttp = Transport.EndpointFailure | SurrealHttpError;

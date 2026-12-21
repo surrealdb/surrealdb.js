@@ -1,6 +1,6 @@
+import { Database, Namespace, RecordId, Surreal } from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import { Effect, Layer } from "effect";
-import { Database, Namespace, RecordId, Surreal } from "surrealdb";
 
 // The client over the embedded engine, in memory. The engine's layer provides the transport and
 // its capabilities; `provideMerge` keeps them in the client's layer.

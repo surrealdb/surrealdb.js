@@ -8,7 +8,7 @@
  *   not have, nor options that could hold anything.
  * - The stream needs `Capability.Streaming`, so over HTTP it does not compile.
  */
-import { Effect, Schema, Stream, type Types } from "effect";
+
 import {
     type CallFailure,
     type Capability,
@@ -23,7 +23,8 @@ import {
     Surreal,
     type SurrealUnsupportedFeatureError,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Schema, Stream, type Types } from "effect";
 
 declare const db: Connection;
 declare const anything: Record<string, unknown>;

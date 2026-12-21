@@ -3,13 +3,7 @@
  * under the heading it has there, so that the guide cannot show code that does not compile.
  * Nothing here runs.
  */
-import * as Config from "effect/Config";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
+
 import {
     Auth,
     Database,
@@ -24,7 +18,14 @@ import {
     surql,
     Table,
     WebSocketTransport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
     type CallOptions,
     isSurrealError,

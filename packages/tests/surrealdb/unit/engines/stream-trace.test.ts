@@ -7,9 +7,9 @@
  * engine, and on the 2.x case's own frames handed to the same reader by a scripted engine.
  */
 import { describe, expect, test } from "bun:test";
+import { RecordId } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Effect from "effect/Effect";
-import { RecordId } from "surrealdb";
 import { layer, type NativeEngine } from "../../../../node/src-ts/embedded/engine.ts";
 import { streamed } from "./streamed.ts";
 

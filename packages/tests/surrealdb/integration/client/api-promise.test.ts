@@ -10,14 +10,14 @@
  */
 /// <reference lib="esnext.disposable" />
 import { beforeAll, describe, expect } from "bun:test";
-import { Redacted } from "effect";
 import {
     Database,
     type HttpUrl,
     Namespace,
     SurrealUnsuccessfulApiError,
     type WebSocketUrl,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Redacted } from "effect";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { reason } from "../../unit/promise/support.ts";
 import { inPage, type Server, server as start, stopAfterFile } from "../harness-host.ts";

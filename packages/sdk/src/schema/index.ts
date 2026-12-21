@@ -6,7 +6,7 @@
  * into is the core's own. Import it whole, as a namespace, or name what you use:
  *
  * ```ts
- * import * as SurrealSchema from "surrealdb/schema";
+ * import * as SurrealSchema from "@surrealdb/effect/schema";
  * const Tenant = Schema.Struct({ namespace: SurrealSchema.NamespaceFromString });
  * ```
  */

@@ -28,16 +28,7 @@
  * the answer, as the WebSocket transport's does (decision 19). Its `sent` says whether the call
  * had been written when the time ran out.
  */
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
-import type * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import {
     Capability,
     CborCodec,
@@ -60,7 +51,17 @@ import {
     serverFeatures,
     type TransactionId,
     Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 // ---------------------------------------------------------------------------------------------
 // The script: what the server answers

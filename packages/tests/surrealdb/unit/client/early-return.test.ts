@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { BoundQuery, Surreal, SurrealEncodeError, surql } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import { CborCodec } from "@surrealdb/sqon";
 import { Context, Effect, Fiber, Layer, Schedule } from "effect";
 import * as TestClock from "effect/testing/TestClock";
-import { BoundQuery, Surreal, SurrealEncodeError, surql } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 import { batchVersion } from "../../../../sdk/src/internal/batch.ts";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";

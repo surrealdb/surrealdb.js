@@ -1,9 +1,9 @@
 /** A stateless transaction works over HTTP without an interactive transaction capability. */
 import { beforeAll, expect, test } from "bun:test";
+import { Auth, Database, type HttpUrl, Namespace, RecordId, Surreal } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
-import { Auth, Database, type HttpUrl, Namespace, RecordId, Surreal } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 import { runId, server, stopAfterFile } from "../harness-host.ts";
 import { startHookLimit } from "../limits.ts";
 

@@ -1062,9 +1062,9 @@ export const isLazyDecoderImport = (file: string, statement: ImportStatement): b
 /** The entries of the client other than the core, each in a directory of its own. */
 export const otherEntries = ["schema", "promise", "testing"] as const;
 /** The name by which another entry imports the core. */
-export const coreName = "surrealdb";
+export const coreName = "@surrealdb/effect";
 /** The packages that are built into the core. Another entry gets them through the core. */
-const builtIntoCore = ["surrealdb", "@surrealdb/sqon", "@surrealdb/connection"];
+const builtIntoCore = ["@surrealdb/effect", "@surrealdb/sqon", "@surrealdb/connection"];
 
 /**
  * Rule 4: an entry other than the core imports nothing of the client but its own directory and
@@ -1110,10 +1110,10 @@ export const checkOneCopy = (file: string, source: string): Array<Violation> => 
 
 /** Where a workspace package's source starts. */
 export const workspaceEntries: Readonly<Record<string, string>> = {
-    surrealdb: "packages/sdk/src/index.ts",
-    "surrealdb/schema": "packages/sdk/src/schema/index.ts",
-    "surrealdb/promise": "packages/sdk/src/promise/index.ts",
-    "surrealdb/testing": "packages/sdk/src/testing/index.ts",
+    "@surrealdb/effect": "packages/sdk/src/index.ts",
+    "@surrealdb/effect/schema": "packages/sdk/src/schema/index.ts",
+    "@surrealdb/effect/promise": "packages/sdk/src/promise/index.ts",
+    "@surrealdb/effect/testing": "packages/sdk/src/testing/index.ts",
     "@surrealdb/sqon": "packages/sqon/src/index.ts",
     "@surrealdb/connection": "packages/connection/src/index.ts",
 };

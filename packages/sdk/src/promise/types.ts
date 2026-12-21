@@ -14,7 +14,7 @@
  * - A decoder, or a statement's hook, whose services are not in `S` does not fit: the facade
  *   has nowhere to take them from.
  */
-import type * as Effect from "effect/Effect";
+
 import type {
     AccessToken,
     AnyDecoder,
@@ -110,7 +110,8 @@ import type {
     WithDecoder,
     WithoutDecoder,
     Work,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type * as Effect from "effect/Effect";
 import type { PromiseApi } from "./api.ts";
 import type { SurrealIterable } from "./iterate.ts";
 import type { CallOptions, SurrealPromise } from "./run.ts";

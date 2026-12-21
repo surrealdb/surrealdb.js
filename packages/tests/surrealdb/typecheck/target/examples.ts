@@ -4,7 +4,7 @@
  * the real declarations: if the client's types drift from the target's, a line here stops
  * compiling. Nothing here runs.
  */
-import { Context, Effect, Schema, type Stream, type Types } from "effect";
+
 import {
     type CallFailure,
     type Capability,
@@ -15,7 +15,8 @@ import {
     type Transaction,
     type TransactionBody,
     type TransactionHandle,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Context, Effect, Schema, type Stream, type Types } from "effect";
 
 declare const db: Connection;
 declare const id: RecordId;

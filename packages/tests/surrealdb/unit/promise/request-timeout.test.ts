@@ -6,9 +6,9 @@
  * client limit of 100 ms.
  */
 import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
 import { Effect, Layer } from "effect";
 import * as TestClock from "effect/testing/TestClock";
-import * as Core from "surrealdb";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import { SurrealTransport } from "../../../../sdk/src/transport/Transport.ts";

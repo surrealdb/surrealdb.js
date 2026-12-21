@@ -3,10 +3,6 @@
  * file runs this suite on its layers. No server and no network: the engine is the database.
  */
 import { describe, expect, test } from "bun:test";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import type * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import {
     Capability,
     type LiveQueryId,
@@ -15,7 +11,11 @@ import {
     SurrealUsageError,
     SurrealValidationError,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 type EngineLayer = Transport.EngineTransportLayer;
 

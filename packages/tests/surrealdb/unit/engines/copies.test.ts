@@ -21,7 +21,7 @@ describe("the engines hold no copy of the core", () => {
     test("the engine takes both from the core's entry", () => {
         const engine = readFileSync(join(embedded, "engine.ts"), "utf8");
         const fromCore = engine.slice(engine.indexOf("import {\n    Capability"));
-        const imported = fromCore.slice(0, fromCore.indexOf('} from "surrealdb";'));
+        const imported = fromCore.slice(0, fromCore.indexOf('} from "@surrealdb/effect";'));
         expect(imported).toContain("readServerError,");
         expect(imported).toContain("versionSupports,");
     });

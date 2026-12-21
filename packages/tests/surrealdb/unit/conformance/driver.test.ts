@@ -5,9 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { Surreal, SurrealLiveClosedError } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { Surreal, SurrealLiveClosedError } from "surrealdb";
 import { answer, endOf, opNames, unsupportedOps } from "../../conformance/driver.ts";
 import { committedLayers, type LayersLanded } from "../../conformance/layers.ts";
 

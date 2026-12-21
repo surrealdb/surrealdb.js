@@ -4,9 +4,10 @@
  *
  * The modules are imported by path until the machine's contract exports them.
  */
+
+import type * as Client from "@surrealdb/effect";
 import type * as Sqon from "@surrealdb/sqon";
 import type { Types } from "effect";
-import type * as Client from "surrealdb";
 import type {
     Answer,
     Dialect,

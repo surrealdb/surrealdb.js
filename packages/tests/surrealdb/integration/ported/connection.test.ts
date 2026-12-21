@@ -6,13 +6,13 @@
  * on the file's row of `v3/PARITY.md`.
  */
 import { expect } from "bun:test";
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { Database, Namespace, Surreal } from "surrealdb";
 import { clientOf, run, suite, Target } from "../harness.ts";
 
 /** The namespace and database the session has selected, as the server says. */

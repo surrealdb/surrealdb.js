@@ -4,9 +4,7 @@
  * `WasmEngine.layerWorker` makes its worker from the default script beside the entry. Each check
  * posts what it saw to `/result`, and the test reads it there.
  */
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
+
 import {
     Database,
     DateTime,
@@ -18,8 +16,11 @@ import {
     Table,
     type Transport,
     Uuid,
-} from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { WasmEngine, type WasmStorage } from "../../../../../wasm/src-ts/index.ts";
 
 /** What one check saw, or why it failed. */

@@ -4,8 +4,6 @@
  * name's 3.0 form is imported from `surrealdb` and used. Nothing runs.
  */
 
-import type { Types } from "effect";
-import type * as Effect from "effect/Effect";
 import type {
     ConnectionStatus,
     QueryChunk,
@@ -26,7 +24,9 @@ import type {
     SqlType,
     StatementAnswer,
     Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
+import type * as Effect from "effect/Effect";
 
 declare const db: Session;
 declare const failure: ServerFailure;

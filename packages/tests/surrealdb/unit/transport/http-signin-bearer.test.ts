@@ -4,13 +4,13 @@
  * make the server refuse it with 401, and the caller recovers from an expired session directly.
  */
 import { describe, expect, test } from "bun:test";
+import { AccessToken, Surreal } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { AccessToken, Surreal } from "surrealdb";
 import { exactBuffer } from "../../../../sdk/src/internal/bytes.ts";
 import { CBOR_MEDIA_TYPE } from "../../../../sdk/src/internal/http.ts";
 import { type Fetch, HttpTransport } from "../../../../sdk/src/transport/Http.ts";

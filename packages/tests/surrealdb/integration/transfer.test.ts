@@ -6,9 +6,6 @@
  */
 
 import { expect } from "bun:test";
-import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as Stream from "effect/Stream";
 import {
     deliveryOf,
     Namespace,
@@ -22,7 +19,10 @@ import {
     SurrealTimeoutError,
     SurrealUnsupportedFeatureError,
     type TransferProgress,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
 import { joinBytes } from "../runtime/suites/bytes.ts";
 import { remoteTargets, run, suite } from "./harness.ts";
 import { inPage } from "./harness-host.ts";

@@ -1,6 +1,6 @@
+import { Database, isWebSocketUrl, Namespace, type WebSocketUrl } from "@surrealdb/effect";
 import * as Redacted from "effect/Redacted";
 import { Platform } from "react-native";
-import { Database, isWebSocketUrl, Namespace, type WebSocketUrl } from "surrealdb";
 
 /**
  * Connection settings for the demo.

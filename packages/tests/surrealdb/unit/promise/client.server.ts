@@ -12,7 +12,6 @@
  */
 /// <reference lib="esnext.disposable" />
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Effect, Redacted, Schedule, Schema } from "effect";
 import {
     Auth,
     type Capability,
@@ -28,7 +27,8 @@ import {
     SurrealUsageError,
     Table,
     type WebSocketUrl,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Redacted, Schedule, Schema } from "effect";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { type Server, start } from "../../integration/client/server.ts";
 import { startHookLimit } from "../../integration/limits.ts";

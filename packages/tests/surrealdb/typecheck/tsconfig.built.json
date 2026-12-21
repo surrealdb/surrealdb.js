@@ -7,10 +7,10 @@
     "extends": "./tsconfig.json",
     "compilerOptions": {
         "paths": {
-            "surrealdb/testing": ["../../../sdk/dist/testing.d.ts"],
-            "surrealdb/promise": ["../../../sdk/dist/promise.d.ts"],
-            "surrealdb/schema": ["../../../sdk/dist/schema.d.ts"],
-            "surrealdb": ["../../../sdk/dist/index.d.ts"],
+            "@surrealdb/effect/testing": ["../../../sdk/dist/testing.d.ts"],
+            "@surrealdb/effect/promise": ["../../../sdk/dist/promise.d.ts"],
+            "@surrealdb/effect/schema": ["../../../sdk/dist/schema.d.ts"],
+            "@surrealdb/effect": ["../../../sdk/dist/index.d.ts"],
             "@surrealdb/node": ["../../../node/src-ts/index.ts"],
             "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
             "@surrealdb/connection": ["../../../connection/dist/connection.d.ts"]

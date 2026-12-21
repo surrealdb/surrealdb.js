@@ -99,7 +99,7 @@ try {
             console.log(name, path, digest(data));
             fs.writeFileSync(join(dir, path), data);
         }
-        assert.equal(read(join(dir, "package.json")).name, "surrealdb");
+        assert.equal(read(join(dir, "package.json")).name, "@surrealdb/effect");
         const file = join(dir, "sample.mjs");
         fs.copyFileSync("scripts/v3-delivery-sample.mjs", file);
         return file;

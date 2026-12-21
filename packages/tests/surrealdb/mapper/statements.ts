@@ -1,9 +1,9 @@
+import type { Surreal } from "@surrealdb/effect";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import type { StatementThrown } from "effect-surrealkit/client";
 import { sequence } from "effect-surrealkit/statement";
-import type { Surreal } from "surrealdb";
 import { olderThan } from "./queries/people/olderThan.surql";
 
 /** The mapped file supplies the free name, result slot and declared THROW. */

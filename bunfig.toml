@@ -33,6 +33,7 @@ minimumReleaseAgeExcludes = [
 	"@typescript/typescript-sunos-x64",
 	"@typescript/typescript-win32-arm64",
 	"@typescript/typescript-win32-x64",
+	"@surrealdb/effect",
 	"surrealdb",
 	"@surrealdb/sqon",
 	"@surrealdb/wasm",

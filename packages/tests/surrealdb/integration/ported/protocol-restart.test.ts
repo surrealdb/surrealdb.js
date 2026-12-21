@@ -2,13 +2,13 @@ import { afterAll, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
 import type { Subprocess } from "bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import getPort from "get-port";
-import { Database, Namespace, Surreal } from "surrealdb";
 import { committedLayers } from "../../conformance/layers.ts";
 import { root, run, suite } from "../harness.ts";
 

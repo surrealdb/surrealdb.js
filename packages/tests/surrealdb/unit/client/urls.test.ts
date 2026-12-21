@@ -3,8 +3,8 @@
  * scheme; the guards are what a string from configuration goes through.
  */
 import { describe, expect, test } from "bun:test";
+import { isHttpUrl, isWebSocketUrl } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { isHttpUrl, isWebSocketUrl } from "surrealdb";
 import { Surreal } from "../../../../sdk/src/Surreal.ts";
 import { httpEndpoint, webSocketEndpoint } from "../../../../sdk/src/Url.ts";
 

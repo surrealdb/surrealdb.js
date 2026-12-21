@@ -7,7 +7,7 @@
         "isolatedDeclarations": false,
         "types": [],
         "paths": {
-            "surrealdb": ["../../node_modules/surrealdb/dist/index.d.ts"]
+            "@surrealdb/effect": ["../../node_modules/@surrealdb/effect/dist/index.d.ts"]
         }
     }
 }

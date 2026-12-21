@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
+import { Database, Namespace, Surreal, SurrealThrownError, Table } from "@surrealdb/effect";
 import { Effect } from "effect";
-import { Database, Namespace, Surreal, SurrealThrownError, Table } from "surrealdb";
 import type * as Facade from "../../../../sdk/src/promise/index.ts";
 import { reason } from "../../unit/promise/support.ts";
 

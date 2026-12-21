@@ -7,8 +7,9 @@
  *
  * The entry is not wired into the package's exports yet, so this file imports it by its path.
  */
+
+import type { DateTime, Decimal, RecordId, Table, U8 } from "@surrealdb/effect";
 import type { Types } from "effect";
-import type { DateTime, Decimal, RecordId, Table, U8 } from "surrealdb";
 import * as SurrealSchema from "../../../../sdk/src/schema/index.ts";
 
 const Person = SurrealSchema.RecordIdOf("person");

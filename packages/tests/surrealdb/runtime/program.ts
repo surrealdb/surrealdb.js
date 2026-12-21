@@ -11,15 +11,7 @@
  * that runtime's own way (`node.ts`, `bun.ts`, `deno.ts`, `browser.ts`, `workerd.ts`).
  * `scripts/v3-runtime.ts` starts the server and runs an entry under its runtime.
  */
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
+
 import {
     Auth,
     type Capability,
@@ -30,7 +22,16 @@ import {
     SurrealTimeoutError,
     Table,
     type WebSocketUrl,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import { facadeChecks, facadeHttpChecks } from "./facade.ts";
 
 /** Where the server is, and the root user it was started with. */

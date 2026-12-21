@@ -10,7 +10,7 @@ const packages = await resolvePackages();
 // Find specific packages
 const wasmPackage = packages.get("@surrealdb/wasm");
 const nodePackage = packages.get("@surrealdb/node");
-const surrealdbPackage = packages.get("surrealdb");
+const surrealdbPackage = packages.get("@surrealdb/effect");
 
 if (!wasmPackage || !nodePackage || !surrealdbPackage) {
     console.log("❌ SDK packages not found");

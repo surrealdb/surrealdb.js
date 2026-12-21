@@ -21,13 +21,13 @@
  * statement's `classify` gave the conflict another error, is repeated as the conflict is.
  */
 import { describe, expect, test } from "bun:test";
-import { Effect, Exit, Fiber, Schedule } from "effect";
-import * as TestClock from "effect/testing/TestClock";
 import {
     isTransactionConflict as fromTheEntry,
     SurrealQueryError,
     SurrealValidationError,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Exit, Fiber, Schedule } from "effect";
+import * as TestClock from "effect/testing/TestClock";
 import { isTransactionConflict } from "../../../../sdk/src/errors.ts";
 import { retryingConflicts } from "../../../../sdk/src/Transaction.ts";
 import { failureOf } from "./tx-live-fakes.ts";

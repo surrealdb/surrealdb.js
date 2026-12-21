@@ -12,8 +12,8 @@
  *   are 2.2.2's snapshots with each number one less.
  */
 import { describe, expect, test } from "bun:test";
+import { and, between, type ExprLike, eq, expr, inside, ne, not, or, raw } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { and, between, type ExprLike, eq, expr, inside, ne, not, or, raw } from "surrealdb";
 
 const json = (expression: ExprLike) =>
     Effect.runSync(

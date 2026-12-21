@@ -4,9 +4,9 @@
  * with `SurrealEncodeError`, where 2.x threw `SurrealSqonError` (decision 26).
  */
 import { expect } from "bun:test";
+import { RecordId, Surreal, Table } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { RecordId, Surreal, Table } from "surrealdb";
 import { run, suite } from "../harness.ts";
 
 const testTable = new Table("test");

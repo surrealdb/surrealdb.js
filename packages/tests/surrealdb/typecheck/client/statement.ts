@@ -3,7 +3,7 @@
  * here runs. The examples and the mistakes are those of `v3/target`, and
  * `statement-portable.ts` is a producer that imports nothing from Effect.
  */
-import { Context, Data, Effect, type Types } from "effect";
+
 import {
     type CallFailure,
     type Capability,
@@ -15,7 +15,8 @@ import {
     type ServerFailure,
     statement,
     statementTarget,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Context, Data, Effect, type Types } from "effect";
 
 declare const db: Connection;
 

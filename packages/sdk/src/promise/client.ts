@@ -10,13 +10,7 @@
  * then is the runtime disposed. A runtime made from the layer would interrupt the calls in flight
  * before the connection could tell them what happened to them.
  */
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
+
 import {
     Auth,
     type Capability,
@@ -41,7 +35,14 @@ import {
     type TransactionOptions,
     type WebSocketConfig,
     type WebSocketUrl,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
 import {
     type CallOptions,

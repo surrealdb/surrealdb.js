@@ -13,6 +13,7 @@
  * The control shows the count sees a fiber left running in a scope that is not the client's.
  */
 import { describe, expect, test } from "bun:test";
+import { Auth, Surreal, SurrealAuthResolverError, Table } from "@surrealdb/effect";
 import { Uuid } from "@surrealdb/sqon";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,7 +25,6 @@ import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Auth, Surreal, SurrealAuthResolverError, Table } from "surrealdb";
 import { answer, fakeServer } from "../unit/transport/fake-server.ts";
 
 /** Counts the fibers that started and have not ended. */

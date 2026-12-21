@@ -9,7 +9,7 @@
  * - An output, a patch and a server timeout are what SurrealQL takes, and nothing else.
  * - A clause a statement does not have is refused, `unique` for `relate` among them (D38).
  */
-import { Schema } from "effect";
+
 import {
     type Connection,
     type DateTime,
@@ -17,7 +17,8 @@ import {
     type RecordId,
     surql,
     type Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Schema } from "effect";
 
 declare const db: Connection;
 declare const id: RecordId;

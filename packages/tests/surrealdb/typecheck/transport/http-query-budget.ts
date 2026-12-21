@@ -1,4 +1,3 @@
-import type { Effect, Layer, Types } from "effect";
 import {
     BoundQuery,
     type CallFailure,
@@ -8,8 +7,9 @@ import {
     type StartupFailure,
     type Surreal,
     type Transport,
-} from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
+import type { Effect, Layer, Types } from "effect";
 
 const url = "http://localhost:8000";
 const layer = HttpQueryBudget.layer(url);

@@ -1,8 +1,8 @@
+import * as surrealdb from "@surrealdb/effect";
+import { Database, Namespace, Surreal } from "@surrealdb/effect";
 import { WasmEngine } from "@surrealdb/wasm";
 import WorkerAgent from "@surrealdb/wasm/worker?worker";
 import { Effect, Layer } from "effect";
-import * as surrealdb from "surrealdb";
-import { Database, Namespace, Surreal } from "surrealdb";
 
 // The client over the embedded engine, in a Web Worker, in memory. Vite builds the worker script
 // from the package's `./worker` entry.

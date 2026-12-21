@@ -27,19 +27,7 @@
  * `surrealdb`, which each engine's build keeps external, so there is one copy of each at run time
  * and a value the engine decodes is the class `surrealdb` exports (decision 4).
  */
-import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
-import * as Data from "effect/Data";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
-import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import {
     Capability,
     CborCodec,
@@ -63,7 +51,20 @@ import {
     Transport,
     Uuid,
     versionSupports,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 // ---------------------------------------------------------------------------------------------
 // What an engine package gives: its engine, as bytes in and bytes out

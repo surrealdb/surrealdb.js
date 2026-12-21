@@ -15,10 +15,10 @@
         "types": [],
         // Every entry of the 3.0 packages, by the name a consumer imports it by.
         "paths": {
-            "surrealdb/testing": ["../../../sdk/src/testing/index.ts"],
-            "surrealdb/promise": ["../../../sdk/src/promise/index.ts"],
-            "surrealdb/schema": ["../../../sdk/src/schema/index.ts"],
-            "surrealdb": ["../../../sdk/src/index.ts"],
+            "@surrealdb/effect/testing": ["../../../sdk/src/testing/index.ts"],
+            "@surrealdb/effect/promise": ["../../../sdk/src/promise/index.ts"],
+            "@surrealdb/effect/schema": ["../../../sdk/src/schema/index.ts"],
+            "@surrealdb/effect": ["../../../sdk/src/index.ts"],
             "@surrealdb/node": ["../../../node/src-ts/index.ts"],
             "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
             "@surrealdb/connection": ["../../../connection/src/index.ts"]

@@ -3,7 +3,7 @@
  * and the 3.0 form its row names, imported from `surrealdb` and used. Each constant is named
  * after the 2.2.2 name. Nothing runs.
  */
-import type { Types } from "effect";
+
 import {
     type AddPatch,
     type ChangePatch,
@@ -24,7 +24,8 @@ import {
     StringRecordId,
     Table,
     type TestPatch,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
 
 declare const db: Session;
 const person = new Table("person");

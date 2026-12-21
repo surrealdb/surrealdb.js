@@ -11,10 +11,7 @@
  * The classes are the core's own, reached through the package's name, so a value decoded here is
  * the class the core exports, whatever entry loaded it.
  */
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as SchemaGetter from "effect/SchemaGetter";
-import * as SchemaIssue from "effect/SchemaIssue";
+
 import {
     DateTime,
     Decimal,
@@ -44,7 +41,11 @@ import {
     U32,
     U64,
     Uuid,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
+import * as SchemaIssue from "effect/SchemaIssue";
 
 // ---------------------------------------------------------------------------------------------
 // Tables and record ids

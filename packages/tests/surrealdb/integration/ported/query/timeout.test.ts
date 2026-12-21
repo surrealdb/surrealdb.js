@@ -7,10 +7,18 @@
  * `select`, `create` and `insert`.
  */
 import { expect } from "bun:test";
+import {
+    DateTime,
+    Duration,
+    RecordId,
+    Surreal,
+    type SurrealError,
+    surql,
+    Table,
+} from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { DateTime, Duration, RecordId, Surreal, type SurrealError, surql, Table } from "surrealdb";
 import { run, suite } from "../../harness.ts";
 import { structuredErrors } from "../../server-version.ts";
 

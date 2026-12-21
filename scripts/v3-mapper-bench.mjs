@@ -24,7 +24,7 @@ const expected = {
 
 async function measure(mapper, size) {
     const fromKit = createRequire(mapper);
-    for (const peer of ["surrealdb", "effect"]) {
+    for (const peer of ["@surrealdb/effect", "effect"]) {
         assert.equal(
             fs.realpathSync(fromKit.resolve(peer)),
             fs.realpathSync(createRequire(import.meta.url).resolve(peer)),

@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { CborCodec, SurrealTransactionOutcomeUnknownError, Uuid } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import { Redacted, Schedule } from "effect";
-import { CborCodec, SurrealTransactionOutcomeUnknownError, Uuid } from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
 
 const digest = createHash("sha256");
 const wire = new CborCodec({});

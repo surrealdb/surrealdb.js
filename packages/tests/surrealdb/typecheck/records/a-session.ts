@@ -4,12 +4,6 @@
  * `surrealdb` and used. Nothing runs.
  */
 
-import type { Types } from "effect";
-import type * as Effect from "effect/Effect";
-import type * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
-import type * as StandardSchema from "effect/StandardSchema";
-import type * as Stream from "effect/Stream";
 import {
     BoundQuery,
     type Capability,
@@ -37,7 +31,13 @@ import {
     type TransactionOptions,
     type WebSocketConfig,
     type WebSocketOptions,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
+import type * as Effect from "effect/Effect";
+import type * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import type * as StandardSchema from "effect/StandardSchema";
+import type * as Stream from "effect/Stream";
 
 declare const db: Connection;
 declare const session: Session;

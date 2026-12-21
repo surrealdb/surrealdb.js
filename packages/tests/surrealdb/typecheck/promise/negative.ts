@@ -2,7 +2,7 @@
  * Negative type tests of the facade (decision 14, with 30, 32 and 36). Each marked line must fail
  * to compile, for the reason it names. Nothing here runs.
  */
-import { Context, Effect, type Layer, Schedule, Schema } from "effect";
+
 import {
     type Capability,
     LiveQueryId,
@@ -13,13 +13,14 @@ import {
     type Surreal,
     statement,
     Table,
-} from "surrealdb";
+} from "@surrealdb/effect";
 import {
     type Failures,
     isSurrealError,
     type PromiseSessionHandle,
     SurrealClient,
-} from "surrealdb/promise";
+} from "@surrealdb/effect/promise";
+import { Context, Effect, type Layer, Schedule, Schema } from "effect";
 
 declare const http: SurrealClient<never>;
 declare const db: SurrealClient<Capability.All>;

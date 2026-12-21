@@ -1,7 +1,7 @@
 /**
  * Type tests of the address types (decision 34). Nothing here runs.
  */
-import { type HttpUrl, isHttpUrl, isWebSocketUrl, type WebSocketUrl } from "surrealdb";
+import { type HttpUrl, isHttpUrl, isWebSocketUrl, type WebSocketUrl } from "@surrealdb/effect";
 
 declare const fromConfiguration: string;
 declare const dialWebSocket: (url: WebSocketUrl) => void;

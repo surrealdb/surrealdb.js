@@ -2,7 +2,7 @@
  * A `StatementResult` is read-only (row `StatementResult` of `v3/PARITY.md`): none of its five
  * fields can be written. Nothing here runs.
  */
-import type { QueryStats, StatementResult } from "surrealdb";
+import type { QueryStats, StatementResult } from "@surrealdb/effect";
 
 declare const stats: QueryStats;
 

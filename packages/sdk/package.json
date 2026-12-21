@@ -1,9 +1,9 @@
 {
-    "name": "surrealdb",
+    "name": "@surrealdb/effect",
     "version": "3.0.0-alpha.15",
     "type": "module",
     "license": "Apache-2.0",
-    "description": "The official SurrealDB SDK for JavaScript.",
+    "description": "The official SurrealDB SDK for JavaScript, built on Effect.",
     "homepage": "https://github.com/surrealdb/surrealdb.js",
     "keywords": [
         "surrealdb",

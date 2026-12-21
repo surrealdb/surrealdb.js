@@ -4,8 +4,9 @@
  * reason, against the real declarations. Each `@ts-expect-error` fails the build if the line
  * compiles. Nothing here runs.
  */
+
+import type { Connection, ContentOptions, LiveQueryId, RecordId, Table } from "@surrealdb/effect";
 import { Schema } from "effect";
-import type { Connection, ContentOptions, LiveQueryId, RecordId, Table } from "surrealdb";
 
 declare const db: Connection;
 declare const id: RecordId;

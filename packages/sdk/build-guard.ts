@@ -13,7 +13,7 @@ import { type OutputOptions, type RolldownBuild, rolldown } from "rolldown";
 import ts from "typescript";
 
 /** The name every other entry imports the core by. */
-export const core = "surrealdb";
+export const core = "@surrealdb/effect";
 const effect = /^effect(\/|$)/;
 
 /** The bundle of one entry, made in memory: what it holds from outside its directory, and its code. */

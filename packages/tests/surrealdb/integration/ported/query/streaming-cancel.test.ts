@@ -9,13 +9,13 @@
  * abandoned, and the server carries on (decision 20), so 2.x's `collect()` case has no 3.0 form.
  */
 import { expect } from "bun:test";
+import { Surreal, type WebSocketOptions, WebSocketTransport } from "@surrealdb/effect";
 import { CborCodec } from "@surrealdb/sqon";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { Surreal, type WebSocketOptions, WebSocketTransport } from "surrealdb";
 import { namespace, root, run, suite, Target } from "../../harness.ts";
 import { streaming } from "../../server-version.ts";
 

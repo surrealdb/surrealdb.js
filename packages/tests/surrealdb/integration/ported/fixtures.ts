@@ -2,8 +2,9 @@
  * What the ported 2.x integration tests share: the tables and the two records of 2.x's
  * `__helpers__/database.ts`.
  */
+
+import { type CallFailure, RecordId, Surreal, Table } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { type CallFailure, RecordId, Surreal, Table } from "surrealdb";
 
 export const personTable: Table = new Table("person");
 export const graphTable: Table = new Table("graph");

@@ -1,6 +1,3 @@
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import {
     type Capability,
     Database,
@@ -8,7 +5,10 @@ import {
     type QueryChunk,
     Surreal,
     type SurrealTransport,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 /** The chunks of one query streamed with every kind of trace asked for, over an engine's layer. */
 export const streamed = <E>(
     engine: Layer.Layer<SurrealTransport | Capability.Streaming, E>,

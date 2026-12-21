@@ -9,7 +9,7 @@
  * tests assert the name the text uses, not a number.
  */
 import { describe, expect, test } from "bun:test";
-import { BoundQuery, RecordId, surql } from "surrealdb";
+import { BoundQuery, RecordId, surql } from "@surrealdb/effect";
 
 /** The one binding whose name the text mentions as `$name` and whose value is `value`. */
 const boundTo = (query: BoundQuery, value: unknown): string | undefined =>

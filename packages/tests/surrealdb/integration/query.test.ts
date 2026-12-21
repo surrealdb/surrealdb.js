@@ -4,9 +4,9 @@
  * this one definition; a target whose layer is not built yet is reported as skipped.
  */
 import { expect } from "bun:test";
+import { Surreal, Table } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { Surreal, Table } from "surrealdb";
 import { run, suite } from "./harness.ts";
 
 run(

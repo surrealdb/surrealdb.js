@@ -37,7 +37,7 @@ const root = resolve(import.meta.dir, "..");
 /** The packages a ref can hold: each one's name, directory, builds and the prefix of its tags. */
 export const packages = {
     sdk: {
-        name: "surrealdb",
+        name: "@surrealdb/effect",
         directory: "packages/sdk",
         builds: ["build:sqon", "build:connection", "build:sdk"],
         prefix: "surrealdb",

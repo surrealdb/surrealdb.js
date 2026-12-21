@@ -1,5 +1,5 @@
 /** Function calls have session scope. A transaction can still use a bound query. */
-import type { Effect, Schema, Types } from "effect";
+
 import type {
     CallFailure,
     RunOptions,
@@ -7,8 +7,14 @@ import type {
     SurrealDecodeError,
     SurrealUnsupportedFeatureError,
     TransactionHandle,
-} from "surrealdb";
-import type { CallOptions, Failures, PromiseQueryable, PromiseSession } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import type {
+    CallOptions,
+    Failures,
+    PromiseQueryable,
+    PromiseSession,
+} from "@surrealdb/effect/promise";
+import type { Effect, Schema, Types } from "effect";
 
 interface Lookup {
     readonly lookup: unique symbol;

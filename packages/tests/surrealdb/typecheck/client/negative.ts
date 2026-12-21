@@ -5,17 +5,7 @@
  * Values the client lane has not built yet, a `RecordId`, a `Table` and the layers, are declared
  * with their types.
  */
-import {
-    Context,
-    Data,
-    Effect,
-    Redacted,
-    Schedule,
-    Schema,
-    Stream,
-    SubscriptionRef,
-    type Types,
-} from "effect";
+
 import {
     AccessName,
     AccessToken,
@@ -45,7 +35,18 @@ import {
     statement,
     type Table,
     type TransactionHandle,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import {
+    Context,
+    Data,
+    Effect,
+    Redacted,
+    Schedule,
+    Schema,
+    Stream,
+    SubscriptionRef,
+    type Types,
+} from "effect";
 
 declare const db: Connection;
 declare const layers: SurrealLayers;

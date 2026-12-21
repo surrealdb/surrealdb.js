@@ -15,6 +15,12 @@
  * 4. A defect, which the client does not mean to have, rejects with the defect itself.
  * 5. Any other interruption rejects with a `DOMException` named `AbortError`.
  */
+
+import {
+    type RequestTimeoutLimit,
+    Surreal,
+    SurrealConnectionUnavailableError,
+} from "@surrealdb/effect";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
@@ -25,7 +31,6 @@ import type * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
-import { type RequestTimeoutLimit, Surreal, SurrealConnectionUnavailableError } from "surrealdb";
 
 /** What every method of the facade takes beside its own options. */
 export interface CallOptions {

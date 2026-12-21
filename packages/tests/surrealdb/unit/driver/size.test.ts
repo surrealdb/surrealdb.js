@@ -18,7 +18,7 @@ describe("decision 28: size is measured", () => {
         ]);
         for (const program of programs) {
             expect(program.current).toContain("surrealdb");
-            expect(program.legacy).toContain('from "surrealdb"');
+            expect(program.legacy).toContain('from "@surrealdb/effect"');
         }
     });
 

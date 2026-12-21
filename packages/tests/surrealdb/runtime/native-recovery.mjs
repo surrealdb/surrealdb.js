@@ -2,8 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { NodeEngine, ownedNodeStorage } from "@surrealdb/node";
-import { Effect, Exit, Layer, Scope } from "effect";
 import {
     BoundQuery,
     Database,
@@ -14,8 +12,10 @@ import {
     Surreal,
     SurrealConnectError,
     Uuid,
-} from "surrealdb";
-import { SurrealClient } from "surrealdb/promise";
+} from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
+import { NodeEngine, ownedNodeStorage } from "@surrealdb/node";
+import { Effect, Exit, Layer, Scope } from "effect";
 
 const [version, operation, scheme, folder] = process.argv.slice(2);
 assert.equal(basename(import.meta.filename), "probe.mjs");

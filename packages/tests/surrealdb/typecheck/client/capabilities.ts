@@ -4,8 +4,9 @@
  * The operations that need a capability are the `client` lane's. These tests cover the services:
  * what needs one cannot run without it, and one cannot be granted with another's value.
  */
+
+import { Capability, Transport } from "@surrealdb/effect";
 import { Effect, Layer, Stream, type Types } from "effect";
-import { Capability, Transport } from "surrealdb";
 
 const connection = Transport.connection();
 const live: Capability.LiveShape = {

@@ -15,10 +15,10 @@
  * by a brand that every copy carries. The prototype does.
  */
 
+import * as core from "@surrealdb/effect";
 import { NodeEngine } from "@surrealdb/node";
 import { WasmEngine } from "@surrealdb/wasm";
 import * as Effect from "effect/Effect";
-import * as core from "surrealdb";
 
 /** One value of each class the server sends, by name: the `surrealdb` class it must be, and its text. */
 const values = {

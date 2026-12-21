@@ -3,7 +3,7 @@
  * 3.0 form its row names. Each is imported from `surrealdb` and used, so removing the export, a
  * reason or a field fails this file. Each constant is named after the 2.2.2 name. Nothing runs.
  */
-import type { Types } from "effect";
+
 import {
     type AlreadyExistsDetail,
     type AuthDetail,
@@ -40,7 +40,8 @@ import {
     SurrealUsageError,
     SurrealValidationError,
     type ValidationDetail,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import type { Types } from "effect";
 
 type DetailOf<E> = E extends { readonly details: infer D } ? D : never;
 const server = { code: 1, message: "m", details: undefined, statement: 0 } as const;

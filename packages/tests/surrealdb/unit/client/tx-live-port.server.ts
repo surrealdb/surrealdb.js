@@ -13,10 +13,6 @@
  *     bun test ./unit/client/tx-live-port.server.ts
  */
 import { expect } from "bun:test";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Stream from "effect/Stream";
 import {
     BoundQuery,
     LiveQueryId,
@@ -27,7 +23,11 @@ import {
     surql,
     Table,
     Uuid,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Stream from "effect/Stream";
 import { run, suite, Target } from "../../integration/harness.ts";
 import {
     returnIsLast,

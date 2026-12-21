@@ -11,6 +11,8 @@
  * for its release before reusing a directory. The layer provides the transport and the four
  * capabilities an engine has, named one by one, and fails only with `SurrealConnectError`.
  */
+
+import { SurrealConnectError, type Transport } from "@surrealdb/effect";
 import {
     type ConnectionOptions,
     type QueryStream,
@@ -24,7 +26,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
-import { SurrealConnectError, type Transport } from "surrealdb";
 import { acquireSupervised } from "./acquire.ts";
 import {
     layer as engineLayer,

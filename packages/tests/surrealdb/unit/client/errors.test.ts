@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import * as Client from "surrealdb";
+import * as Client from "@surrealdb/effect";
 import {
     Duration,
     delivery,
@@ -19,7 +19,7 @@ import {
     SurrealTransactionOutcomeUnknownError,
     SurrealUsageError,
     timeoutOf,
-} from "surrealdb";
+} from "@surrealdb/effect";
 
 const conflict = new SurrealQueryError({
     code: -32000,

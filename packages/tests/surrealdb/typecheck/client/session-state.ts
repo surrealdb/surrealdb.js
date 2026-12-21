@@ -12,7 +12,6 @@
  *   nothing to write (ruling 4, decision 35).
  */
 
-import { Effect, Redacted, SubscriptionRef, type Types } from "effect";
 import {
     AccessToken,
     type Capability,
@@ -29,7 +28,8 @@ import {
     type Tokens,
     type Transport,
     type Using,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, Redacted, SubscriptionRef, type Types } from "effect";
 
 declare const db: Connection;
 

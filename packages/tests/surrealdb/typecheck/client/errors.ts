@@ -4,7 +4,7 @@
  * The equality assertions fail when a tag is added to a union or removed from one, so the test,
  * the documentation and the callers change together.
  */
-import { Effect, type Types } from "effect";
+
 import {
     type AlreadyExistsDetail,
     type AnySurrealError,
@@ -53,7 +53,8 @@ import {
     type UnavailableReason,
     type UsageReason,
     type ValidationDetail,
-} from "surrealdb";
+} from "@surrealdb/effect";
+import { Effect, type Types } from "effect";
 
 type TransportTags =
     | "SurrealConnectionUnavailableError"

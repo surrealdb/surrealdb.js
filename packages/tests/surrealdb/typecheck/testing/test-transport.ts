@@ -7,7 +7,7 @@
  * the controls inject it. What the transport recorded cannot be forged, and what it owns cannot
  * be written by the test.
  */
-import { Effect, Layer, SubscriptionRef, type Types } from "effect";
+
 import {
     type Capability,
     LiveQueryId,
@@ -17,7 +17,7 @@ import {
     SurrealTimeoutError,
     SurrealTransport,
     type Transport,
-} from "surrealdb";
+} from "@surrealdb/effect";
 import {
     type CallOf,
     Fault,
@@ -25,7 +25,8 @@ import {
     layerCallsOnly,
     type Script,
     TestTransport,
-} from "surrealdb/testing";
+} from "@surrealdb/effect/testing";
+import { Effect, Layer, SubscriptionRef, type Types } from "effect";
 
 type Channels<L extends Layer.Any> = Transport.Channels<L>;
 

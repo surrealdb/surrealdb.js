@@ -6,8 +6,8 @@
  * of its own, and the statements after it run and commit.
  */
 import { describe, expect, test } from "bun:test";
+import { RecordId, Surreal, SurrealEncodeError } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
-import { RecordId, Surreal, SurrealEncodeError } from "surrealdb";
 import { codecServer, over } from "../codec/server.ts";
 import { gatedBy, returnIsAValue, serverBefore } from "../server-version.ts";
 import { notRunnable } from "../skip.ts";
