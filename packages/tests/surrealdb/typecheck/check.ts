@@ -72,12 +72,22 @@ export async function main() {
     await SurrealClient.connect(url, {
         auth: Auth.token(AccessToken(Redacted.make("an.access.token"))),
     });
+    // ---- Plain values: the facade takes a string for each name, password, key and token.
     const _plainPassword: WebSocketConnectOptions = {
-        // @ts-expect-error a password is Redacted, so that it never prints (decision 29)
         auth: () => ({ username: "root", password: "root" }),
     };
-    // @ts-expect-error a namespace is a brand, not a plain string (decision 29)
-    const _plainNamespace: WebSocketConnectOptions = { namespace: "test" };
+    const _plainNamespace: WebSocketConnectOptions = { namespace: "test", database: "test" };
+    const _plainCredentials: WebSocketConnectOptions = {
+        auth: { username: "root", password: "root" },
+    };
+    const _plainToken: WebSocketConnectOptions = { auth: "an.access.token" };
+    const _reconnectOptions: WebSocketConnectOptions = {
+        reconnect: { attempts: 5, retryDelay: 500, retryDelayMax: 10_000 },
+    };
+    const _noReconnect: WebSocketConnectOptions = { reconnect: false };
+    await db.use({ namespace: "test", database: "test" });
+    await db.signin({ username: "root", password: "root" });
+    await db.authenticate("an.access.token");
 
     // ---- Record IDs, tables and values: as 2.x has them.
     const stringId = new RecordId("person", "tobie");

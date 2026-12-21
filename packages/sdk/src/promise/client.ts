@@ -15,14 +15,17 @@ import {
     Auth,
     type Capability,
     type Connection,
+    type Database,
     type ExportOptions,
     type HttpConfig,
     type HttpUrl,
     type ImportInput,
     type ImportOptions,
+    type LayerConfig,
     type LiveHandle,
     type MlExportOptions,
     type ModelExportOptions,
+    type Namespace,
     type ServerFeature,
     type Session,
     type SqlExportOptions,
@@ -31,6 +34,7 @@ import {
     SurrealAuthResolverError,
     type SurrealConfig,
     type SurrealError,
+    type SurrealTransport,
     type TransactionHandle,
     type TransactionOptions,
     type WebSocketConfig,
@@ -41,9 +45,25 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
+import {
+    type AccessTokenInput,
+    accessTokenOf,
+    type CredentialsInput,
+    credentialsOf,
+    isCoreAuth,
+    type NameInput,
+    providedAuthOf,
+    type ReconnectInput,
+    type RefreshableTokensInput,
+    reconnectOf,
+    refreshableTokensOf,
+    type TokensInput,
+    tokensOf,
+} from "./plain.ts";
 import {
     type CallOptions,
     provided,
@@ -207,17 +227,27 @@ const call = <A>(target: object, name: string, positional: ReadonlyArray<unknown
 
 /**
  * The core's `Auth` for what the facade takes. A function becomes a credentials provider, asked
- * each time the core asks it, and a throw or a rejection becomes `SurrealAuthResolverError`.
+ * each time the core asks it, and a throw or a rejection becomes `SurrealAuthResolverError`. A
+ * token, as a string or the core's, is authenticated with as it is. Credentials become a provider
+ * that always gives them, so the session signs in with them again whenever it must, as 2.2.2's
+ * `authentication` did. The core's own `Auth` passes through.
  */
-const authOf = (auth: PromiseAuth): Auth =>
-    typeof auth === "function"
-        ? Auth.provider(
-              Effect.tryPromise({
-                  try: () => Promise.resolve(auth()),
-                  catch: (cause) => new SurrealAuthResolverError({ cause }),
-              }),
-          )
-        : auth;
+const authOf = (auth: PromiseAuth): Auth => {
+    if (typeof auth === "function") {
+        return Auth.provider(
+            Effect.tryPromise({
+                try: () => Promise.resolve(auth()).then(providedAuthOf),
+                catch: (cause) => new SurrealAuthResolverError({ cause }),
+            }),
+        );
+    }
+    if (typeof auth === "string" || Redacted.isRedacted(auth)) {
+        return Auth.token(accessTokenOf(auth as AccessTokenInput)); // type assertion: a `Redacted` given as `auth` is an access token
+    }
+    if (isCoreAuth(auth)) return auth;
+    const provided = providedAuthOf(auth);
+    return Auth.provider(Effect.succeed(provided));
+};
 
 /** Options whose `auth` the facade takes, with the core's `Auth` in its place. */
 const withAuth = <O extends { readonly auth?: PromiseAuth | undefined }>(
@@ -440,19 +470,19 @@ class SessionFacade extends QueryableFacade {
     readonly set = (name: string, value: unknown, options?: CallOptions) =>
         this.one("set", [name, value], options);
     readonly unset = (name: string, options?: CallOptions) => this.one("unset", [name], options);
-    readonly signin = (credentials: object, options?: CallOptions) =>
-        this.one("signin", [credentials], options);
-    readonly signup = (credentials: object, options?: CallOptions) =>
-        this.one("signup", [credentials], options);
-    readonly authenticate = (token: unknown, options?: CallOptions) =>
-        this.one("authenticate", [token], options);
-    readonly refresh = (tokens: unknown, options?: CallOptions) =>
-        this.one("refresh", [tokens], options);
+    readonly signin = (credentials: CredentialsInput, options?: CallOptions) =>
+        this.one("signin", [credentialsOf(credentials)], options);
+    readonly signup = (credentials: CredentialsInput, options?: CallOptions) =>
+        this.one("signup", [credentialsOf(credentials)], options);
+    readonly authenticate = (token: AccessTokenInput, options?: CallOptions) =>
+        this.one("authenticate", [accessTokenOf(token)], options);
+    readonly refresh = (tokens: RefreshableTokensInput, options?: CallOptions) =>
+        this.one("refresh", [refreshableTokensOf(tokens)], options);
     readonly invalidate = (options?: CallOptions) =>
         this.runner.run(this.session.invalidate, options);
     readonly reset = (options?: CallOptions) => this.runner.run(this.session.reset, options);
-    readonly revoke = (tokens?: object, options?: CallOptions) =>
-        this.one("revoke", tokens === undefined ? [] : [tokens], options);
+    readonly revoke = (tokens?: TokensInput, options?: CallOptions) =>
+        this.one("revoke", tokens === undefined ? [] : [tokensOf(tokens)], options);
     readonly pgsql = (statements: unknown, options?: CallOptions & object) =>
         this.one("pgsql", [statements], options);
     readonly mysql = (statements: unknown, options?: CallOptions & object) =>
@@ -748,32 +778,85 @@ const client = <S>(facade: ClientFacade): SurrealClient<S> => facade as unknown 
 export type ClientLayer<ROut, E> = Layer.Layer<ROut, E> &
     ([Surreal] extends [ROut] ? unknown : MissingService<Surreal>);
 
+/** The fields of the client's configuration the facade takes as plain values. */
+type PlainFields = "auth" | "namespace" | "database" | "reconnect";
+
+/** Those fields, as the facade takes them: each name a string, and `auth` as the facade takes it. */
+interface PlainConfig {
+    readonly namespace?: NameInput<Namespace> | undefined;
+    readonly database?: NameInput<Database> | undefined;
+    readonly auth?: PromiseAuth | undefined;
+}
+
 /**
- * What the URL form of `connect` takes over WebSocket: the client's configuration, with `auth` as
- * the facade takes it, and the call's.
+ * What the URL form of `connect` takes over WebSocket: the client's configuration, with each name a
+ * string, `auth` as the facade takes it and `reconnect` as 2.2.2's options, and the call's.
  */
 export interface WebSocketConnectOptions
-    extends Omit<WebSocketConfig, "auth">,
+    extends Omit<WebSocketConfig, PlainFields>,
+        PlainConfig,
         Omit<CallOptions, "requestTimeout"> {
-    readonly auth?: PromiseAuth;
+    /**
+     * How the WebSocket reconnects: `true` (the default) for 2.2.2's policy, `false` for never,
+     * 2.2.2's `ReconnectOptions`, or an Effect `Schedule`.
+     */
+    readonly reconnect?: ReconnectInput | undefined;
 }
 
 /** What the URL form of `connect` takes over HTTP, which has no reconnect schedule (decision 34). */
 export interface HttpConnectOptions
-    extends Omit<HttpConfig, "auth">,
+    extends Omit<HttpConfig, PlainFields>,
+        PlainConfig,
         Omit<CallOptions, "requestTimeout"> {
-    readonly auth?: PromiseAuth;
+    readonly reconnect?: never;
 }
+
+/** A layer that provides a transport: an embedded engine's, or another the caller made. */
+export type EngineLayer<ROut, E> = Layer.Layer<ROut, E> &
+    ([SurrealTransport] extends [ROut] ? unknown : MissingService<SurrealTransport>);
+
+/**
+ * What the engine form of `connect` takes: the transport's layer as `engine`, such as
+ * `NodeEngine.layer({ storage: "memory" })` of `@surrealdb/node`, and the client's configuration,
+ * as the URL forms take it. The engine reconnects as it does; there is no schedule to give.
+ */
+export interface EngineConnectOptions<ROut, E>
+    extends Omit<LayerConfig, PlainFields>,
+        PlainConfig,
+        Omit<CallOptions, "requestTimeout"> {
+    readonly engine: EngineLayer<ROut, E>;
+    readonly reconnect?: never;
+}
+
+/** True when `connect` was given the engine form's options, and not a layer. */
+const isEngineForm = (
+    target:
+        | Layer.Layer<Surreal, StartupFailure>
+        | EngineConnectOptions<SurrealTransport, StartupFailure>,
+): target is EngineConnectOptions<SurrealTransport, StartupFailure> => "engine" in target;
 
 /** True when the address is a WebSocket one. The type of each form has checked the scheme already. */
 const overWebSocket = (url: WebSocketUrl | HttpUrl): url is WebSocketUrl =>
     url.startsWith("ws://") || url.startsWith("wss://");
 
-/** Parts the options of the URL form into the call's and the client's. */
-const configOf = (options: WebSocketConnectOptions | HttpConnectOptions | undefined) => {
+/**
+ * Parts the options of the URL and engine forms into the call's and the client's, with `auth` and
+ * `reconnect` as the core takes them. Each name is already the brand's value, so the client's
+ * configuration is the core's at run time.
+ */
+const configOf = (
+    options:
+        | WebSocketConnectOptions
+        | HttpConnectOptions
+        | EngineConnectOptions<unknown, unknown>
+        | undefined,
+): { readonly call: CallOptions; readonly config: WebSocketConfig } => {
     if (options === undefined) return { call: {}, config: {} };
     const call = { signal: options.signal, timeout: options.timeout };
-    return { call, config: withAuth(overlay(options, callFields)) };
+    const given: ReconnectInput | undefined = options.reconnect;
+    const reconnect = given === undefined ? undefined : reconnectOf(given);
+    const config = withAuth(overlay(options, { ...callFields, engine: undefined, reconnect }));
+    return { call, config: config as WebSocketConfig }; // type assertion: a name the facade takes as a string is the brand's value at run time, and `auth` and `reconnect` are the core's
 };
 
 /** HTTP takes no reconnect schedule; the form for an HTTP address gives none. */
@@ -815,12 +898,15 @@ const connectLayer = <ROut, E>(
  * - With an `http://` or `https://` address it builds `Surreal.layerHttp`, and the client has none,
  *   so `live`, `queryRows`, `withTransaction` and `newSession` are not callable, and a
  *   `reconnect` schedule does not compile.
+ * - With options that hold an `engine`, a transport's layer such as an embedded engine's, it
+ *   builds `Surreal.layer` over it, and the client has what the engine provided.
  * - With a layer it builds that layer, and the client has what the layer provided beside
  *   `Surreal`.
  *
  * An address is typed by its scheme (decision 34): a plain `string` does not compile, and goes
  * through `isWebSocketUrl` or `isHttpUrl` first. In each form `signal` and `timeout` bound the
- * start, and the client's own options go to its layer.
+ * start, and the client's own options go to its layer. Each name may be a string, a password, a
+ * key or a token a string, and `reconnect` 2.2.2's options, so a caller never imports `effect`.
  */
 export function connect(
     url: WebSocketUrl,
@@ -831,19 +917,35 @@ export function connect(
     options?: HttpConnectOptions,
 ): SurrealPromise<SurrealClient<Capability.Endpoints | Capability.Transfer>, StartupFailure>;
 export function connect<ROut, E>(
+    options: EngineConnectOptions<ROut, E>,
+): SurrealPromise<SurrealClient<Exclude<ROut, Surreal>>, E | StartupFailure>;
+export function connect<ROut, E>(
     layer: ClientLayer<ROut, E>,
     options?: Omit<CallOptions, "requestTimeout">,
 ): SurrealPromise<SurrealClient<Exclude<ROut, Surreal>>, E>;
 export function connect(
-    target: WebSocketUrl | HttpUrl | Layer.Layer<Surreal, StartupFailure>,
+    target:
+        | WebSocketUrl
+        | HttpUrl
+        | Layer.Layer<Surreal, StartupFailure>
+        | EngineConnectOptions<SurrealTransport, StartupFailure>,
     options?: WebSocketConnectOptions | HttpConnectOptions,
 ): SurrealPromise<
     | SurrealClient<Capability.All>
     | SurrealClient<Capability.Endpoints | Capability.Transfer>
+    | SurrealClient<SurrealTransport>
     | SurrealClient<never>,
     unknown
 > {
-    if (typeof target !== "string") return connectLayer(target, options);
+    if (typeof target !== "string") {
+        if (!isEngineForm(target)) return connectLayer(target, options);
+        const engine = configOf(target);
+        return connectLayer(
+            // type assertion: the engine form's options hold no reconnect schedule and no transport options
+            Layer.provideMerge(Surreal.layer(engine.config as LayerConfig), target.engine),
+            engine.call,
+        );
+    }
     const { call, config } = configOf(options);
     return connectLayer(
         overWebSocket(target)

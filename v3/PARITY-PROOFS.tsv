@@ -54,7 +54,7 @@ file	52	packages/sdk/src/internal/sessions.ts	473856778b804533d704d7025cbd858f4a
 file	53	packages/sdk/src/internal/socket.ts	1b2643b2703049acdf79a892d427f40c2c15b8ba9a1d85a7c0b503ae2322274d
 file	54	packages/sdk/src/internal/tokens.ts	c608bb7a1744b74a4180e2e35e4a6f6824ba99e7b16e39dd21b5d81a897fa382
 file	55	packages/sdk/src/internal/version.ts	ecf05369eb9921dc0bdf6bc09e77ebeecf086cc8040495b1c5c78944522fafd8
-file	56	packages/sdk/src/promise/client.ts	66510a83682cbcefa672e577ec1f44ceebe931f51ef83c7346651f0b3deafcde
+file	56	packages/sdk/src/promise/client.ts	b082ac9975f107dfa0795e56da0cd03f2febb57c0f3d2cbdc665f3609bd16e03
 file	57	packages/sdk/src/promise/iterate.ts	839acd86fcb1a3ba4e5ed8270f49893b34006d7b020853783942c213899bdc3f
 file	58	packages/sdk/src/promise/run.ts	cc9fdd1b604deb94bd76263eff71cc3e33880e75a636893bb276776d0089ec9c
 file	59	packages/sdk/src/statements.ts	5aa31b78aa12adc287cbbabc7410fcee792946285ed1872bc6ef3d249c1f34ee
@@ -156,7 +156,7 @@ file	154	packages/tests/surrealdb/integration/ported/query/upsert.test.ts	f64dd9
 file	155	packages/tests/surrealdb/integration/ported/sessions.test.ts	f27c32bd2b0558aea4bbbc324c4e9e0782993a3d4fc3a0d49121a88a6210a320
 file	156	packages/tests/surrealdb/integration/ported/values.test.ts	52db47f708aaaed0858512868d7dfe39dc209e923fb48f9635a7c2f153cdcb24
 file	157	packages/tests/surrealdb/integration/transfer.test.ts	c5e709bd4f96d828396461cea1e43d652032ae2690ccbda5a4c95b20741da9e1
-file	158	packages/tests/surrealdb/typecheck/check.ts	4989c746b42f7846a84353c5064f51438de7e109639d0352512f28dd9dc3444f
+file	158	packages/tests/surrealdb/typecheck/check.ts	1a44923519b8975a846322f263c7268580fb4ff22dc9c6fa139df6ed5256ecd3
 file	159	packages/tests/surrealdb/typecheck/client/access-auth.ts	19c7c3319d5f4db30800c0e2268a62a7fafab66b6e02b9234496aa69050dbd89
 file	160	packages/tests/surrealdb/typecheck/client/answers.ts	4a81bd1a32a95752a65810cff13da7641e874c798c76287bdc9e57b6230f49d3
 file	161	packages/tests/surrealdb/typecheck/client/api.ts	4cb4382167e4f857fbbaa151d44e4779822e6010ac2ec9eb83679a744a653970

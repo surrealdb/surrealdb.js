@@ -15,6 +15,7 @@ interface Manifest {
     readonly dependencies?: Readonly<Record<string, string>>;
     readonly peerDependencies?: Readonly<Record<string, string>>;
 }
+// type assertion: a manifest is JSON the repository holds, and each test reads only the fields it names
 const manifest = (path: string): Manifest => JSON.parse(text(path)) as Manifest;
 
 describe("the surrealdb package", () => {

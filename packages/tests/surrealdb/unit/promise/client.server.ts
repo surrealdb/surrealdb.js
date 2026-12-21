@@ -87,6 +87,36 @@ describe("the URL form of connect", () => {
         },
     );
 
+    testOn(sessions)(
+        "plain strings for every name, password and token reach the server as the brands do",
+        async () => {
+            const database = `plain${++databases}`;
+            await using db = await Facade.SurrealClient.connect(ws(), {
+                namespace: "promise",
+                database,
+                auth: { username: "root", password: "root" },
+                reconnect: { attempts: 3, retryDelay: 100 },
+            });
+            await define(db, Database(database));
+            expect(await db.query("RETURN session::ns(); RETURN session::db()")).toEqual([
+                "promise",
+                database,
+            ]);
+            const tokens = await db.signin({ username: "root", password: "root" });
+            await db.authenticate(Facade.reveal(tokens.access));
+            await db.use({ namespace: "promise", database });
+            expect(await db.query("RETURN session::db()")).toEqual([database]);
+            await using session = await db.newSession({
+                namespace: "promise",
+                database,
+                auth: { username: "root", password: "root" },
+            });
+            expect(await session.query("RETURN session::db()")).toEqual([database]);
+            const refused = await reason(db.signin({ username: "root", password: "wrong" }));
+            expect(refused).toBeInstanceOf(Facade.SurrealAuthenticationError);
+        },
+    );
+
     test("an HTTP address gives a client over HTTP, signed in and selected", async () => {
         const database = freshDatabase();
         await using db = await Facade.SurrealClient.connect(http(), {

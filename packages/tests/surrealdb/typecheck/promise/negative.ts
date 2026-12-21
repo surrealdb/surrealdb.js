@@ -62,14 +62,18 @@ SurrealClient.connect("tcp://127.0.0.1:8000");
 SurrealClient.connect("http://127.0.0.1:8000/rpc", { reconnect: Schedule.recurs(3) });
 // @ts-expect-error a key no form of `connect` names: a misspelt `timeout`
 SurrealClient.connect("ws://127.0.0.1:8000/rpc", { timout: 1000 });
-// @ts-expect-error a namespace is branded, not a plain string (decision 29)
-SurrealClient.connect("ws://127.0.0.1:8000/rpc", { namespace: "app" });
-// @ts-expect-error a password is `Redacted`, so that it never prints, even from a credentials provider
+// @ts-expect-error a namespace is text: the facade takes a string or the brand, not a number
+SurrealClient.connect("ws://127.0.0.1:8000/rpc", { namespace: 42 });
+// @ts-expect-error a password is text or `Redacted` text, even from a credentials provider
 SurrealClient.connect("ws://127.0.0.1:8000/rpc", {
-    auth: () => ({ username: "root", password: "root" }),
+    auth: () => ({ username: "root", password: 42 }),
 });
-// @ts-expect-error a credentials provider gives credentials, not a token
-SurrealClient.connect("ws://127.0.0.1:8000/rpc", { auth: async () => "token" });
+// @ts-expect-error a credentials provider gives credentials, a token or nothing
+SurrealClient.connect("ws://127.0.0.1:8000/rpc", { auth: async () => 42 });
+// @ts-expect-error HTTP has no connection to lose, so it takes no reconnect options either
+SurrealClient.connect("http://127.0.0.1:8000/rpc", { reconnect: true });
+// @ts-expect-error a key 2.2.2's reconnect options do not name: a misspelt `attempts`
+SurrealClient.connect("ws://127.0.0.1:8000/rpc", { reconnect: { attemps: 3 } });
 const byAddress = await SurrealClient.connect("http://127.0.0.1:8000/rpc");
 byAddress.transaction(["CREATE person:batch SET n = 1", "SELECT VALUE n FROM person:batch"]);
 // @ts-expect-error a client over an HTTP address has no `Capability.Live`

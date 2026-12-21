@@ -33,7 +33,6 @@ import type {
     ContentFields,
     ContentOptions,
     CreateTarget,
-    Credentials,
     Database,
     Decoded,
     DecoderServices,
@@ -61,14 +60,12 @@ import type {
     NeedsOf,
     NoIndexSignature,
     OnlyKeysOf,
-    ProvidedAuth,
     QueryChunk,
     QueryFields,
     QueryInput,
     QueryOptions,
     RecordId,
     RecordTarget,
-    RefreshableTokens,
     RelateFields,
     RelateOptions,
     RenewalFailure,
@@ -114,6 +111,16 @@ import type {
 import type * as Effect from "effect/Effect";
 import type { PromiseApi } from "./api.ts";
 import type { SurrealIterable } from "./iterate.ts";
+import type {
+    AccessTokenInput,
+    CredentialsInput,
+    LiveQueryIdInput,
+    NameInput,
+    ProvidedAuthInput,
+    RefreshableTokensInput,
+    TokensInput,
+    UsingInput,
+} from "./plain.ts";
 import type { CallOptions, SurrealPromise } from "./run.ts";
 
 // ---------------------------------------------------------------------------------------------
@@ -210,20 +217,26 @@ export interface Write<S, What, Fields, Options> {
 
 /**
  * The application's credentials, as a function: credentials, an access token, or `undefined` for
- * no authentication (2.2.2's `ProvidedAuth`). It is asked for the session's first sign-in, again
- * after a reconnect when the session's token is no longer valid, and again `expiryMargin` before
- * its access token expires, 60 seconds by default, so it must be safe to call more than once. A
- * throw or a rejection fails the sign-in with `SurrealAuthResolverError`, which holds what was
- * thrown as its `cause`.
+ * no authentication (2.2.2's `ProvidedAuth`). Each name, password, key and token may be a string.
+ * It is asked for the session's first sign-in, again after a reconnect when the session's token is
+ * no longer valid, and again `expiryMargin` before its access token expires, 60 seconds by
+ * default, so it must be safe to call more than once. A throw or a rejection fails the sign-in
+ * with `SurrealAuthResolverError`, which holds what was thrown as its `cause`.
  */
-export type CredentialsProvider = () => ProvidedAuth | PromiseLike<ProvidedAuth>;
+export type CredentialsProvider = () => ProvidedAuthInput | PromiseLike<ProvidedAuthInput>;
 
-/** How a session authenticates: the core's `Auth`, or a credentials provider as a function. */
-export type PromiseAuth = Auth | CredentialsProvider;
+/**
+ * How a session authenticates: credentials, which it signs in with again whenever it must; an
+ * access token, as a string; a credentials provider as a function; or the core's `Auth`.
+ */
+export type PromiseAuth = CredentialsInput | AccessTokenInput | CredentialsProvider | Auth;
 
-/** The options of a session, with `auth` as the facade takes it. */
-export interface PromiseSessionOptions extends Omit<SessionOptions, "auth"> {
-    readonly auth?: PromiseAuth;
+/** The options of a session, with each name a string and `auth` as the facade takes it. */
+export interface PromiseSessionOptions
+    extends Omit<SessionOptions, "auth" | "namespace" | "database"> {
+    readonly namespace?: NameInput<Namespace> | undefined;
+    readonly database?: NameInput<Database> | undefined;
+    readonly auth?: PromiseAuth | undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -525,10 +538,7 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
     readonly usingChanges: (options?: CallOptions) => SurrealIterable<Using, never>;
     /** True once the session was detached: its calls are refused from then on. */
     readonly closed: (options?: CallOptions) => SurrealPromise<boolean, never>;
-    readonly use: (
-        target: { readonly namespace?: Namespace; readonly database?: Database },
-        options?: CallOptions,
-    ) => SurrealPromise<void, CallFailure>;
+    readonly use: (target: UsingInput, options?: CallOptions) => SurrealPromise<void, CallFailure>;
     readonly set: (
         name: string,
         value: unknown,
@@ -536,20 +546,20 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
     ) => SurrealPromise<void, CallFailure>;
     readonly unset: (name: string, options?: CallOptions) => SurrealPromise<void, CallFailure>;
     readonly signin: (
-        credentials: Credentials,
+        credentials: CredentialsInput,
         options?: CallOptions,
     ) => SurrealPromise<Tokens, SignInFailure>;
     readonly signup: (
-        credentials: Credentials,
+        credentials: CredentialsInput,
         options?: CallOptions,
     ) => SurrealPromise<Tokens, SignInFailure>;
     readonly authenticate: (
-        token: AccessToken,
+        token: AccessTokenInput,
         options?: CallOptions,
     ) => SurrealPromise<void, SignInFailure>;
     /** Exchanges a refresh token for new tokens: 2.2.2's `authenticate(tokens)`. SurrealDB 3.0 or later. */
     readonly refresh: (
-        tokens: RefreshableTokens,
+        tokens: RefreshableTokensInput,
         options?: CallOptions,
     ) => SurrealPromise<Tokens, SignInFailure | SurrealUnsupportedFeatureError>;
     readonly invalidate: (options?: CallOptions) => SurrealPromise<void, CallFailure>;
@@ -557,7 +567,7 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
     readonly reset: (options?: CallOptions) => SurrealPromise<void, CallFailure>;
     /** Revokes a refresh token, the session's own when no tokens are given. SurrealDB 3.0 or later. */
     readonly revoke: (
-        tokens?: Tokens,
+        tokens?: TokensInput,
         options?: CallOptions,
     ) => SurrealPromise<void, CallFailure | SurrealUnsupportedFeatureError>;
     /** Runs PostgreSQL text on this session. SurrealDB 4.0 or later. */
@@ -611,7 +621,7 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
         S,
         Capability.Live,
         "live",
-        LiveForms<S, LiveOfFields, LiveOfOptions, LiveQueryId>
+        LiveForms<S, LiveOfFields, LiveOfOptions, LiveQueryIdInput>
     >;
 }
 

@@ -218,6 +218,7 @@ A name written `effect.Module` is a module imported from the barrel, which only 
 - `Schedule.Schedule`
 - `Schedule.exponential`
 - `Schedule.forever`
+- `Schedule.isSchedule`
 - `Schedule.jittered`
 - `Schedule.modifyDelay`
 - `Schedule.recurs`
