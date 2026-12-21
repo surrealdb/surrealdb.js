@@ -11,7 +11,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Connection, Request, TransactionId, UserCallOptions } from "@surrealdb/connection";
 import fc from "fast-check";
+import { Driver, options, query } from "./drive.ts";
 import { callsProperty, type Resending, type WithMachine } from "./property.ts";
 import { type WithConnection, wholeProperty } from "./whole-property.ts";
 
@@ -276,6 +278,83 @@ describe("the property of the whole connection refuses a connection that breaks 
     for (const { breaks, from, to, file } of connectionCases) {
         test(`a connection where ${breaks} fails`, async () => {
             expect(wholeRefused(await connectionMutant(from, to, file))).toBe(true);
+        });
+    }
+});
+
+/**
+ * How many times a connection made to resend writes a call whose socket drops after its write:
+ * once when the call is never written again, twice when it is.
+ */
+const writesOf = (
+    withConnection: WithConnection,
+    request: Request,
+    callOptions?: UserCallOptions,
+): number =>
+    withConnection(
+        { ...options(), resendPending: true },
+        <Owner>(connection: Connection<Owner>) => {
+            const driver = new Driver(connection);
+            driver.connect();
+            const made = connection.register("user", request, callOptions);
+            if (!made.accepted) throw new Error("refused");
+            driver.flush();
+            driver.drop();
+            driver.connect();
+            return driver.sent.filter((frame) => frame.id === String(made.id)).length;
+        },
+    );
+
+// type assertion: a transaction's id as the server's answer to `begin` makes one, for a frame
+const transaction = "018f0b50-6a2d-7000-8000-0000000000bb" as TransactionId;
+
+const resendCases: ReadonlyArray<{
+    readonly breaks: string;
+    readonly from: string;
+    readonly to: string;
+    readonly request: Request;
+    readonly callOptions?: UserCallOptions;
+}> = [
+    {
+        breaks: "a call with a compensation is written again",
+        from: "once: input.write.streamed || compensations.has(ticket.id),",
+        to: "once: input.write.streamed,",
+        request: query,
+        callOptions: { compensate: () => ({ method: "query", params: ["KILL $id"] }) },
+    },
+    {
+        breaks: "a streamed query is written again",
+        from: "once: input.write.streamed || compensations.has(ticket.id),",
+        to: "once: compensations.has(ticket.id),",
+        request: query,
+        callOptions: { stream: { requested: true, inTransaction: false, configured: true } },
+    },
+    {
+        breaks: "a call of a transaction is written again",
+        from: "request.txn === undefined && ",
+        to: "",
+        request: { method: "query", params: ["RETURN 1"], txn: transaction },
+    },
+    {
+        breaks: "a refresh is written again after the restore may have spent its token",
+        from: '"refresh",',
+        to: "",
+        request: { method: "refresh", params: [{ refresh: "a.refresh.token" }] },
+    },
+];
+
+describe("the resend tests refuse a connection that writes again what it must not", () => {
+    test("the connection as it is writes a plain query again, and none of these", async () => {
+        const original = await connectionMutant("", "");
+        expect(writesOf(original, query)).toBe(2);
+        for (const { request, callOptions } of resendCases) {
+            expect(writesOf(original, request, callOptions)).toBe(1);
+        }
+    });
+
+    for (const { breaks, from, to, request, callOptions } of resendCases) {
+        test(`a connection where ${breaks} fails`, async () => {
+            expect(writesOf(await connectionMutant(from, to), request, callOptions)).toBe(2);
         });
     }
 });

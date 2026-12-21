@@ -223,10 +223,12 @@ export interface WebSocketOptions {
      * Write a call again on the next socket when the socket it was written to dropped before its
      * answer. `false` by default: it fails with `SurrealCallTerminatedError` (decision 17). With
      * `true`, the call waits for the reconnect, behind the restore of its session, and is written
-     * again in its order, so the server may carry it out twice. A call of a transaction, one that
-     * attaches or detaches a session, and a streamed query still fail: what they act on ended
-     * with the socket. One that is written again and is then withheld, or cannot be framed for
-     * the new socket, also fails with `SurrealCallTerminatedError`.
+     * again in its order, so the server may carry it out twice. These still fail: a call of a
+     * transaction, one that attaches or detaches a session, a live query's registration, and a
+     * streamed query, since what they made ended with the socket; and a sign-in, sign-up,
+     * `authenticate`, `refresh`, `invalidate` or `revoke`, since the restore authenticates the
+     * session from what it last had. One that is written again and is then withheld, or cannot be
+     * framed for the new socket, also fails with `SurrealCallTerminatedError`.
      */
     readonly resendPending?: boolean;
     /**

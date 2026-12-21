@@ -239,7 +239,8 @@ export interface ReconnectOptions {
      * Write a call again after reconnecting when the connection dropped after the call was written
      * and before its answer. `false` by default: such a call fails with
      * `SurrealCallTerminatedError`. With `true` the server may carry a call out twice. A call of a
-     * transaction and a streamed query still fail. The WebSocket transport's `resendPending`.
+     * transaction, a live query's registration, a streamed query and a call that authenticates
+     * still fail. The WebSocket transport's `resendPending`.
      */
     readonly resendPending?: boolean | undefined;
 }

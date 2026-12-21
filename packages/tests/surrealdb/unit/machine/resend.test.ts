@@ -105,7 +105,7 @@ describe("resendPending: a written call is written again after the socket drops"
     );
 
     test(
-        "a call of a transaction, or that attaches or detaches a session, is terminated",
+        "a call of a transaction, of a session's life, or that authenticates, is terminated",
         resending((driver) => {
             const kinds: ReadonlyArray<Request> = [
                 { method: "begin" },
@@ -114,6 +114,12 @@ describe("resendPending: a written call is written again after the socket drops"
                 { method: "query", params: ["RETURN 1"], txn: transaction },
                 { method: "attach" },
                 { method: "detach" },
+                { method: "signin", params: [{ user: "root", pass: "root" }] },
+                { method: "signup", params: [{ access: "user" }] },
+                { method: "authenticate", params: ["a.token"] },
+                { method: "refresh", params: [{ refresh: "a.refresh.token" }] },
+                { method: "invalidate" },
+                { method: "revoke", params: [{ refresh: "a.refresh.token" }] },
             ];
             const ids = kinds.map((request) => driver.call(request));
             driver.drop();
@@ -135,6 +141,41 @@ describe("resendPending: a written call is written again after the socket drops"
             expect(driver.outcomes.get(id)).toEqual(terminated("disconnected"));
             driver.connect();
             expect(framesOf(driver, id)).toHaveLength(1);
+        }),
+    );
+
+    test(
+        "a call with a compensation is terminated: what it made ended with its socket",
+        resending((driver) => {
+            const made = driver.connection.register("user", query, {
+                compensate: () => ({ method: "query", params: ["KILL $id"] }),
+            });
+            if (!made.accepted) throw new Error("refused");
+            driver.flush();
+            driver.drop();
+            expect(driver.outcomes.get(made.id)).toEqual(terminated("disconnected"));
+            driver.connect();
+            expect(framesOf(driver, made.id)).toHaveLength(1);
+        }),
+    );
+
+    test(
+        "a session's selection and variables are written again, after the restore",
+        resending((driver) => {
+            const use = driver.call({ method: "use", params: ["app", "main"] });
+            const set = driver.call({ method: "let", params: ["x", 1] });
+            driver.drop();
+            const second = driver.connect();
+            expect(
+                framesOf(driver, use)
+                    .map((frame) => frame.generation)
+                    .at(-1),
+            ).toBe(second);
+            expect(
+                framesOf(driver, set)
+                    .map((frame) => frame.generation)
+                    .at(-1),
+            ).toBe(second);
         }),
     );
 

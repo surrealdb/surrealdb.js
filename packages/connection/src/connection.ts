@@ -99,16 +99,34 @@ export interface ConnectionOptions {
     /**
      * Write a user call again on the next ready socket when the socket it was written to ended
      * before its answer (`MachineOptions`). `false` by default: it is terminated as sent. The
-     * server may carry out a call written again twice. A call of a transaction (`begin`,
-     * `commit`, `cancel`, or one that names a transaction), one that attaches or detaches a
-     * session, and a streamed query are never written again: the transaction or the stream ended
-     * with the socket, and the restore of the next socket attaches what is to be attached.
+     * server may carry out a call written again twice. These are never written again: a call of a
+     * transaction (`begin`, `commit`, `cancel`, or one that names a transaction), and one that
+     * attaches or detaches a session, since what they act on ended with the socket; a call that
+     * signs in, signs up, authenticates, refreshes, invalidates or revokes, since the restore of
+     * the next socket authenticates it from what the session last had, and a token one carries
+     * may be spent by then; a streamed query, whose reader may hold part of its answer; and a
+     * call with a `compensate`, which made something on its socket.
      */
     readonly resendPending?: boolean;
 }
 
-/** The methods whose call is never written again: what they act on ended with the socket. */
-const neverResent: ReadonlySet<string> = new Set(["begin", "commit", "cancel", "attach", "detach"]);
+/**
+ * The methods whose call is never written again: what they act on ended with the socket, or the
+ * restore of the next socket authenticates the session in their place.
+ */
+const neverResent: ReadonlySet<string> = new Set([
+    "begin",
+    "commit",
+    "cancel",
+    "attach",
+    "detach",
+    "signin",
+    "signup",
+    "authenticate",
+    "refresh",
+    "invalidate",
+    "revoke",
+]);
 
 /** Whether a user call may be written again on the next socket (`resendPending`). */
 const resendable = (request: Request): boolean =>
@@ -766,7 +784,9 @@ export const makeConnection = <Owner>(options: ConnectionOptions): Connection<Ow
             kind: "send-attempted",
             ticket,
             threw: input.threw,
-            once: input.write.streamed,
+            // A stream's reader may hold part of its answer, and a compensated call made
+            // something on its socket: neither is written again.
+            once: input.write.streamed || compensations.has(ticket.id),
         });
         if (!step.accepted) return ignored(step.ignored);
         pending = undefined;

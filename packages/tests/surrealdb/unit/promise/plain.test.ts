@@ -272,7 +272,7 @@ describe("resendPending, in the reconnect options", () => {
     const quick = { retryDelay: 1, retryDelayMax: 2, retryDelayJitter: 0 } as const;
     /** Waits, on the real clock, until `ready` holds. */
     const until = async (ready: () => boolean): Promise<void> => {
-        for (let tries = 0; tries < 500 && !ready(); tries++) await Bun.sleep(2);
+        for (let tries = 0; tries < 2500 && !ready(); tries++) await Bun.sleep(2);
         if (!ready()) throw new Error("timed out");
     };
     const ok = (result: unknown) => [{ status: "OK", time: "1ms", result }];

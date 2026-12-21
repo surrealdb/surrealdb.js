@@ -1,6 +1,6 @@
 parity-proofs	1	1ff743084216d1cdec496c84071b82f87e5189b9
 file	1	node_modules/@surrealdb/cbor/dist/index.mjs	c9c2181b32662e9d1e2af32fbcb1d5e8e09297381f438fd83553bfea531e8716
-file	2	packages/connection/src/connection.ts	1ac40a2b3bb728a6b1f437ba8275627cb9f7271455af2f841d2665e604555ee4
+file	2	packages/connection/src/connection.ts	fb6e8f94a7d50a3b9fbd5d3fee34b5a0d7980e3055ae1739efd46b13106fa4c5
 file	3	packages/connection/src/server-errors.ts	aa6deaa28d7614d91a4bb4c49e7bb67f4c0faab0f89ae34cfae6ab57c7df719e
 file	4	packages/connection/src/streams.ts	347d123109c9078df981ec50e6cd9feea6ff19352b82b15ff0d5dbe21687f9e5
 file	5	packages/memory/src/client.ts	0428d202895ffa2aed4434b9e95b3513cb161ad799ae98f7b6a43b37f58cc638
@@ -60,7 +60,7 @@ file	58	packages/sdk/src/promise/run.ts	cc9fdd1b604deb94bd76263eff71cc3e33880e75
 file	59	packages/sdk/src/statements.ts	5aa31b78aa12adc287cbbabc7410fcee792946285ed1872bc6ef3d249c1f34ee
 file	60	packages/sdk/src/transport/Http.ts	4aa3d0b0213950bcfd86c2c3037256378001b2519933c56eeef1431944c4de46
 file	61	packages/sdk/src/transport/Transport.ts	78d95c59afcf95797f868bf3b5699ee248f6ee3d8f6bf498a04dc25cce74d454
-file	62	packages/sdk/src/transport/WebSocket.ts	8470b877063fdd9e81183afc29f3c83b5171a30a827b582ae88bad17931dd665
+file	62	packages/sdk/src/transport/WebSocket.ts	adc41443c38af3d936bec76367303d6cd1bb5282ce55a1550b23534e640bb8ce
 file	63	packages/sqon/src/codec/cbor/codec.ts	8f25d3ed70254c0bfff45bd539fc606cd29e307538fe174361fb98d630017ba6
 file	64	packages/sqon/src/codec/cbor/decode.ts	1ec65894216d031aacf8bdeac492d9146c093e791a2e54768640543b2fa13884
 file	65	packages/sqon/src/codec/flatbuffer/codec.ts	d25e7c9ce3aaaf087b392160423489381fc236310ec232fe5299b303dd4919e5
