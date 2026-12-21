@@ -4,10 +4,10 @@
 
 3.0 has two ways in. Both run the same client:
 
-- **The Effect API** (`surrealdb`). Every operation returns an `Effect` or a `Stream`, the client is a service, and you connect by building a layer.
-- **The Promise facade** (`surrealdb/promise`). The same operations return native Promises and async iterables. Each Promise's type names the errors it can reject with. A rejection is the same error instance the core fails with, so `instanceof` and `_tag` both work.
+- **The Effect API** (`@surrealdb/effect`). Every operation returns an `Effect` or a `Stream`, the client is a service, and you connect by building a layer.
+- **The Promise facade** (`surrealdb`, which re-exports `@surrealdb/effect/promise`). The same operations return native Promises and async iterables. Each Promise's type names the errors it can reject with. A rejection is the same error instance the core fails with, so `instanceof` and `_tag` both work.
 
-The entries are `surrealdb` and `surrealdb/promise`, alongside `surrealdb/schema` and `surrealdb/testing`. The 2.x API is gone. The examples are fragments for the matching API. See `packages/tests/surrealdb/typecheck/promise/migrating.ts` for imports, schema definitions and the surrounding functions. Run each Effect with a matching layer and close each Promise client after awaiting its last operation.
+The packages are `@surrealdb/effect`, with the entries `@surrealdb/effect`, `@surrealdb/effect/promise`, `@surrealdb/effect/schema` and `@surrealdb/effect/testing`, and `surrealdb`, which holds only the Promise entry. Install `surrealdb` for the Promise API, or `@surrealdb/effect` for the Effect API. The 2.x API is gone. The examples are fragments for the matching API. See `packages/tests/surrealdb/typecheck/promise/migrating.ts` for imports, schema definitions and the surrounding functions. Run each Effect with a matching layer and close each Promise client after awaiting its last operation.
 
 This guide maps every 2.x call in [`v3/PARITY.md`](v3/PARITY.md): each function, method and option, and each type. The test files have their rows there. `bun run v3:migrating` fails when a row of `v3/PARITY.md` has no line here.
 
@@ -276,7 +276,7 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 | --- | --- | --- | --- |
 | `then`, `catch`, `finally`, `Symbol.species`, `Symbol.toStringTag` | `DispatchedPromise` | Removed: an operation returns an `Effect` (decision 9) | The method returns a native Promise |
 | `as` | every builder but `ManagedLive` | Removed on purpose (decision 30): a call runs as its session. Another identity is another session (`newSession` or `fork`, then `signin`), or over HTTP a client of its own with that identity's `auth` | The same |
-| `json` | every builder that has it | `jsonify(answer)`, re-exported by `surrealdb` | The same |
+| `json` | every builder that has it | `jsonify(answer)`, re-exported by `@surrealdb/effect` | The same |
 | `signal` | every builder but `ManagedLive` | Interruption | `{ signal }` |
 | `requestTimeout`, `timeout` | `requestTimeout` on every builder but `ManagedLive`; `timeout` on the record builders | `timeout`, SurrealQL's `TIMEOUT`, is `serverTimeout`, a `Duration`, in the options of each record operation. A longer limit, or none, for some calls is `Surreal.withRequestTimeout(limit)` around them (decision 19); `Effect.timeout` can only shorten | `{ requestTimeout }` and `{ timeout }`, and `serverTimeout` in the options |
 | `retry` | `Create`, `Delete`, `Insert`, `Relate`, `Run`, `Update`, `Upsert`, `Query` | `Effect.retry` around the call. A written call is never sent again by the SDK (decision 17) | A loop of the caller's own |
@@ -357,7 +357,7 @@ Use `db.run("string::len", ["hello"])` on a client or session. It sends the nati
 
 **Breaking change.** Remove `tx.run` from interactive transactions. A native function can run outside the server transaction even when given its ID. Both the Effect and Promise APIs now reject that call. An older JavaScript caller gets `SurrealUsageError` with `function-in-transaction` before the SDK sends anything.
 
-Keep transactional work explicit. Import `surql` from `surrealdb` and use the transaction's query method. Bind the argument and keep the function name in the authored text.
+Keep transactional work explicit. Import `surql` from `@surrealdb/effect` and use the transaction's query method. Bind the argument and keep the function name in the authored text.
 
 ```ts
 // Effect
@@ -577,7 +577,7 @@ resembles an expiry error.
 
 The new `Float` value lets a binding request the database float `2f` with `new Float(2)`. A plain `2` remains an integer. CBOR decoding still returns primitive numbers by default. Opting into `preserveIntegralFloats` changes the decoded shape. Update each result schema before enabling it. Consumers expecting primitive numbers, including generated Kit rc.7 schemas and the corresponding ORM fields, should keep the default until they accept wrapped values. Plain JSON cannot preserve the integer/float distinction.
 
-The value classes and the codecs come from `@surrealdb/sqon`, and the core re-exports them. The core re-exports every export of sqon (`export *` in `packages/sdk/src/index.ts`). `surrealdb/schema` has a schema for `DateTime`, `Decimal`, `Duration`, `FileRef`, the geometries, `Range`, `RecordId`, `RecordIdRange`, `StringRecordId`, `Table`, `Uuid` and the sized numbers.
+The value classes and the codecs come from `@surrealdb/sqon`, and the core re-exports them. The core re-exports every export of sqon (`export *` in `packages/sdk/src/index.ts`). `@surrealdb/effect/schema` has a schema for `DateTime`, `Decimal`, `Duration`, `FileRef`, the geometries, `Range`, `RecordId`, `RecordIdRange`, `StringRecordId`, `Table`, `Uuid` and the sized numbers.
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
@@ -628,31 +628,31 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `Bound` | Re-exported from `@surrealdb/sqon` | done |
 | `BigDecimal` | Re-exported from `@surrealdb/sqon` | done |
 | `Future` | Re-exported from `@surrealdb/sqon` | done |
-| `Geometry` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometrySchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryCollection` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryCollectionSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryLine` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryLineSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryMultiLine` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryMultiLineSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryMultiPoint` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryMultiPointSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryMultiPolygon` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryMultiPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryPoint` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryPointSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
-| `GeometryPolygon` | Re-exported from `@surrealdb/sqon` by `surrealdb`; `surrealdb/schema` has `GeometryPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `Geometry` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometrySchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryCollection` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryCollectionSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryLine` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryLineSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryMultiLine` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryMultiLineSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryMultiPoint` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryMultiPointSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryMultiPolygon` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryMultiPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryPoint` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryPointSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
+| `GeometryPolygon` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; `@surrealdb/effect/schema` has `GeometryPolygonSchema`, round-tripped over the protocol's vectors in `unit/client/schema-values.test.ts` | done |
 | `Interval` | Re-exported from `@surrealdb/sqon` | done |
 | `IntervalParts` | Re-exported from `@surrealdb/sqon` | done |
 | `PlainDate` | Re-exported from `@surrealdb/sqon` | done |
 | `PlainTime` | Re-exported from `@surrealdb/sqon` | done |
-| `RecordIdValue` | Re-exported from `@surrealdb/sqon` by `surrealdb`, as a type | done |
+| `RecordIdValue` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`, as a type | done |
 | `Regex` | Re-exported from `@surrealdb/sqon` | done |
-| `F16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `F32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `I8` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `I16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `I32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `F16` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `F32` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `I8` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `I16` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `I32` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `SizedNumber` | Re-exported from `@surrealdb/sqon` | done |
 | `SizedNumberKind` | Re-exported from `@surrealdb/sqon` | done |
-| `U8` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `U16` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `U32` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
-| `U64` | Re-exported from `@surrealdb/sqon` by `surrealdb`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `U8` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `U16` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `U32` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
+| `U64` | Re-exported from `@surrealdb/sqon` by `@surrealdb/effect`; its value round-trips over the protocol's vectors in `unit/values/vectors.test.ts` | done |
 | `Timestamp` | Re-exported from `@surrealdb/sqon` | done |
 | `TimestampTuple` | Re-exported from `@surrealdb/sqon` | done |
 | `Value` | Re-exported from `@surrealdb/sqon` | done |

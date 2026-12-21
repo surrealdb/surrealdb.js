@@ -33,7 +33,7 @@ const root = resolve(import.meta.dir, "../../../../..");
 
 /** The packages installed from this repository's builds, by name, from their directories. */
 const built = {
-    surrealdb: "packages/sdk",
+    "@surrealdb/effect": "packages/sdk",
     "@surrealdb/node": "packages/node",
     "@surrealdb/wasm": "packages/wasm",
 } as const;

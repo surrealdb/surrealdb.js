@@ -55,12 +55,13 @@ View the SDK documentation [here](https://surrealdb.com/docs/sdk/javascript).
 
 ## Packages
 
-The registry links identify the upstream packages. Use the fork refs below to run these examples. Install engine and utility packages only as needed.
+Install the client you want, and the engine and utility packages only as needed. `surrealdb` is the Promise client. `@surrealdb/effect` is the Effect client that `surrealdb` runs on.
 
 | Package | npm | Description | Readme |
 | --- | --- | --- | --- |
-| **`surrealdb`** | [`surrealdb`](https://www.npmjs.com/package/surrealdb) | Official database client - connect, query, live subscriptions, sessions | [Read more](./packages/sdk/README.md) |
-| **`@surrealdb/connection`** | not published on its own | The connection machine the client runs; bundled into `surrealdb` | |
+| **`surrealdb`** | [`surrealdb`](https://www.npmjs.com/package/surrealdb) | Official database client with a Promise API - connect, query, live subscriptions, sessions | [Read more](./packages/surrealdb/README.md) |
+| **`@surrealdb/effect`** | [`@surrealdb/effect`](https://www.npmjs.com/package/@surrealdb/effect) | The same client with an Effect API: services, layers, typed errors and Streams | [Read more](./packages/sdk/README.md) |
+| **`@surrealdb/connection`** | not published on its own | The connection machine the client runs; bundled into `@surrealdb/effect` | |
 | **`@surrealdb/sqon`** | [`@surrealdb/sqon`](https://www.npmjs.com/package/@surrealdb/sqon) | Value types, CBOR/JSON codecs, and core utilities (re-exported by `surrealdb`) | [Read more](./packages/sqon/README.md) |
 | **`@surrealdb/wasm`** | [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) | Embedded SurrealDB engine for browsers (`mem://`, `indxdb://`) | [Read more](./packages/wasm/README.md) |
 | **`@surrealdb/node`** | [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) | Embedded SurrealDB engine for Node.js, Bun, and Deno | [Read more](./packages/node/README.md) |
@@ -76,28 +77,25 @@ from SurrealKit rc.11.
 
 ### Quick start
 
-This fork distributes the alpha as a Git package. Install one copy of
-the SDK and its peers. For the alpha.15 release, use the built package.
+Install the Promise client, or the Effect client with `effect` and TypeScript.
 
 ```sh
-bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15 effect@4.1.7 typescript@7.0.2
+bun add surrealdb
+bun add @surrealdb/effect effect
 ```
 
-For pnpm or Bun, the package.json dependency for `surrealdb` is
-`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15"`. The
-`v3-effect-alpha.15` tag instead holds the entire source workspace.
 Reusing a Promise `queryRows` iterable starts another query. Keep the
 first result if you need to inspect it twice. For authentication
 failures, `serverError` on a mapped `SurrealAuthenticationError` gives
 access to the original typed refusal when present.
 
-The client has two ways in, which run the same client.
+The two packages run the same client.
 
-**The Effect API** (`surrealdb`): every operation returns an `Effect` or a `Stream`, and the client is a service you get by providing a layer.
+**The Effect API** (`@surrealdb/effect`): every operation returns an `Effect` or a `Stream`, and the client is a service you get by providing a layer.
 
 ```ts
 import * as Effect from "effect/Effect";
-import { Surreal } from "surrealdb";
+import { Surreal } from "@surrealdb/effect";
 
 const program = Effect.gen(function* () {
     const db = yield* Surreal;
@@ -111,19 +109,19 @@ await Effect.runPromise(
 
 `Surreal.layerConfig` builds the same layer from Effect `Config`: the address, the namespace, the database and a system user, its password read with `Config.Redacted`, the transport chosen by the address's scheme.
 
-**The Promise facade** (`surrealdb/promise`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
+**The Promise API** (`surrealdb`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
 
 ```ts
-import { SurrealClient } from "surrealdb/promise";
+import { SurrealClient } from "surrealdb";
 
 const db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc");
 console.log(await db.query("RETURN 1"));
 await db.close();
 ```
 
-The package has four entries: `surrealdb`, `surrealdb/schema` (Effect Schema decoders), `surrealdb/promise` and `surrealdb/testing` (a test transport).
+`@surrealdb/effect` has four entries: `@surrealdb/effect`, `@surrealdb/effect/schema` (Effect Schema decoders), `@surrealdb/effect/promise` and `@surrealdb/effect/testing` (a test transport). `surrealdb` re-exports `@surrealdb/effect/promise`.
 
-For installation options, connection setup, query examples, live queries, embedded engines, and TypeScript notes, see the [**`surrealdb` package readme**](./packages/sdk/README.md).
+For installation options, connection setup, query examples, live queries, embedded engines, and TypeScript notes, see the [**`@surrealdb/effect` package readme**](./packages/sdk/README.md).
 
 ### Choosing the embedded engine version
 
@@ -133,9 +131,9 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15",
+        "@surrealdb/effect": "^3.0.0-0",
         "effect": "4.1.7",
-        "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
+        "@surrealdb/node": "^4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases
         "@surrealdb/node-native": "4.0.0"
     }
