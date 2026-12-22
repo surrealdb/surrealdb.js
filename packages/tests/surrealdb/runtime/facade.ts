@@ -106,7 +106,8 @@ export const facadeChecks = async (
             signal: AbortSignal.timeout(5_000),
         });
         try {
-            const created = db.query("CREATE promise_watched:1 SET n = 1");
+            // A builder sends its call when it is first awaited: `then` starts it now.
+            const created = db.query("CREATE promise_watched:1 SET n = 1").then((done) => done);
             for await (const event of live) {
                 await created;
                 if (event.action !== "CREATE") throw new Error(`saw ${event.action}`);
@@ -131,7 +132,8 @@ export const facadeChecks = async (
     });
     await check("interruption", async () => {
         const controller = new AbortController();
-        const slow = db.query("SLEEP 2s", { signal: controller.signal });
+        // `then` starts the call now, so the abort reaches a call in flight.
+        const slow = db.query("SLEEP 2s", { signal: controller.signal }).then((done) => done);
         controller.abort(new Error("stopped by the caller"));
         try {
             await slow;
@@ -226,7 +228,8 @@ export const facadeHttpChecks = async (
     });
     await check("interruption", async () => {
         const controller = new AbortController();
-        const slow = db.query("SLEEP 2s", { signal: controller.signal });
+        // `then` starts the call now, so the abort reaches a call in flight.
+        const slow = db.query("SLEEP 2s", { signal: controller.signal }).then((done) => done);
         controller.abort(new Error("stopped by the caller"));
         try {
             await slow;
