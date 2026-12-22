@@ -610,7 +610,7 @@ jobs:
           group_suite: true
           skip_success_summary: true
 
-  # v3/GOAL.md, check 9: a pnpm project with default settings installs surrealdb from this
+  # v3/GOAL.md, check 9: a pnpm project with default settings installs @surrealdb/effect from this
   # commit of this repository on GitHub, builds it, and imports it under Node 22.19 from an ES
   # module and a CommonJS file. Only on a push: the commit must be fetchable from GitHub.
   link:

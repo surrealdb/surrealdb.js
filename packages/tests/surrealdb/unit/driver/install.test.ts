@@ -103,21 +103,21 @@ describe("v3:link", () => {
         });
         expect(consumerManifest(address, "4.1.7").dependencies).toEqual({
             effect: "4.1.7",
-            surrealdb: address,
+            "@surrealdb/effect": address,
         });
     });
 
     test("allows a GitHub install under the key pnpm gives its codeload tarball", () => {
         expect(consumerWorkspace(addressOf("github:owner/repo", "abc123"))).toBe(
-            "allowBuilds:\n  'surrealdb@https://codeload.github.com/owner/repo/tar.gz/abc123#path:/packages/sdk': true\n",
+            "allowBuilds:\n  '@surrealdb/effect@https://codeload.github.com/owner/repo/tar.gz/abc123#path:/packages/sdk': true\n",
         );
     });
 
     test("allows that package's build and changes no other setting", () => {
         expect(consumerWorkspace(address)).toBe(
-            "allowBuilds:\n  'surrealdb@git+file:///repo#abc123&path:/packages/sdk': true\n",
+            "allowBuilds:\n  '@surrealdb/effect@git+file:///repo#abc123&path:/packages/sdk': true\n",
         );
-        expect(consumerWorkspace("it's")).toContain("'surrealdb@it''s'");
+        expect(consumerWorkspace("it's")).toContain("'@surrealdb/effect@it''s'");
     });
 
     test("passes a check only when the probe printed it true", () => {

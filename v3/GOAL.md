@@ -22,7 +22,7 @@ Each line is a command or a file that anyone can check. The driver ticks the led
 | 6 | `bun run test`, `bun run test:wasm` and `bun run test:node` pass on the ported suites, on every server version CI lists |
 | 7 | `bun run test:conformance` passes on WebSocket and HTTP through a 3.0 driver in this repository |
 | 8 | `v3/PARITY.md` has no row marked `todo` |
-| 9 | `bun run v3:link` passes: a pnpm project with default settings installs `surrealdb` from this branch and imports it under Node 22.19, from both an ES module and a CommonJS file |
+| 9 | `bun run v3:link` passes: a pnpm project with default settings installs `@surrealdb/effect` from this branch and imports it under Node 22.19, from both an ES module and a CommonJS file |
 | 10 | `bun run v3:size` writes `v3/SIZE.md`: gzipped size of a minimal WebSocket client, the same with a schema, and the Promise facade, each beside 2.2.2 |
 | 11 | The suites in check 6 run on Node 22.19, Bun and Chromium, and a smoke test runs on Cloudflare's `workerd`. React Native and Deno are recorded in `v3/PARITY.md` as tested or not tested |
 | 12 | `MIGRATING.md` maps every 2.x call in `v3/PARITY.md` to its 3.0 form |

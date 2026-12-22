@@ -1,7 +1,10 @@
 /**
- * `bun run v3:link`: a pnpm project with default settings installs `surrealdb` from a commit of
- * this repository and imports it, from an ES module and from a CommonJS file (decisions 3, 5 and
- * 7; `v3/GOAL.md`, check 9).
+ * `bun run v3:link`: a pnpm project with default settings installs `@surrealdb/effect`, the client
+ * in `packages/sdk`, from a commit of this repository and imports it, from an ES module and from a
+ * CommonJS file (decisions 3, 5 and 7; `v3/GOAL.md`, check 9). The `surrealdb` package, in
+ * `packages/surrealdb`, names the client as `workspace:^`, which only a publish resolves, so a git
+ * install of it is not checked here; it re-exports the client's `./promise` entry, which this
+ * check type-checks.
  *
  * By default it installs the commit at `HEAD` from this checkout, through a `git+file:` address:
  * pnpm fetches it as it fetches a branch, runs the package's `prepare` script and builds it. With
@@ -12,12 +15,12 @@
  * through `fnm exec --using=<version>`; without it, the `node` on the path is used. Check 9 is
  * `bun run v3:link --remote --ref "$(git rev-parse origin/v3-effect)" --node 22.19.0`.
  *
- * The project has nothing but its two dependencies, `surrealdb` and the application's own
+ * The project has nothing but its two dependencies, `@surrealdb/effect` and the application's own
  * `effect`, and the one setting pnpm requires before it runs a git dependency's build:
  * `allowBuilds`. Everything else is pnpm's default, `blockExoticSubdeps` included.
  *
  * It checks that both files load the client, that `require` gives the same class as `import`,
- * and that `surrealdb` and the application resolve one copy of `effect`. It then type-checks one
+ * and that `@surrealdb/effect` and the application resolve one copy of `effect`. It then type-checks one
  * file for each entry, each on its own, with TypeScript 5.9, the consumer's floor of
  * decision 7, strict and with `skipLibCheck` off, so that every declaration the package ships,
  * and every package those declarations import, is read. It prints
@@ -33,6 +36,9 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dir, "..");
 const fork = "benpsnyder/surrealdb.js";
 
+/** The package the check installs, by its name. */
+export const sdkPackage = "@surrealdb/effect";
+
 /** The `github:` source of a repository, `owner/name`. */
 export const githubSource = (repository: string): string => `github:${repository}`;
 
@@ -45,7 +51,7 @@ export const consumerManifest = (address: string, effect: string) => ({
     name: "surrealdb-link-check",
     private: true,
     type: "module",
-    dependencies: { effect, surrealdb: address },
+    dependencies: { effect, [sdkPackage]: address },
     devDependencies: { typescript: "~5.9.0" },
 });
 
@@ -83,9 +89,9 @@ export const typesConfig = (file: string) => ({
  */
 export const allowBuildsKey = (address: string): string => {
     const github = /^github:([^/#]+)\/([^#]+)#([^&]+)&path:(.+)$/.exec(address);
-    if (github === null) return `surrealdb@${address}`;
+    if (github === null) return `${sdkPackage}@${address}`;
     const [, owner, repository, commit, path] = github;
-    return `surrealdb@https://codeload.github.com/${owner}/${repository}/tar.gz/${commit}#path:${path}`;
+    return `${sdkPackage}@https://codeload.github.com/${owner}/${repository}/tar.gz/${commit}#path:${path}`;
 };
 
 /** The consumer's workspace file: the one setting a git dependency's build needs. */
