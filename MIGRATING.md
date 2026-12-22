@@ -21,7 +21,7 @@ The 3.0 alphas were installed from git and never published to npm. 3.0 keeps no 
 
 - **The Effect API is `@surrealdb/effect`.** Import from `@surrealdb/effect` where the code imported from `surrealdb`, and from `@surrealdb/effect/schema` and `@surrealdb/effect/testing` where it imported `surrealdb/schema` and `surrealdb/testing`. The package split needs no other edit in an Effect program.
 - **The Promise API is `surrealdb`.** Import `SurrealClient` from `surrealdb` where the code imported `surrealdb/promise`; `RecordId`, `Table`, `surql` and the other values come from the same import. A Promise program that builds its own layer with `Surreal.layer` or `Surreal.layerHttp`, runs Effect code through `runEffect` with `Surreal.withSession` or `Surreal.withRequestTimeout`, or calls `versionSupports`, imports those from `@surrealdb/effect`. `SurrealClient.connect` takes that layer as before.
-- **The data comes before the options.** `query`, `gql`, `insert` and `relate` take the data as its own argument: see [Data before options in the Promise API](#data-before-options-in-the-promise-api).
+- **The data comes before the options.** `query`, `gql`, `insert` and `relate` take the data as its own argument: see [Data before options in the Promise API](#data-before-options-in-the-promise-api). `create`, `update` and `upsert` have no data argument, so their `content`, `merge`, `replace` and `patch` options need no edit.
 - **A token is a `Secret`.** A token the Promise API gives back is an `AccessToken` or a `RefreshToken`, each a `Secret`, not the core's `Redacted`. Call `reveal(token)` where the code called `Redacted.value(token)`.
 - **A builder is sent when it is awaited.** In the alphas each Promise call was sent when it was made. Now `select`, `create`, `update`, `upsert`, `insert`, `delete`, `relate`, a session's `run` and `query` return a builder, which is sent when it is first awaited or its `then`, `catch` or `finally` is called, as in 2.x. A builder that is never awaited sends nothing: `void db.delete(id)` deletes nothing, while `db.delete(id).catch(report)` sends. Each builder extends `Promise`, so a lint rule for floating promises, such as typescript-eslint's `no-floating-promises`, finds the calls that need an `await`.
 - **Two fixes change what earlier alphas did:** [Session cleanup from alpha.15](#session-cleanup-from-alpha15) and [Early exits in a batch from alpha.14](#early-exits-in-a-batch-from-alpha14).
@@ -391,6 +391,8 @@ In the Promise facade, `RunPromise#args` and `RunPromise#returns` are as in 2.2.
 - `query(text, { signal })` binds `$signal`. Write `query(text, undefined, { signal })`.
 - `insert(table, { content: [...] })` inserts one record with a field named `content`. Write `insert(table, [...])`.
 - `relate(from, edge, to, { content, output })` writes both as fields of the edge. Write `relate(from, edge, to, content, { output })`.
+
+`create`, `update` and `upsert` have no data argument, in 2.x or now. They take the record's data from a chain method, `db.update(id).merge(data)`, as in 2.x, or from the option of the same name, `db.update(id, { merge: data })`, as in the alphas and the Effect API. The options take one of `content`, `merge`, `replace` and `patch`, and the chain of options that write the record has none of the four methods: `db.update(id, { merge: data }).content(other)` does not compile.
 
 The Effect API is unchanged: its data stays `bindings` or `content` in the options.
 

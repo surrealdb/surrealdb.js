@@ -176,6 +176,45 @@ describe("a chain reaches the core as its options do", () => {
         expect(all).toHaveLength(16);
     });
 
+    test("a write's options take the record's data as its chain does", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const id = new RecordId("person", 1);
+        await db.upsert(id).content({ a: 1 });
+        await db.upsert(id, { content: { a: 1 } });
+        await db.upsert(id).patch([{ op: "add", path: "/b", value: 2 }]);
+        await db.upsert(id, { patch: [{ op: "add", path: "/b", value: 2 }] });
+        await db.create(person).patch([{ op: "add", path: "/b", value: 2 }]);
+        await db.create(person, { patch: [{ op: "add", path: "/b", value: 2 }] });
+        await db.update(person).content({ a: 1 });
+        await db.update(person, { content: { a: 1 } });
+        await db.update(id).replace({ a: 1 });
+        await db.update(id, { replace: { a: 1 } });
+        const all = seen(reached);
+        for (let at = 0; at < all.length; at += 2) {
+            expect(all[at]).toEqual(all[at + 1]);
+        }
+        expect(all).toHaveLength(10);
+    });
+
+    test("from JavaScript, a chain's data replaces the data its options gave", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const id = new RecordId("person", 1);
+        // type assertion: a JavaScript program, which no type stops from writing the record twice
+        const untyped = db.update(id, { merge: { a: 1 } }) as unknown as {
+            content(content: unknown): PromiseLike<unknown>;
+        };
+        await untyped.content({ b: 2 });
+        const [written] = seen(reached);
+        expect(written?.name).toBe("update");
+        const options = written?.args[1];
+        expect(options).toEqual({ content: { b: 2 } });
+        expect(Object.entries(options ?? {}).filter(([, value]) => value !== undefined)).toEqual([
+            ["content", { b: 2 }],
+        ]);
+    });
+
     test("the options a call was given stay, and a chain adds to them", async () => {
         const reached: Array<Reached> = [];
         await using db = await Facade.SurrealClient.connect(fakeLayer(reached));

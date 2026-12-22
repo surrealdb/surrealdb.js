@@ -190,6 +190,14 @@ entries across 24 rows that cite them keep their earlier evidence, and one
 assertion location moved and was found again by the unchanged text of its
 line.
 
+The rule that options which write a record give a chain without its ways
+of writing changed one module of the facade, `promise/types.ts`, and two
+tests, `unit/promise/builder.test.ts` and `typecheck/promise/builder.ts`.
+Their digests were updated. The 38 entries that cite them, 23 runtime and
+15 type across 25 rows, keep their earlier evidence; those controls were
+not repeated. Twenty assertion locations moved with the lines above them
+and were found again by the unchanged text of their lines.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

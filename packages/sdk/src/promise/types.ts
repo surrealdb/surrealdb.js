@@ -247,6 +247,21 @@ export interface CallChain<K extends BuilderKind, A, E, B extends string, S = ne
 /** The four ways of writing a record, of which a chain takes one. */
 type Writings = "content" | "merge" | "replace" | "patch";
 
+/**
+ * `Writings` when every form the options `O` can take writes the record, so that a chain made from
+ * them cannot write it again, and `never` otherwise. A key that is absent, `undefined` or an
+ * optional `never` writes nothing.
+ */
+type WrittenBy<O> = [
+    O extends unknown
+        ? [Exclude<O[Extract<keyof O, Writings>], undefined>] extends [never]
+            ? false
+            : true
+        : never,
+] extends [true]
+    ? Writings
+    : never;
+
 /** `select`'s chain. */
 export interface SelectChain<A, E, B extends string> extends CallChain<"select", A, E, B> {
     /** The fields to select: `SELECT fields`. */
@@ -545,21 +560,29 @@ type Exact<O, Options> = Options &
  * The forms of a record operation whose options say what it writes, as the core declares them,
  * and 2.2.2's type `T` of its records, from the call or from the target's table: one record for a
  * record's id, and a list for a table or a range. The chain's `content`, `merge` and `replace`
- * are checked against `T`.
+ * are checked against `T`. Options that write the record give a chain without `content`,
+ * `merge`, `replace` and `patch`, as a chain that wrote it already has none. A call given `T`
+ * infers no type for its options, so its chain keeps the four; there, and from JavaScript, the
+ * chain's data replaces the data of the options.
  */
 export interface Write<S, What, Fields, Options, K extends BuilderKind> {
-    <D extends AnyDecoder>(
+    <D extends AnyDecoder, const O extends Fields = Fields>(
         what: What,
-        options: Fields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
-    ): BuilderOf<K, Decoded<D>, CallFailure | SurrealDecodeError>;
+        options: O &
+            Fields &
+            WithDecoder<D> &
+            CallOptions &
+            Within<DecoderServices<D>, S> &
+            OnlyKeysOf<O, Fields & WithDecoder<D> & CallOptions>,
+    ): BuilderOf<K, Decoded<D>, CallFailure | SurrealDecodeError, WrittenBy<O>>;
     <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: OneRecord<T>,
         options?: WithoutDecoder & Exact<O, Options>,
-    ): BuilderOf<K, Typed<T, RecordResult<T>>, CallFailure, never, never, T>;
+    ): BuilderOf<K, Typed<T, RecordResult<T>>, CallFailure, WrittenBy<O>, never, T>;
     <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: ManyOf<What, T>,
         options?: WithoutDecoder & Exact<O, Options>,
-    ): BuilderOf<K, Typed<T, Array<RecordResult<T>>>, CallFailure, never, never, T>;
+    ): BuilderOf<K, Typed<T, Array<RecordResult<T>>>, CallFailure, WrittenBy<O>, never, T>;
     <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: What,
         options?: WithoutDecoder & Exact<O, Options>,
@@ -567,7 +590,7 @@ export interface Write<S, What, Fields, Options, K extends BuilderKind> {
         K,
         Typed<T, RecordResult<T> | Array<RecordResult<T>>>,
         CallFailure,
-        never,
+        WrittenBy<O>,
         never,
         T
     >;

@@ -203,6 +203,24 @@ export const paged = <A, E>(builder: SelectBuilder<A, E>, page: number) =>
 db.update(id).merge({ a: 1 }).content({ b: 2 });
 // @ts-expect-error a record is written one way: `patch` is gone after `content`
 db.create(person).content({ a: 1 }).patch([]);
+// @ts-expect-error options that write the record give a chain without `content`
+db.update(id, { merge: { a: 1 } }).content({ b: 2 });
+// @ts-expect-error nor `merge`
+db.upsert(id, { content: { a: 1 } }).merge({ b: 2 });
+// @ts-expect-error nor `replace`
+db.update(person, { patch: [] }).replace({ b: 2 });
+// @ts-expect-error nor `patch`, after `content` in a create's options
+db.create(person, { content: { a: 1 } }).patch([]);
+// @ts-expect-error the same with a decoder
+db.update(id, { merge: { a: 1 }, decoder: Person }).content({ b: 2 });
+// @ts-expect-error beside a decoder, a key the options do not have is refused
+db.update(id, { merg: { a: 1 }, output: "diff", decoder: Person });
+// @ts-expect-error and so is a value of the wrong type
+db.create(person, { output: "sideways", decoder: Person });
+// Options that do not write the record leave the chain its four ways of writing.
+db.update(id, { output: "diff" }).merge({ a: 1 });
+db.create(person, { decoder: Person }).content({ name: "a" });
+db.upsert(id, { content: undefined }).replace({ b: 2 });
 // @ts-expect-error `value` selects one field: it is gone after `fields`
 db.select(person).fields("a").value("b");
 // @ts-expect-error `json` once
