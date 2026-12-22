@@ -8,13 +8,12 @@
  * - `.as(identity)` on every builder, and a transaction's `as`: decision 30, as ruled. A call runs
  *   as its session; another identity is another session (`newSession`, then `signin`).
  * - `withSignal` and `SurrealRequestScope`: decision 9. Each call takes its own `signal`.
- * - The builders and their chains (`.content`, `.merge`, `.fields`, `.limit`, `.collect`,
- *   `.responses`, `.stream`): decision 9. The clauses are options of the call.
+ * - A builder's `.stream`, `.compile` and `.retry`: decision 9. A row stream is `queryRows`, and
+ *   a retry is the client's policy. The chains themselves are here, each method an option.
  * - A record type carried by a `Table` into the answer: decision 10. An answer is decoded by a
  *   decoder or `unknown`; the table's own types are kept.
  * - `authentication: { resolve, when, cache }`: decision 24. A provider is asked whenever the
  *   session needs credentials, after every reconnect too; a cache is the caller's own.
- * - `requestTimeout` as a number of milliseconds on a builder: the facade's `timeout`.
  * - `export`, `exportModel` and `import`, and a list of queries given to `query`: their rows of
  *   `v3/PARITY.md` say what is left.
  */
@@ -115,6 +114,26 @@ export async function main() {
     // @ts-expect-error a record is written by one of content, merge, replace or patch, not two
     await db.update(stringId, { merge: { age: 31 }, content: { name: "Tobie", age: 31 } });
 
+    // ---- Builders: 2.x's chains, sent when awaited. Each method is an option of the call.
+    const page = await db
+        .select(table, { decoder: Schema.Array(Person) })
+        .fields("name", "age")
+        .where(surql`age > ${25}`)
+        .start(10)
+        .limit(10)
+        .timeout(new Duration("5s"));
+    const merged = await db
+        .update(stringId, { decoder: Person })
+        .merge({ age: 31 })
+        .output("after");
+    const [second] = await db.query("RETURN 1; RETURN 2").collect(1);
+    const chained: Types.Equals<
+        [typeof page, typeof merged, typeof second],
+        [ReadonlyArray<Person>, Person, unknown]
+    > = true;
+    // @ts-expect-error a record is written by one of content, merge, replace or patch, not two
+    await db.update(stringId).merge({ age: 31 }).content({ name: "Tobie", age: 31 });
+
     // ---- Queries: the bindings and the decoder are options, and the answer is one per statement.
     const [adults] = await db.query("SELECT * FROM $table WHERE age > $age", {
         bindings: { table, age: 25 },
@@ -211,7 +230,7 @@ export async function main() {
         if (!(thrown instanceof SurrealNotFoundError)) throw thrown;
     }
 
-    return [decodedCrud, decodedQuery, transactionAnswers] as const;
+    return [decodedCrud, decodedQuery, chained, transactionAnswers] as const;
 }
 
 // ---- Typed tables: the types of `Table`, `RecordId` and `RecordIdRange` are 2.x's.

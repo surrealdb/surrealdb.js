@@ -21,7 +21,7 @@ The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 
 | 2.x | 3.0 |
 | --- | --- |
-| A builder you `await`, such as `db.select(t).where(...).limit(5)` | No builders and no thenables (decision 9). Options go in an object. A clause the options do not have is written in SurrealQL with `surql`, and run with `query` or `execute` |
+| A builder you `await`, such as `db.select(t).where(...).limit(5)` | Effect: no builders and no thenables (decision 9); options go in an object. Facade: the same chains, sent when awaited, each method an option of the call, or the options object. A clause neither has is written in SurrealQL with `surql`, and run with `query` or `execute` |
 | `select<T>()`, `.as(schema)` | `decoder` in the options: an Effect Schema or any Standard Schema. With no decoder the answer is `unknown` (decision 10) |
 | A thrown `ServerError` subclass | A tagged error with a `Surreal` prefix. In the Effect API it is in the error channel, so `Effect.catchTag` handles it. In the facade the Promise rejects with it, and `Failures<typeof p>` names every tag |
 | Plain strings for namespace, database, access, tokens and live ids | Effect: brands, `Namespace("app")`, `Database("main")`, `AccessName(...)`, `AccessToken(Redacted.make(...))`, `LiveQueryId(...)` (decision 29). Facade: plain strings, as in 2.x, or the brands |
@@ -257,7 +257,7 @@ const one = await db.create(new RecordId("person", "ada"), {
 
 ### Builder methods
 
-Every 2.x builder is a `DispatchedPromise`. In 3.0 the call itself returns an `Effect`, or a Promise in the facade, and a builder's chain becomes the options of the record operation: `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) ``, where `surql` makes only the condition. A clause the options do not have, `ORDER BY` here, is written in SurrealQL and run with `query`:
+Every 2.x builder is a `DispatchedPromise`. In the Effect API the call itself returns an `Effect`, and a builder's chain becomes the options of the record operation. In the facade, `select`, `create`, `update`, `upsert`, `insert`, `delete`, `relate`, `run` and `query` return a builder that sends its call when it is first awaited, as 2.x's did, and each chain method sets one option: `` db.select(person).fields("name").where(surql`age >= ${18}`).limit(10) `` sends what `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) `` sends. Data given in a position of its own is not: `db.create(id, data)` is `db.create(id).content(data)` or the option `content`, `db.insert(table, data)` and `db.relate(from, edge, to, data)` are the option `content`, and `select<T>()` is a `decoder`. In the Effect API the options are `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) ``, where `surql` makes only the condition. A clause the options do not have, `ORDER BY` here, is written in SurrealQL and run with `query`:
 
 ```ts
 // Effect
@@ -279,18 +279,18 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 
 | 2.x member | Builders | Effect API | Promise facade |
 | --- | --- | --- | --- |
-| `then`, `catch`, `finally`, `Symbol.species`, `Symbol.toStringTag` | `DispatchedPromise` | Removed: an operation returns an `Effect` (decision 9) | The method returns a native Promise |
+| `then`, `catch`, `finally`, `Symbol.species`, `Symbol.toStringTag` | `DispatchedPromise` | Removed: an operation returns an `Effect` (decision 9) | The builder of a record operation, `run` and `query` is a Promise that sends its call when it is first awaited; what its `then` gives is a native Promise. Every other method returns a native Promise |
 | `as` | every builder but `ManagedLive` | Removed on purpose (decision 30): a call runs as its session. Another identity is another session (`newSession` or `fork`, then `signin`), or over HTTP a client of its own with that identity's `auth` | The same |
-| `json` | every builder that has it | `jsonify(answer)`, re-exported by `@surrealdb/effect` | The same |
-| `signal` | every builder but `ManagedLive` | Interruption | `{ signal }` |
-| `requestTimeout`, `timeout` | `requestTimeout` on every builder but `ManagedLive`; `timeout` on the record builders | `timeout`, SurrealQL's `TIMEOUT`, is `serverTimeout`, a `Duration`, in the options of each record operation. A longer limit, or none, for some calls is `Surreal.withRequestTimeout(limit)` around them (decision 19); `Effect.timeout` can only shorten | `{ requestTimeout }` and `{ timeout }`, and `serverTimeout` in the options |
+| `json` | every builder that has it | `jsonify(answer)`, re-exported by `@surrealdb/effect` | `.json()` on a builder, or `jsonify(answer)` |
+| `signal` | every builder but `ManagedLive` | Interruption | `.signal(signal)` on a builder, or `{ signal }` |
+| `requestTimeout`, `timeout` | `requestTimeout` on every builder but `ManagedLive`; `timeout` on the record builders | `timeout`, SurrealQL's `TIMEOUT`, is `serverTimeout`, a `Duration`, in the options of each record operation. A longer limit, or none, for some calls is `Surreal.withRequestTimeout(limit)` around them (decision 19); `Effect.timeout` can only shorten | `.requestTimeout(ms)` on a builder, `0` for none, and `.timeout(duration)`, which is `serverTimeout`. In the options, `{ requestTimeout }`, `serverTimeout`, and `{ timeout }`, which is not SurrealQL's: it abandons the call on the client after that many milliseconds |
 | `retry` | `Create`, `Delete`, `Insert`, `Relate`, `Run`, `Update`, `Upsert`, `Query` | `Effect.retry` around the call. A written call is never sent again by the SDK unless the connection is made with `resendPending: true` (decision 17) | A loop of the caller's own |
-| `content` | `Create`, `Update`, `Upsert` | `content` in the options | `content` in the options |
-| `merge`, `replace`, `patch` | `Create` (`patch`), `Update`, `Upsert` | `merge`, `replace` or `patch` in the options, as `content` is: one way of writing a record, so two of them do not compile | The same |
-| `where`, `fields`, `value`, `start`, `limit`, `fetch` | `Select`; `where` also on `Update` and `Upsert`; `where`, `fields`, `value` and `fetch` also on `ManagedLive` | Options of `select`: `where` a `BoundQuery` made with `surql`, the others plain values; `where` in the options of `update` and `upsert`; `live`'s `where`, `select` (`{ fields }` or `{ value }`) and `fetch` | The same |
-| `output` | `Create`, `Delete`, `Insert`, `Relate`, `Update`, `Upsert` | `output` in the options: `"none"`, `"null"`, `"diff"`, `"before"` or `"after"`. `delete` answers what it deleted by default, as 2.x does | The same |
-| `version` | `Create`, `Delete`, `Insert`, `Relate`, `Select` | `version`, a `DateTime`, in the options of `select`, `create` and `insert`. `delete` and `relate` have no `VERSION` clause, and the option does not compile there | The same |
-| `relation`, `ignore` | `Insert` | `relation: true` or `ignore: true` in the options of `insert` | The same |
+| `content` | `Create`, `Update`, `Upsert` | `content` in the options | `.content(data)` on a builder, or `content` in the options |
+| `merge`, `replace`, `patch` | `Create` (`patch`), `Update`, `Upsert` | `merge`, `replace` or `patch` in the options, as `content` is: one way of writing a record, so two of them do not compile | The chain's `.merge`, `.replace` and `.patch`, or the options. After one of the four, the chain has no other |
+| `where`, `fields`, `value`, `start`, `limit`, `fetch` | `Select`; `where` also on `Update` and `Upsert`; `where`, `fields`, `value` and `fetch` also on `ManagedLive` | Options of `select`: `where` a `BoundQuery` made with `surql`, the others plain values; `where` in the options of `update` and `upsert`; `live`'s `where`, `select` (`{ fields }` or `{ value }`) and `fetch` | The chain of `select`, and `.where` on `update` and `upsert`, as in 2.x: `where` takes a `BoundQuery` or 2.x's expressions, such as `eq("age", 18)`, written before the call is sent. Or the options. `live`'s are options |
+| `output` | `Create`, `Delete`, `Insert`, `Relate`, `Update`, `Upsert` | `output` in the options: `"none"`, `"null"`, `"diff"`, `"before"` or `"after"`. `delete` answers what it deleted by default, as 2.x does | `.output(...)` on a builder, or the option |
+| `version` | `Create`, `Delete`, `Insert`, `Relate`, `Select` | `version`, a `DateTime`, in the options of `select`, `create` and `insert`. `delete` and `relate` have no `VERSION` clause, and the option does not compile there | `.version(...)` on the builders of `select`, `create` and `insert`, or the option |
+| `relation`, `ignore` | `Insert` | `relation: true` or `ignore: true` in the options of `insert` | `.relation()` and `.ignore()` on `insert`'s builder, or the options |
 | `unique` | `Relate` | Removed: in 2.2.2 it had no effect (`v3/DEFECTS.md` D38). Enforce uniqueness with a unique index in SurrealQL; the option does not compile | The same |
 | `args`, `returns` | `Run` | `run(name, args, { decoder })` | The same |
 | `diff` | `ManagedLive` | `LIVE SELECT DIFF` through `query`; `live` gives whole records | The same |
@@ -302,11 +302,11 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 | `progress` | `Export`, `ExportModel`, `Import` | `{ progress }` in the options of `import`, `export` and `exportModel` | The same |
 | `raw` | `Export`, `ExportModel` | `exportStream(options)` and `exportModelStream(options)`, a `Stream` of the bytes | `for await (const bytes of db.exportStream())` |
 | `trace` | `Query` | `queryTraced(text, { bindings, kinds })`: each statement's answer with its `QueryTrace`; `SurrealUnsupportedFeatureError` before 4.0. On a stream, `queryStream(text, { trace: kinds })`: each chunk's `trace` | `await db.queryTraced(text, options?)` |
-| `collect` | `Query` | `query(text, { bindings, decoder })`, every statement's result; the caller indexes the list where 2.2.2 picked statements by index | `await db.query(text, options?)` |
+| `collect` | `Query` | `query(text, { bindings, decoder })`, every statement's result; the caller indexes the list where 2.2.2 picked statements by index | `await db.query(text).collect(...indexes)`, as in 2.x, or `await db.query(text, options?)` |
 | `statements` | `Query` | `queryStatements(query, options)`, a `Stream` of each statement once it is final; under `Capability.Streaming` | `for await (const statement of db.queryStatements(query))` |
-| `inner`, `dispatch` | `Query` | Removed: the caller holds the text or `BoundQuery` it passed, and there are no thenable builders (decision 9) | The same |
+| `inner`, `dispatch` | `Query` | Removed: the caller holds the text or `BoundQuery` it passed, and there are no thenable builders (decision 9) | Removed: the caller holds the text it passed, and a builder sends its call when it is awaited |
 | `stream` | `Query` | `queryStream(query)`, a `Stream` of every statement's chunks; under `Capability.Streaming` | `for await (const chunk of db.queryStream(query))` |
-| `responses` | `Query` | `queryAnswers(query)`: one answer per statement, a failed one in its place | `await db.queryAnswers(query)` |
+| `responses` | `Query` | `queryAnswers(query)`: one answer per statement, a failed one in its place | `await db.query(query).responses(...indexes)`, as in 2.x, on a query without a decoder; or `await db.queryAnswers(query)` |
 | `next`, `return`, `throw`, `Symbol.asyncIterator`, `Symbol.asyncDispose` | `StreamView` | An Effect `Stream` | An async iterable: leaving the loop ends the stream |
 
 ### Reusing a row iterable

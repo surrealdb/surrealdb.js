@@ -14,7 +14,7 @@ file	12	packages/memory/src/transport.ts	78c187fdad6b39eb10b09cc33f1aabb3f4dafb7
 file	13	packages/node/src-ts/index.ts	2342962e1182c3ffdea5261fd843b633e8faca4d09420b4ecb74a8e53ba54b05
 file	14	packages/sdk/package.json	eb43a98a51e3e8ef036a0758d1c0f883e5dd082987fab793468d806a0c5cb7dc
 file	15	packages/sdk/src/Api.ts	ae176b526c0f508b3f7f1b2899106b41b04d985623f5fb7d15a3ad9c3d8696cc
-file	16	packages/sdk/src/BoundQuery.ts	614affed9e891918cd66a04f72c9309c6c11fa2b096ba66e6dd9cdf0256ae805
+file	16	packages/sdk/src/BoundQuery.ts	ac0a961690ee3c7e1063ec1e13e46cce273226af65a172dbc4be826c0264c64a
 file	17	packages/sdk/src/Brand.ts	2a0b7cc09c9c6def241c3fef6568733927d1b405fa4eb47f8e9f38093ea3116d
 file	18	packages/sdk/src/Clauses.ts	dac0cbdd89e77f868fb9c4e24d1789cc19db0998b16771c6fa17175ce35fb3d5
 file	19	packages/sdk/src/Expr.ts	5c6a7d43c39dce8244bc00a8d68af471c79b67d7a43abee956cf0da87b05c642
@@ -39,7 +39,7 @@ file	37	packages/sdk/src/Url.ts	696e9fa19edbc2d49ba0d53bb251f5d3d5df0e0326908434
 file	38	packages/sdk/src/answers.ts	8aa8a17c9e745f2ff455c634efa5c8e10b5a259c249c80b462e0a16376052000
 file	39	packages/sdk/src/decoder.ts	79fb17a28d70bc8dc3889153079f1afccfc07bad2d2c8910efd1af7ffec38092
 file	40	packages/sdk/src/errors.ts	a4ab0c4136551d6fee788436867d02f1f1ff05f148c5cd02f407df6be45272ba
-file	41	packages/sdk/src/index.ts	2578a4819c080d748be117ae34d12c62a7ea5866d36fc7928084f21dd20cacaa
+file	41	packages/sdk/src/index.ts	95ba357225bcae539314b5f59fc823b00c7f1db4771c593a72b8285045a4d685
 file	42	packages/sdk/src/internal/api-endpoint.ts	c847aec080173bfeaa6cbd3cbd8c7e5c93fc53f57f3d18cea1787e0173ca3906
 file	43	packages/sdk/src/internal/api.ts	39334fb48f17a95f223e8aa7d0bc90a4e38c94037dc55f2c8c065fe3a3faf6c3
 file	44	packages/sdk/src/internal/calls.ts	cd9580ffe9c9486c4772acdffc137f004f281f0e6f463186445748ebae5a0553
@@ -54,7 +54,7 @@ file	52	packages/sdk/src/internal/sessions.ts	473856778b804533d704d7025cbd858f4a
 file	53	packages/sdk/src/internal/socket.ts	1b2643b2703049acdf79a892d427f40c2c15b8ba9a1d85a7c0b503ae2322274d
 file	54	packages/sdk/src/internal/tokens.ts	c608bb7a1744b74a4180e2e35e4a6f6824ba99e7b16e39dd21b5d81a897fa382
 file	55	packages/sdk/src/internal/version.ts	ecf05369eb9921dc0bdf6bc09e77ebeecf086cc8040495b1c5c78944522fafd8
-file	56	packages/sdk/src/promise/client.ts	4fccfde1f457c1961b941816db7e090256087f38812a96133694335ba37eee7e
+file	56	packages/sdk/src/promise/client.ts	ee825eb0c82aec6bad8b591844cb3e2a29c16f7f168e1ced63dbe825e1a5344a
 file	57	packages/sdk/src/promise/iterate.ts	839acd86fcb1a3ba4e5ed8270f49893b34006d7b020853783942c213899bdc3f
 file	58	packages/sdk/src/promise/run.ts	cc9fdd1b604deb94bd76263eff71cc3e33880e75a636893bb276776d0089ec9c
 file	59	packages/sdk/src/statements.ts	5aa31b78aa12adc287cbbabc7410fcee792946285ed1872bc6ef3d249c1f34ee
@@ -156,7 +156,7 @@ file	154	packages/tests/surrealdb/integration/ported/query/upsert.test.ts	f64dd9
 file	155	packages/tests/surrealdb/integration/ported/sessions.test.ts	f27c32bd2b0558aea4bbbc324c4e9e0782993a3d4fc3a0d49121a88a6210a320
 file	156	packages/tests/surrealdb/integration/ported/values.test.ts	52db47f708aaaed0858512868d7dfe39dc209e923fb48f9635a7c2f153cdcb24
 file	157	packages/tests/surrealdb/integration/transfer.test.ts	c5e709bd4f96d828396461cea1e43d652032ae2690ccbda5a4c95b20741da9e1
-file	158	packages/tests/surrealdb/typecheck/check.ts	1a44923519b8975a846322f263c7268580fb4ff22dc9c6fa139df6ed5256ecd3
+file	158	packages/tests/surrealdb/typecheck/check.ts	31355a65834030400d913b86c3fc0b726c8bf5f809fc7fdda2e52a76fe91c038
 file	159	packages/tests/surrealdb/typecheck/client/access-auth.ts	19c7c3319d5f4db30800c0e2268a62a7fafab66b6e02b9234496aa69050dbd89
 file	160	packages/tests/surrealdb/typecheck/client/answers.ts	4a81bd1a32a95752a65810cff13da7641e874c798c76287bdc9e57b6230f49d3
 file	161	packages/tests/surrealdb/typecheck/client/api.ts	4cb4382167e4f857fbbaa151d44e4779822e6010ac2ec9eb83679a744a653970
@@ -361,6 +361,10 @@ file	367	packages/tests/surrealdb/unit/values/vectors.test.ts	ae8b56982a2d4aa07f
 file	368	packages/tests/surrealdb/unit/values/wire.test.ts	740d2c627329b2301038d600c8e9855e8d71d95fc5b8631d9032d102d1058fe3
 file	369	packages/wasm/src-ts/index.ts	300a6117f461d5a9399a8fb0cb2f5977416e1d36798c16d28f8a1f982af06e7e
 file	370	packages/tests/surrealdb/typecheck/records/query-type.ts	b0e51ea39223da485dbb184feb6a3e4e985419d0c36b6e5cc64ed30cc9165997
+file	371	packages/sdk/src/promise/builder.ts	a819f0739f886aa1eee266d79254afc9d8ceba6721a1ddd349c59b06e45fab4d
+file	372	packages/sdk/src/promise/types.ts	9d27ab587d63499c0f451eda69948371dda137afc79b920c15cc12bc6cf4c3a1
+file	373	packages/tests/surrealdb/unit/promise/builder.test.ts	fcdcc412204d5d76b7596b6cf26e77928c02ee509316158819e0a21e4e8e4841
+file	374	packages/tests/surrealdb/typecheck/promise/builder.ts	e3cdd601868bd66223820a8b1e962edfee6e859381c6a87f51030aef364dfac8
 proof	["export","RpcErrorCause",""]	runtime	original	51	287b17494568e61e25d56f4aae9816ec9744d2e9360ce11b712b32628e218b92	51	336	336:47:42	cause chain > RPC error with deeply nested cause chain
 proof	["export","RpcErrorCause",""]	type	original	40	62e143dbe3e817630a5f799364a488fd9d587d8071d233daf999c1e5436c9364	40	176	176:26:12	TS2344
 proof	["export","SqonError",""]	runtime	original	82	8fe113918235ae6ef193e79b434ba049d19599c710d274c4f9cca9ebed200514	82	352	352:20:31	SQON errors > SqonError is the base error class
@@ -1297,3 +1301,37 @@ proof	["engine","@surrealdb/wasm.createWasmEngines",""]	runtime	original	369	14b
 proof	["engine","@surrealdb/wasm.createWasmWorkerEngines",""]	runtime	original	369	337b015b8a3734b06882d64d52932e27444ff583598a8e8cb9fa782bf21a3697	369	260	259:69:59	WasmEngine.layerWorker, in memory > passes the engine's own options to the engine
 proof	["export","QueryType",""]	runtime	stronger	32	4e07fbf8ed65dc9d76ccde0b2c6e20cb0b3a34f1f34395eb982fa3f8d9b997bc	32	241	241:52:93	the statements of a streamed query, each once it is final (ruling 6) > a statement of one value is single, and its kind is read as 2.2.2 read it
 proof	["export","QueryType",""]	type	stronger	32	b0066b3c77632d27c60a8674c2ad543c81bff6e66ebc5df5cb710cba583965b0	32	370	370:4:14	TS2322
+proof	["member","CreatePromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","CreatePromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","DeletePromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","DeletePromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","InsertPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","InsertPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","Query#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","Query#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","RelatePromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","RelatePromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","RunPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:317:51	query's collect and responses > run takes json
+proof	["member","RunPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:84:12	TS2344
+proof	["member","SelectPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","SelectPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","UpdatePromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","UpdatePromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","UpsertPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:240:48	json, signal and requestTimeout > json gives the answer as jsonify does
+proof	["member","UpsertPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:77:12	TS2344
+proof	["member","CreatePromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","DeletePromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","InsertPromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","Query#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","RelatePromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","RunPromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","SelectPromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","UpdatePromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","UpsertPromise#signal",""]	runtime	original	371	d9ea238cc7c74fd72a7a52f772318ddaf01ba9d40f4a099e0b533a994a7cf546	371	373	373:254:62	json, signal and requestTimeout > signal abandons the call with the signal's reason
+proof	["member","DispatchedPromise#then",""]	runtime	original	371	b4b25dc7b09909501934a4c1875d36b91dfb5b511235e3f71a97543899309880	371	373	373:60:24	a builder is lazy, as 2.2.2's were > awaiting it twice, and its then, catch and finally, share one call
+proof	["member","DispatchedPromise#then",""]	type	original	372	3b4a11ad8730c9c9a46f69ef94c673f8e5367ad3210a94cdbeda43bccfa64a01	372	374	374:91:14	TS2739
+proof	["member","DispatchedPromise#catch",""]	runtime	original	371	b4b25dc7b09909501934a4c1875d36b91dfb5b511235e3f71a97543899309880	371	373	373:60:24	a builder is lazy, as 2.2.2's were > awaiting it twice, and its then, catch and finally, share one call
+proof	["member","DispatchedPromise#catch",""]	type	original	372	3b4a11ad8730c9c9a46f69ef94c673f8e5367ad3210a94cdbeda43bccfa64a01	372	374	374:91:14	TS2739
+proof	["member","DispatchedPromise#finally",""]	runtime	original	371	b4b25dc7b09909501934a4c1875d36b91dfb5b511235e3f71a97543899309880	371	373	373:60:24	a builder is lazy, as 2.2.2's were > awaiting it twice, and its then, catch and finally, share one call
+proof	["member","DispatchedPromise#finally",""]	type	original	372	3b4a11ad8730c9c9a46f69ef94c673f8e5367ad3210a94cdbeda43bccfa64a01	372	374	374:91:14	TS2739
+proof	["member","DispatchedPromise#Symbol.toStringTag",""]	runtime	original	371	2263607f932be178b31437e37678ae190b4b0ee544589718992999cd1beceb23	371	373	373:83:55	a builder is lazy, as 2.2.2's were > it is a Promise, and what then gives is a plain one

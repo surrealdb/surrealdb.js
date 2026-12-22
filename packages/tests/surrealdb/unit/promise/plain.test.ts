@@ -272,7 +272,9 @@ describe("resendPending, in the reconnect options", () => {
     const quick = { retryDelay: 1, retryDelayMax: 2, retryDelayJitter: 0 } as const;
     /** Waits, on the real clock, until `ready` holds. */
     const until = async (ready: () => boolean): Promise<void> => {
-        for (let tries = 0; tries < 2500 && !ready(); tries++) await Bun.sleep(2);
+        for (let tries = 0; tries < 2500 && !ready(); tries++) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+        }
         if (!ready()) throw new Error("timed out");
     };
     const ok = (result: unknown) => [{ status: "OK", time: "1ms", result }];
@@ -283,7 +285,8 @@ describe("resendPending, in the reconnect options", () => {
             reconnect: { ...quick, resendPending: true },
             transport: { dial: server.dial },
         });
-        const answer = db.query("CREATE x");
+        // A builder sends its call when it is first awaited: `then` starts it.
+        const answer = db.query("CREATE x").then((results) => results);
         await until(() => server.pending("query").length === 1);
         server.sockets[0]?.emit("close", { code: 1006 });
         await until(() => server.pending("query").length === 2);
@@ -423,7 +426,7 @@ describe("expr", () => {
         expect(await reason(Facade.expr(broken))).toBeInstanceOf(SurrealExpressionError);
     });
 
-    test("a query given expr's Promise, not its query, is refused before it is sent", async () => {
+    test("a query given expr's Promise, not its query, is refused before it is sent, as its type is", async () => {
         const sent: Array<unknown> = [];
         const engine = TestTransport.layer({
             script: {
@@ -436,7 +439,9 @@ describe("expr", () => {
         });
         await using db = await Facade.SurrealClient.connect({ engine });
         const where = Facade.expr(Facade.eq("age", 36));
-        const failure = await reason(db.query(Facade.surql`SELECT * FROM person WHERE ${where}`));
+        // @ts-expect-error a Promise is awaited before it is a binding of surql
+        const query = Facade.surql`SELECT * FROM person WHERE ${where}`;
+        const failure = await reason(db.query(query));
         expect(failure).toBeInstanceOf(SurrealEncodeError);
         expect(sent).toEqual([]);
     });

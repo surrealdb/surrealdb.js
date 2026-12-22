@@ -34,6 +34,7 @@ export const hostFiles = {
         ["driver/rules", "checks the source rules in the checkout"],
         ["driver/runtime", "checks the host runtime launchers"],
         ["driver/size", "builds bundles and checks the size report"],
+        ["driver/surrealdb-package", "reads the surrealdb package's files on disk"],
         ["engines/bundle-guard", "checks the native package build"],
         ["engines/copies", "loads temporary copies of installed packages"],
         ["engines/manifests", "compares wrapper manifests on disk"],
@@ -42,6 +43,7 @@ export const hostFiles = {
         ["engines/wasm", "Bun worker fixtures; the browser has its own WASM worker suite"],
         ["machine/mutants", "creates modified source trees on disk"],
         ["promise/build", "checks Bun bundles of the facade"],
+        ["promise/exports", "reads the facade's entry source on disk"],
         ["values/inspect", "exercises node:util.inspect formatting"],
     ],
 } as const;

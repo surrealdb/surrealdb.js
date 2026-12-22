@@ -2,9 +2,9 @@
 
 [PARITY.md](PARITY.md) describes the port of 2.2.2. [PARITY-PROOFS.tsv](PARITY-PROOFS.tsv) records one detected change per required side of every completed row. The header retains the historical audit revision [3.0.0-alpha.10](https://github.com/benpsnyder/surrealdb.js/commit/1ff743084216d1cdec496c84071b82f87e5189b9). The additional assertions and one extra citation are identified separately.
 
-The corrected inventory covers **651 completed rows and 197 removals**.
-The 329 runtime-only, 37 type-only and 285 mixed rows require 614 runtime
-and 322 type witnesses. All 936 are indexed, covering 874 distinct source
+The inventory covers **673 completed rows and 175 removals**.
+The 339 runtime-only, 37 type-only and 297 mixed rows require 636 runtime
+and 334 type witnesses. All 970 are indexed, covering 880 distinct source
 changes.
 
 ## Original alpha.10 measurement
@@ -119,6 +119,27 @@ passed again after the original bytes were restored. The other 857 entries
 retain their earlier evidence. The [session tests](../packages/tests/surrealdb/unit/client/new-session-attach.test.ts)
 also cover cancellation before reconnect and cleanup of an attachment
 answered after cancellation.
+
+## Promise facade builders
+
+The facade's builders complete 22 rows that were removals: `json` and
+`signal` of the nine builders, `then`, `catch` and `finally` of
+`DispatchedPromise`, and its `Symbol.toStringTag`. Their 34 witnesses, 22
+runtime and 12 type, cover six controlled changes to
+`packages/sdk/src/promise/builder.ts` and `packages/sdk/src/promise/types.ts`:
+`json` left unset, the `json` type left as the answer's own, `signal`
+dropped, the call started again on each `then`, a builder typed as no
+Promise, and a tag of its own. Each cited check passed, failed at the
+recorded assertion or diagnostic under its change, and passed again after
+the original bytes were restored, which their digests confirm. The changes
+were made in the working tree, not a disposable export. The nine `json`
+rows and the nine `signal` rows each share one change, because every
+builder inherits the one method.
+
+Four indexed files changed with the builders and the `surql` guard:
+`BoundQuery.ts`, `index.ts`, `promise/client.ts` and `typecheck/check.ts`.
+Their digests were updated. The 68 entries that cite them keep their
+earlier evidence; those controls were not repeated.
 
 ## Reading the index
 

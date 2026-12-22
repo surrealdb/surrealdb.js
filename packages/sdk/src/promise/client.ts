@@ -13,6 +13,7 @@
 
 import {
     Auth,
+    type BoundQuery,
     type Capability,
     type Connection,
     type Database,
@@ -21,6 +22,7 @@ import {
     type HttpUrl,
     type ImportInput,
     type ImportOptions,
+    jsonify,
     type LayerConfig,
     type LiveHandle,
     type MlExportOptions,
@@ -39,6 +41,7 @@ import {
     type TransactionOptions,
     type WebSocketConfig,
     type WebSocketUrl,
+    expr as written,
 } from "@surrealdb/effect";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -48,6 +51,19 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import {
+    type Builder,
+    type Chained,
+    CreateBuilder,
+    InsertBuilder,
+    QueryBuilder,
+    RunBuilder,
+    SelectBuilder,
+    type Start,
+    UpdateBuilder,
+    unchained,
+    WriteBuilder,
+} from "./builder.ts";
 import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
 import {
     type AccessTokenInput,
@@ -289,6 +305,41 @@ class QueryableFacade {
         );
     }
 
+    /**
+     * Starts one operation with what a builder's chain added: its options laid over the caller's,
+     * a condition written from its expression before anything is sent, and the answer made of
+     * JSON values when it asked for them.
+     */
+    protected chained(
+        name: string,
+        positional: ReadonlyArray<unknown>,
+        options?: CallOptions & object,
+    ): Start {
+        const target = this.target;
+        const runner = this.runner;
+        return (chained: Chained) => {
+            const given =
+                Reflect.ownKeys(chained.options).length === 0
+                    ? options
+                    : overlay(options ?? {}, chained.options);
+            const { call: own, rest } = part(given);
+            const sent = (where?: BoundQuery) =>
+                call<AnyEffect>(
+                    target,
+                    name,
+                    positional,
+                    where === undefined ? rest : overlay(rest ?? {}, { where }),
+                );
+            const answered = chained.expression
+                ? Effect.flatMap(written(chained.expression), sent)
+                : Effect.suspend(() => sent());
+            return runner.run(
+                provided(chained.json ? Effect.map(answered, jsonify) : answered),
+                own,
+            );
+        };
+    }
+
     /** Opens one operation that answers with a Stream. */
     protected many(
         name: string,
@@ -310,8 +361,14 @@ class QueryableFacade {
         options?: CallOptions,
     ): SurrealPromise<unknown, SurrealError> => this.one("execute", [statement, ...args], options);
 
-    readonly query = (query: unknown, options?: CallOptions & object) =>
-        this.one("query", [query], options);
+    readonly query = (query: unknown, options?: CallOptions & object): Builder => {
+        const results = this.chained("query", [query], options);
+        const answers = this.chained("queryAnswers", [query], options);
+        return new QueryBuilder(
+            (chained) => (chained.answers ? answers(chained) : results(chained)),
+            unchained,
+        );
+    };
     readonly queryRows = (query: unknown, options?: CallOptions & object) =>
         this.many("queryRows", [query], options);
     readonly gql = (query: unknown, options?: CallOptions & object) =>
@@ -328,28 +385,39 @@ class QueryableFacade {
     readonly queryStatements = (query: unknown, options?: CallOptions & object) =>
         this.many("queryStatements", [query], options);
     readonly auth = (options?: CallOptions & object) => this.one("auth", [], options);
-    readonly select = (what: unknown, options?: CallOptions & object) =>
-        this.one("select", [what], options);
-    readonly create = (what: unknown, options?: CallOptions & object) =>
-        this.one("create", [what], options);
-    readonly upsert = (what: unknown, options?: CallOptions & object) =>
-        this.one("upsert", [what], options);
-    readonly update = (what: unknown, options?: CallOptions & object) =>
-        this.one("update", [what], options);
-    readonly insert = (into: unknown, options?: CallOptions & object) =>
-        this.one("insert", [into], options);
-    readonly delete = (what: unknown, options?: CallOptions & object) =>
-        this.one("delete", [what], options);
-    readonly relate = (from: unknown, edge: unknown, to: unknown, options?: CallOptions & object) =>
-        this.one("relate", [from, edge, to], options);
+    readonly select = (what: unknown, options?: CallOptions & object): Builder =>
+        new SelectBuilder(this.chained("select", [what], options), unchained);
+    readonly create = (what: unknown, options?: CallOptions & object): Builder =>
+        new CreateBuilder(this.chained("create", [what], options), unchained);
+    readonly upsert = (what: unknown, options?: CallOptions & object): Builder =>
+        new UpdateBuilder(this.chained("upsert", [what], options), unchained);
+    readonly update = (what: unknown, options?: CallOptions & object): Builder =>
+        new UpdateBuilder(this.chained("update", [what], options), unchained);
+    readonly insert = (into: unknown, options?: CallOptions & object): Builder =>
+        new InsertBuilder(this.chained("insert", [into], options), unchained);
+    readonly delete = (what: unknown, options?: CallOptions & object): Builder =>
+        new WriteBuilder(this.chained("delete", [what], options), unchained);
+    readonly relate = (
+        from: unknown,
+        edge: unknown,
+        to: unknown,
+        options?: CallOptions & object,
+    ): Builder => new WriteBuilder(this.chained("relate", [from, edge, to], options), unchained);
     // A transaction exposes this to JavaScript only. Its core handle refuses after admission.
-    readonly run = (name: string, args?: ReadonlyArray<unknown>, options?: CallOptions & object) =>
-        this.one(
-            "run",
-            options === undefined && args === undefined
-                ? [name]
-                : [name, args === undefined ? [] : args],
-            options,
+    readonly run = (
+        name: string,
+        args?: ReadonlyArray<unknown>,
+        options?: CallOptions & object,
+    ): Builder =>
+        new RunBuilder(
+            this.chained(
+                "run",
+                options === undefined && args === undefined
+                    ? [name]
+                    : [name, args === undefined ? [] : args],
+                options,
+            ),
+            unchained,
         );
     readonly api = (options?: object) =>
         new ApiFacade(

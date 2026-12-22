@@ -31,7 +31,7 @@ export type {
     SurrealApi,
     ValidPaths,
 } from "./Api.ts";
-export { BoundQuery, surql } from "./BoundQuery.ts";
+export { type AwaitBeforeBinding, BoundQuery, surql, type TemplateValues } from "./BoundQuery.ts";
 export * from "./Brand.ts";
 export * as Capability from "./Capability.ts";
 export type {

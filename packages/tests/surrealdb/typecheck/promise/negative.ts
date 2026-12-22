@@ -4,7 +4,9 @@
  */
 
 import {
+    type BoundQuery,
     type Capability,
+    eq,
     LiveQueryId,
     ok,
     type QueryOptions,
@@ -12,9 +14,11 @@ import {
     type StartupFailure,
     type Surreal,
     statement,
+    surql,
     Table,
 } from "@surrealdb/effect";
 import {
+    expr,
     type Failures,
     isSurrealError,
     type PromiseSessionHandle,
@@ -158,3 +162,19 @@ if (isSurrealError(thrown)) {
     // @ts-expect-error an error the client gives is not a plain string
     thrown satisfies string;
 }
+
+// ---- surql: a Promise is not a value. Its value is a binding once it is awaited.
+
+declare const unknownValue: unknown;
+declare const values: ReadonlyArray<unknown>;
+surql`SELECT * FROM person WHERE name = ${"a"} AND age > ${18} AND ${surql`active = true`}`;
+surql`SELECT * FROM person WHERE data = ${unknownValue}`;
+export const awaitedFirst = async (): Promise<BoundQuery> =>
+    surql`SELECT * FROM person WHERE id = ${await db.select(person)} AND ${await expr(eq("a", 1))}`;
+export const spread = (strings: TemplateStringsArray): BoundQuery => surql(strings, ...values);
+// @ts-expect-error a Promise is awaited before it is a binding of surql
+surql`SELECT * FROM person WHERE id = ${db.select(person)}`;
+// @ts-expect-error the facade's expr gives a Promise of the condition: await it first
+surql`SELECT * FROM person WHERE ${expr(eq("a", 1))}`;
+// @ts-expect-error a builder is a Promise too
+surql`SELECT * FROM person WHERE id = ${db.select(person).limit(1)}`;

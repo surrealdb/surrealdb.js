@@ -305,15 +305,31 @@ export interface BoundQueryConstructor {
 export const BoundQuery: BoundQueryConstructor = BoundQueryValue;
 
 /**
+ * What a value with a `then` method in a template is checked against: a Promise, or any value
+ * `await` would wait for. Nothing is of this type, so such a template does not compile: its value
+ * is not known until it is awaited, and the value itself is no SurrealQL value.
+ */
+export interface AwaitBeforeBinding {
+    readonly "a Promise is awaited before it is a binding of surql": never;
+}
+
+/** The values of a template, each value with a `then` method refused. */
+export type TemplateValues<V extends ReadonlyArray<unknown>> = {
+    readonly [K in keyof V]: V[K] extends { readonly then: (...args: never) => unknown }
+        ? AwaitBeforeBinding
+        : unknown;
+};
+
+/**
  * A query from a template. Each value is sent as a binding, never as text, so it cannot change the
  * query. A `BoundQuery` in the template is spliced in whole, with its bindings, and its names never
- * collide with the template's.
+ * collide with the template's. A Promise is refused: await it, and put its value in the template.
  *
  * @example surql`SELECT * FROM person WHERE age > ${minimum} LIMIT ${10}`
  */
-export const surql = (
+export const surql = <const V extends ReadonlyArray<unknown>>(
     strings: TemplateStringsArray,
-    ...values: ReadonlyArray<unknown>
+    ...values: V & TemplateValues<V>
 ): BoundQuery => BoundQueryValue[fromTemplate](strings, values);
 
 // ---------------------------------------------------------------------------------------------

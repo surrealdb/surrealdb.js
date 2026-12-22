@@ -1,0 +1,319 @@
+/**
+ * The facade's builders (decision 9, as amended for the facade): each chain method sets one
+ * option of its operation, so a chain and the options object it stands for reach the core alike.
+ * A builder sends nothing until it is awaited, sends once however often it is awaited, and leaves
+ * the builder it was made from as it was.
+ */
+import { describe, expect, test } from "bun:test";
+import * as Core from "@surrealdb/effect";
+import {
+    BoundQuery,
+    DateTime,
+    Duration,
+    eq,
+    jsonify,
+    RecordId,
+    type StatementAnswer,
+    SurrealExpressionError,
+    surql,
+    Table,
+} from "@surrealdb/effect";
+import { Effect, Layer, Schema } from "effect";
+import * as Facade from "../../../../sdk/src/promise/index.ts";
+import * as TestTransport from "../../../../sdk/src/testing/index.ts";
+import { fakeLayer, type Reached } from "./fake.ts";
+import { reason } from "./support.ts";
+
+const person = new Table("person");
+const Person = Schema.Struct({ name: Schema.String });
+
+/** What reached the core, as plain values a test compares. */
+const seen = (reached: ReadonlyArray<Reached>) =>
+    reached.map(({ name, args }) => ({
+        name,
+        args: args.map((arg) =>
+            arg !== null && typeof arg === "object" && !(arg instanceof Table)
+                ? Object.fromEntries(Object.entries(arg))
+                : arg,
+        ),
+    }));
+
+describe("a builder is lazy, as 2.2.2's were", () => {
+    test("nothing is sent until it is awaited", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const built = db.select(person).limit(5);
+        await Promise.resolve();
+        expect(reached).toEqual([]);
+        await built;
+        expect(seen(reached)).toEqual([{ name: "select", args: [person, { limit: 5 }] }]);
+    });
+
+    test("awaiting it twice, and its then, catch and finally, share one call", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const built = db.select(person);
+        const first = await built;
+        const second = await built;
+        await built.catch(() => undefined);
+        await built.finally(() => undefined);
+        expect(second).toBe(first);
+        expect(reached).toHaveLength(1);
+    });
+
+    test("a chain method leaves the builder it was called on as it was", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const base = db.select(person);
+        await base.limit(1);
+        await base.start(2);
+        await base;
+        expect(seen(reached)).toEqual([
+            { name: "select", args: [person, { limit: 1 }] },
+            { name: "select", args: [person, { start: 2 }] },
+            { name: "select", args: [person] },
+        ]);
+    });
+
+    test("it is a Promise, and what then gives is a plain one", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const built = db.select(person);
+        expect(built).toBeInstanceOf(Promise);
+        expect(Object.prototype.toString.call(built)).toBe("[object Promise]");
+        const then = built.then((value) => value);
+        expect(Object.getPrototypeOf(then)).toBe(Promise.prototype);
+        expect(await Promise.resolve(built)).toEqual(await then);
+        expect(await Promise.all([built])).toHaveLength(1);
+    });
+});
+
+describe("a chain reaches the core as its options do", () => {
+    test("select", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const where = surql`age > ${18}`;
+        const version = new DateTime("2026-01-01T00:00:00Z");
+        const serverTimeout = new Duration("5s");
+        await db
+            .select(person)
+            .fields("name", "age")
+            .where(where)
+            .start(1)
+            .limit(2)
+            .fetch("friends", "pets")
+            .version(version)
+            .timeout(serverTimeout);
+        await db.select(person, {
+            fields: ["name", "age"],
+            where,
+            start: 1,
+            limit: 2,
+            fetch: ["friends", "pets"],
+            version,
+            serverTimeout,
+        });
+        await db.select(person).value("name");
+        const [chained, given, value] = seen(reached);
+        expect(chained).toEqual(given);
+        expect(value).toEqual({ name: "select", args: [person, { value: "name" }] });
+    });
+
+    test("create, update, upsert, insert, delete and relate", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const id = new RecordId("person", 1);
+        const timeout = new Duration("1s");
+        const where = surql`active = true`;
+        await db.create(person).content({ name: "a" }).output("after").timeout(timeout);
+        await db.create(person, {
+            content: { name: "a" },
+            output: "after",
+            serverTimeout: timeout,
+        });
+        await db.update(person).merge({ a: 1 }).where(where).output("diff");
+        await db.update(person, { merge: { a: 1 }, where, output: "diff" });
+        await db.upsert(id).replace({ b: 2 });
+        await db.upsert(id, { replace: { b: 2 } });
+        await db.update(id).patch([{ op: "add", path: "/c", value: 3 }]);
+        await db.update(id, { patch: [{ op: "add", path: "/c", value: 3 }] });
+        await db
+            .insert(person, { content: [{ a: 1 }] })
+            .ignore()
+            .output("none");
+        await db.insert(person, { content: [{ a: 1 }], ignore: true, output: "none" });
+        await db.insert(new Table("likes"), { content: [{ in: id, out: id }] }).relation();
+        await db.insert(new Table("likes"), { content: [{ in: id, out: id }], relation: true });
+        await db.delete(id).output("before");
+        await db.delete(id, { output: "before" });
+        await db.relate(id, new Table("likes"), id, { content: { at: 1 } }).timeout(timeout);
+        await db.relate(id, new Table("likes"), id, {
+            content: { at: 1 },
+            serverTimeout: timeout,
+        });
+        const all = seen(reached);
+        for (let at = 0; at < all.length; at += 2) {
+            expect(all[at]).toEqual(all[at + 1]);
+        }
+        expect(all).toHaveLength(16);
+    });
+
+    test("the options a call was given stay, and a chain adds to them", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.select(person, { limit: 3 }).start(1);
+        await db.select(person, { limit: 3 }).limit(4);
+        expect(seen(reached)).toEqual([
+            { name: "select", args: [person, { limit: 3, start: 1 }] },
+            { name: "select", args: [person, { limit: 4 }] },
+        ]);
+    });
+
+    test("decision 36: a decoder given to the call reaches the core through a chain", async () => {
+        class Options {
+            readonly #decoder = Person;
+            get decoder() {
+                return this.#decoder;
+            }
+        }
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.select(person, { decoder: Person }).limit(1);
+        await db.select(person, new Options()).limit(1);
+        const [plain, getter] = reached;
+        expect(Reflect.get(Object(plain?.args[1]), "decoder")).toBe(Person);
+        expect(Reflect.get(Object(plain?.args[1]), "limit")).toBe(1);
+        expect(Reflect.get(Object(getter?.args[1]), "decoder")).toBe(Person);
+        expect(Reflect.get(Object(getter?.args[1]), "limit")).toBe(1);
+    });
+});
+
+describe("where takes an expression, as 2.2.2's did", () => {
+    test("it is written before the call is sent, as expr writes it", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.select(person).where(eq("name", "a"));
+        const written = await Facade.expr(eq("name", "a"));
+        const where = Reflect.get(Object(reached[0]?.args[1]), "where");
+        expect(where).toBeInstanceOf(BoundQuery);
+        expect(where.query).toBe(written.query);
+        expect(Object.values(where.bindings)).toEqual(Object.values(written.bindings));
+    });
+
+    test("undefined, null and false are no condition", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.select(person).where(undefined);
+        await db.select(person).where(null);
+        await db.select(person).where(false);
+        await db.select(person, { where: surql`a = 1` }).where(false);
+        expect(seen(reached)).toEqual([
+            { name: "select", args: [person] },
+            { name: "select", args: [person] },
+            { name: "select", args: [person] },
+            { name: "select", args: [person] },
+        ]);
+    });
+
+    test("an expression that cannot be written rejects with SurrealExpressionError, and nothing is sent", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const broken = {
+            toSQL: () => {
+                throw new Error("broken");
+            },
+        };
+        expect(await reason(db.update(person).where(broken))).toBeInstanceOf(
+            SurrealExpressionError,
+        );
+        expect(reached).toEqual([]);
+    });
+});
+
+describe("json, signal and requestTimeout", () => {
+    test("json gives the answer as jsonify does", async () => {
+        const answer = { id: new RecordId("person", 1), at: new DateTime("2026-01-01T00:00:00Z") };
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayer(reached, { select: () => Effect.succeed(answer) }),
+        );
+        expect(await db.select(person).json()).toEqual(jsonify(answer));
+        expect(await db.select(person)).toBe(answer);
+    });
+
+    test("signal abandons the call with the signal's reason", async () => {
+        const db = await Facade.SurrealClient.connect(
+            fakeLayer([], { select: () => Effect.never }),
+        );
+        try {
+            const abort = new AbortController();
+            const pending = reason(db.select(person).signal(abort.signal));
+            await Promise.resolve();
+            abort.abort();
+            const unsettled = new Promise((resolve) => setTimeout(resolve, 1000, "unsettled"));
+            expect(await Promise.race([pending, unsettled])).toBe(abort.signal.reason);
+        } finally {
+            // A call the signal did not abandon is interrupted here, not waited for.
+            await db.close({ timeout: 5 });
+        }
+    });
+
+    test("requestTimeout replaces the client's limit for the call, and 0 is none", async () => {
+        const slow = Core.Surreal.layer({ requestTimeout: "100 millis" }).pipe(
+            Layer.provide(
+                TestTransport.layer({
+                    script: {
+                        query: () =>
+                            Effect.delay(
+                                Effect.succeed([{ status: "OK", time: "1ms", result: 1 }]),
+                                "300 millis",
+                            ),
+                    },
+                }),
+            ),
+        );
+        await using db = await Facade.SurrealClient.connect(slow);
+        expect(await db.query("RETURN 1").requestTimeout(0)).toEqual([1]);
+        expect(await db.query("RETURN 1").requestTimeout(2000)).toEqual([1]);
+        const tag = await db.query("RETURN 1").then(
+            () => "answered",
+            (error: unknown) => Reflect.get(Object(error), "_tag"),
+        );
+        expect(tag).toBe("SurrealTimeoutError");
+    });
+});
+
+describe("query's collect and responses", () => {
+    test("collect picks the results by index, in the order given", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayer(reached, { query: () => Effect.succeed(["a", "b", "c"]) }),
+        );
+        expect(await db.query("RETURN 1").collect()).toEqual(["a", "b", "c"]);
+        expect(await db.query("RETURN 1").collect(2, 0)).toEqual(["c", "a"]);
+    });
+
+    test("responses runs queryAnswers, and picks by index", async () => {
+        const reached: Array<Reached> = [];
+        const answers: ReadonlyArray<StatementAnswer> = [
+            { ok: true, value: 1 },
+            { ok: true, value: 2 },
+        ];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayer(reached, { queryAnswers: () => Effect.succeed(answers) }),
+        );
+        expect(await db.query("RETURN 1", { bindings: { a: 1 } }).responses()).toEqual(answers);
+        expect(await db.query("RETURN 1").responses(1)).toEqual([answers[1]]);
+        expect(reached.map((call) => call.name)).toEqual(["queryAnswers", "queryAnswers"]);
+        expect(seen(reached)[0]?.args).toEqual(["RETURN 1", { bindings: { a: 1 } }]);
+    });
+
+    test("run takes json", async () => {
+        const reached: Array<Reached> = [];
+        const answer = new RecordId("person", 1);
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayer(reached, { run: () => Effect.succeed(answer) }),
+        );
+        expect(await db.run("fn::f", [1]).json()).toEqual(jsonify(answer));
+    });
+});

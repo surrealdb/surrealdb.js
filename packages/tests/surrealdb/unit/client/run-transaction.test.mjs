@@ -113,10 +113,11 @@ test("aborting a native run preserves the signal reason and never resends", asyn
     );
     try {
         const abort = new AbortController();
-        const call = db.run("fn::slow", [], { signal: abort.signal });
+        // A builder sends its call when it is first awaited: this starts it.
+        const call = rejected(db.run("fn::slow", [], { signal: abort.signal }));
         await started;
         abort.abort();
-        assert.equal(await rejected(call), abort.signal.reason);
+        assert.equal(await call, abort.signal.reason);
         assert.deepEqual(await db.runEffect(methods), ["run"]);
     } finally {
         await db.close();
