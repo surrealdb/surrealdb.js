@@ -1,7 +1,7 @@
 // A transaction's run, from JavaScript: one SurrealQL statement sent in the transaction, as 2.2.2
 // sent it, and refused once the transaction has ended.
 import assert from "node:assert/strict";
-import { deliveryOf, Surreal, SurrealUsageError } from "@surrealdb/effect";
+import { deliveryOf, Surreal, SurrealEncodeError, SurrealUsageError } from "@surrealdb/effect";
 import { SurrealClient } from "@surrealdb/effect/promise";
 import { layer, TestTransport } from "@surrealdb/effect/testing";
 import * as Effect from "effect/Effect";
@@ -89,6 +89,33 @@ for (const outcome of ["commit", "cancel", "interrupt"]) {
         }
     });
 }
+
+test("a transaction's run sends no statement for a name or a version that is not one", async () => {
+    const db = await SurrealClient.connect(client());
+    try {
+        await db.withTransaction(async (tx) => {
+            const injected = [
+                [tx.run("fn::x(); REMOVE TABLE person; RETURN fn::y", []), "name"],
+                [
+                    tx.run(
+                        "ml::model",
+                        "1.0.0>(); REMOVE TABLE person; RETURN ml::model<1.0.0",
+                        [],
+                    ),
+                    "version",
+                ],
+            ];
+            for (const [call, path] of injected) {
+                const failure = await rejected(call);
+                assert.ok(failure instanceof SurrealEncodeError);
+                assert.equal(failure.path, path);
+            }
+        });
+        assert.deepEqual(await db.runEffect(methods), ["begin", "commit"]);
+    } finally {
+        await db.close();
+    }
+});
 
 test("a detached session takes precedence over an ended transaction", async () => {
     const db = await SurrealClient.connect(client());
