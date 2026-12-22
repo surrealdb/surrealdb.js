@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DispatchedPromise } from "../../../sdk/src/internal/dispatched-promise";
 
 class Dispatched<T> extends DispatchedPromise<T> {
+    readonly operation = "test";
     dispatchCount = 0;
 
     constructor(

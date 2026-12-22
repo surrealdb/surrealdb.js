@@ -30,6 +30,9 @@ export abstract class DispatchedPromise<T> extends Promise<T> {
 
     protected abstract dispatch(): Promise<T>;
 
+    /** The operation the builder performs, such as `"select"`, stable for spans and logs */
+    abstract readonly operation: string;
+
     constructor() {
         super(NOOP);
 
