@@ -1,7 +1,5 @@
 # Migrating from 2.x to 3.0
 
-3.0 is a proposal on a fork. It is not a SurrealDB release.
-
 3.0 has two ways in. Both run the same client:
 
 - **The Effect API** (`@surrealdb/effect`). Every operation returns an `Effect` or a `Stream`, the client is a service, and you connect by building a layer.
@@ -16,6 +14,17 @@ The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 - `done`: the 3.0 form exists and is proved.
 - `todo`: the form shown is the one 3.0 means to have, or the work is not built yet ("not yet in 3.0").
 - `removed`: the 2.x call has no 3.0 counterpart, and the reason is given.
+
+## Code written against a 3.0 alpha
+
+The 3.0 alphas were installed from git and never published to npm. 3.0 keeps no compatibility layer for their shapes (decision 1 of [`v3/DECISIONS.md`](v3/DECISIONS.md)), so code written against one needs these edits:
+
+- **The Effect API is `@surrealdb/effect`.** Import from `@surrealdb/effect` where the code imported from `surrealdb`, and from `@surrealdb/effect/schema` and `@surrealdb/effect/testing` where it imported `surrealdb/schema` and `surrealdb/testing`. The package split needs no other edit in an Effect program.
+- **The Promise API is `surrealdb`.** Import `SurrealClient` from `surrealdb` where the code imported `surrealdb/promise`; `RecordId`, `Table`, `surql` and the other values come from the same import. A Promise program that builds its own layer with `Surreal.layer` or `Surreal.layerHttp`, runs Effect code through `runEffect` with `Surreal.withSession` or `Surreal.withRequestTimeout`, or calls `versionSupports`, imports those from `@surrealdb/effect`. `SurrealClient.connect` takes that layer as before.
+- **The data comes before the options.** `query`, `gql`, `insert` and `relate` take the data as its own argument: see [Data before options in the Promise API](#data-before-options-in-the-promise-api).
+- **A token is a `Secret`.** A token the Promise API gives back is an `AccessToken` or a `RefreshToken`, each a `Secret`, not the core's `Redacted`. Call `reveal(token)` where the code called `Redacted.value(token)`.
+- **A builder is sent when it is awaited.** In the alphas each Promise call was sent when it was made. Now `select`, `create`, `update`, `upsert`, `insert`, `delete`, `relate`, a session's `run` and `query` return a builder, which is sent when it is first awaited or its `then`, `catch` or `finally` is called, as in 2.x. A builder that is never awaited sends nothing: `void db.delete(id)` deletes nothing, while `db.delete(id).catch(report)` sends. Each builder extends `Promise`, so a lint rule for floating promises, such as typescript-eslint's `no-floating-promises`, finds the calls that need an `await`.
+- **Two fixes change what earlier alphas did:** [Session cleanup from alpha.15](#session-cleanup-from-alpha15) and [Early exits in a batch from alpha.14](#early-exits-in-a-batch-from-alpha14).
 
 ## What changes everywhere
 
