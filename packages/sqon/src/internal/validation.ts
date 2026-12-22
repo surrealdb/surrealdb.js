@@ -1,5 +1,7 @@
 import { type Bound, BoundExcluded, BoundIncluded } from "../utils/range.ts";
-import { type RecordIdValue, Table, Uuid } from "../value/index.ts";
+import type { RecordIdValue } from "../value/record-id.ts";
+import { Table } from "../value/table.ts";
+import { Uuid } from "../value/uuid.ts";
 
 const MIN_I64 = -(2n ** 63n);
 const MAX_I64 = 2n ** 63n - 1n;

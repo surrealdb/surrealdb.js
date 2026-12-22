@@ -128,11 +128,36 @@ db.select(person, { signl: AbortSignal.abort() });
 // @ts-expect-error a key no form of the call names, beside a real one
 db.query("SELECT 1", { bindings: {}, binding: {} });
 
+// ---- 2.2.2's positional data. An object that could be read as the options or as the data, by
+// the facade's rule at run time, does not compile: it goes as `content` or `bindings`.
+
+db.insert(person, { name: "a" });
+db.insert(person, [loose]);
+db.insert(person, { content: loose });
+db.query("RETURN $name", { name: "a" });
+db.query("RETURN $timeout", { bindings: { timeout: 1 } });
+// @ts-expect-error data with a key the options have: `{ content: { name, timeout } }`
+db.insert(person, { name: "a", timeout: 1 });
+// @ts-expect-error data typed with an index signature could hold only the options' keys
+db.insert(person, loose);
+// @ts-expect-error bindings typed with an index signature: `{ bindings: loose }`
+db.query("RETURN 1", loose);
+// @ts-expect-error a binding named as an option, beside one that is not
+db.query("RETURN $a", { a: 1, signal: AbortSignal.abort() });
+// @ts-expect-error data and options both, with the data's `content` too
+db.insert(person, { content: [] }, { content: [] });
+
 // ---- D38: 2.x's `RelatePromise#unique()` set an option that nothing read. An option the call
 // does not have does not compile, so a relation's uniqueness is written in SurrealQL or an index.
+// An object of fields alone is the edge's data, as 2.2.2's `relate(from, edge, to, data)` took it.
 
 export const relateUniqueIsNotAnOption = () =>
-    // @ts-expect-error `unique` is not an option of `relate`: no form of the call names it
+    // @ts-expect-error `unique` is not an option of `relate`, and data does not hold `content`
+    db.relate(new RecordId("a", 1), new Table("e"), new RecordId("b", 2), {
+        content: {},
+        unique: true,
+    });
+export const relateUniqueIsData = () =>
     db.relate(new RecordId("a", 1), new Table("e"), new RecordId("b", 2), { unique: true });
 
 // ---- Decision 11: a statement's arguments are checked at the call.
@@ -163,18 +188,17 @@ if (isSurrealError(thrown)) {
     thrown satisfies string;
 }
 
-// ---- surql: a Promise is not a value. Its value is a binding once it is awaited.
+// ---- surql: a Promise is not a value. Its value is a binding once it is awaited. The facade's
+// `expr` gives its query at once, as 2.2.2's did.
 
 declare const unknownValue: unknown;
 declare const values: ReadonlyArray<unknown>;
 surql`SELECT * FROM person WHERE name = ${"a"} AND age > ${18} AND ${surql`active = true`}`;
 surql`SELECT * FROM person WHERE data = ${unknownValue}`;
 export const awaitedFirst = async (): Promise<BoundQuery> =>
-    surql`SELECT * FROM person WHERE id = ${await db.select(person)} AND ${await expr(eq("a", 1))}`;
+    surql`SELECT * FROM person WHERE id = ${await db.select(person)} AND ${expr(eq("a", 1))}`;
 export const spread = (strings: TemplateStringsArray): BoundQuery => surql(strings, ...values);
 // @ts-expect-error a Promise is awaited before it is a binding of surql
 surql`SELECT * FROM person WHERE id = ${db.select(person)}`;
-// @ts-expect-error the facade's expr gives a Promise of the condition: await it first
-surql`SELECT * FROM person WHERE ${expr(eq("a", 1))}`;
 // @ts-expect-error a builder is a Promise too
 surql`SELECT * FROM person WHERE id = ${db.select(person).limit(1)}`;

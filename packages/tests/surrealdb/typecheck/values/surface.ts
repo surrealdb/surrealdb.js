@@ -260,6 +260,64 @@ export function jsonified(): void {
         >
     >();
     holds<Equals<Jsonify<[U64, Decimal]>, [string, string]>>();
+    holds<Equals<Jsonify<readonly DateTime[]>, readonly string[]>>();
+    holds<Equals<Jsonify<unknown>, unknown>>();
+    holds<Equals<Jsonify<null>, null>>();
+    holds<Equals<Jsonify<string & { readonly brand: "id" }>, string & { readonly brand: "id" }>>();
+    holds<Equals<Jsonify<{ data: Uint8Array }>, { data: Uint8Array }>>();
+    holds<Equals<Jsonify<{ run: (n: number) => string }>, { run: (n: number) => string }>>();
+    holds<Equals<Jsonify<Map<string, Decimal>>, Map<string, string>>>();
+}
+
+/** An interface converts as the type alias of the same shape does. */
+export function jsonifiedInterfaces(): void {
+    interface Person {
+        id: RecordId<"person">;
+        born: DateTime;
+        name: string;
+    }
+    type PersonAlias = {
+        id: RecordId<"person">;
+        born: DateTime;
+        name: string;
+    };
+    holds<Equals<Jsonify<Person>, { id: `person:${string}`; born: string; name: string }>>();
+    holds<Equals<Jsonify<Person>, Jsonify<PersonAlias>>>();
+
+    interface Team {
+        lead: Person;
+        members: Person[];
+        founded?: DateTime;
+        readonly budget: Decimal;
+    }
+    type TeamAlias = {
+        lead: PersonAlias;
+        members: PersonAlias[];
+        founded?: DateTime;
+        readonly budget: Decimal;
+    };
+    type JsonPerson = { id: `person:${string}`; born: string; name: string };
+    holds<
+        Equals<
+            Jsonify<Team>,
+            {
+                lead: JsonPerson;
+                members: JsonPerson[];
+                founded?: string;
+                readonly budget: string;
+            }
+        >
+    >();
+    holds<Equals<Jsonify<Team>, Jsonify<TeamAlias>>>();
+    holds<Equals<Jsonify<Person[]>, JsonPerson[]>>();
+    holds<Equals<Jsonify<[Person, Team]>, [JsonPerson, Jsonify<TeamAlias>]>>();
+
+    // A field named like a member of a value class does not make the object that class
+    interface Reading {
+        value: DateTime;
+        buffer: Decimal;
+    }
+    holds<Equals<Jsonify<Reading>, { value: string; buffer: string }>>();
 }
 
 export function shapedParts(): void {

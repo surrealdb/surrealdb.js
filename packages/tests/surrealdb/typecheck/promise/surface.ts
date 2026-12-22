@@ -71,6 +71,9 @@ import {
 } from "@surrealdb/effect";
 import { Effect, type Layer, Redacted, Schedule, Schema, type Stream, type Types } from "effect";
 import {
+    type AccessToken as FacadeAccessToken,
+    type Tokens as FacadeTokens,
+    type Transport as FacadeTransport,
     type Failures,
     type HttpConnectOptions,
     isSurrealError,
@@ -184,7 +187,13 @@ export type Equality = [
     Assert<Same<typeof runDecoded, typeof coreRunDecoded>>,
     Assert<Same<typeof runPlain, typeof coreRunPlain>>,
     Assert<Same<typeof executed, typeof coreExecuted>>,
-    Assert<Same<typeof signedIn, ReturnType<Session["signin"]>>>,
+    // The facade gives its own tokens for the core's, with the core's failures.
+    Assert<
+        Types.Equals<
+            [Awaited<typeof signedIn>, Failures<typeof signedIn>],
+            [FacadeTokens, Effect.Error<ReturnType<Session["signin"]>>]
+        >
+    >,
     Assert<Same<typeof authenticated, ReturnType<Session["authenticate"]>>>,
     Assert<Same<typeof used, ReturnType<Session["use"]>>>,
     Assert<Same<typeof batch, ReturnType<Session["transaction"]>>>,
@@ -194,8 +203,29 @@ export type Equality = [
     Assert<SameStream<typeof rowsDecoded, typeof coreRowsDecoded>>,
     Assert<SameStream<typeof rowsPlain, typeof coreRowsPlain>>,
     Assert<SameStream<typeof states, Connection["status"]["changes"]>>,
-    Assert<SameStream<typeof reports, Connection["status"]["restored"]["changes"]>>,
-    Assert<Same<typeof report, Connection["status"]["restored"]["current"]>>,
+    // A restore's report is the core's, with the facade's tokens.
+    Assert<
+        Types.Equals<
+            typeof reports,
+            SurrealIterable<ReadonlyArray<FacadeTransport.Restored>, never>
+        >
+    >,
+    Assert<
+        Types.Equals<
+            [Awaited<typeof report>, Failures<typeof report>],
+            [ReadonlyArray<FacadeTransport.Restored>, never]
+        >
+    >,
+    Assert<
+        Types.Equals<
+            Omit<FacadeTransport.Restored, "access" | "refresh">,
+            Omit<
+                Effect.Success<Connection["status"]["restored"]["current"]>[number],
+                "access" | "refresh"
+            >
+        >
+    >,
+    Assert<Types.Equals<FacadeTransport.Restored["access"], FacadeAccessToken | undefined>>,
     Assert<
         Types.Equals<
             Awaited<typeof liveDecoded>,
@@ -213,7 +243,12 @@ export type Equality = [
     Assert<Same<typeof namespace, Session["namespace"]>>,
     Assert<Same<typeof database, Session["database"]>>,
     Assert<Same<typeof variables, Session["variables"]>>,
-    Assert<Same<typeof accessToken, Session["accessToken"]>>,
+    Assert<
+        Types.Equals<
+            [Awaited<typeof accessToken>, Failures<typeof accessToken>],
+            [FacadeAccessToken | undefined, Effect.Error<Session["accessToken"]>]
+        >
+    >,
     Assert<Same<typeof closed, Session["closed"]>>,
     Assert<Same<typeof reset, Session["reset"]>>,
     Assert<Same<typeof revoked, ReturnType<Session["revoke"]>>>,

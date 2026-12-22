@@ -146,6 +146,39 @@ describe("decision 4: an entry's declarations declare nothing of the core again"
         ).toEqual([]);
     });
 
+    test("an entry's class where the core has a constant of the name is its own, not a copy", () => {
+        const core = "export declare const AccessToken: (token: string) => AccessToken;\n";
+        expect(repeatedDeclarations(core, "export declare class AccessToken {}\n")).toEqual([]);
+        expect(repeatedDeclarations(core, "export declare const AccessToken: 1;\n")).toEqual([
+            "AccessToken",
+        ]);
+    });
+
+    test("a namespace of the entry's own types is not a copy; one that holds a value is", () => {
+        const core = [
+            "declare class SurrealTransport {}",
+            "interface Restored {}",
+            "declare namespace Transport { export { SurrealTransport, Restored }; }",
+            "export { Transport };",
+        ].join("\n");
+        const ofTypes = [
+            "type Restored = { readonly session: string };",
+            "interface ReadyFailure {}",
+            "declare namespace Transport$1 { export { Restored, ReadyFailure }; }",
+            "export { Transport$1 as Transport };",
+        ].join("\n");
+        expect(repeatedDeclarations(core, ofTypes)).toEqual([]);
+        const ofValues = [
+            "declare class Restored {}",
+            "declare namespace Transport$1 { export { Restored }; }",
+            "export { Transport$1 as Transport };",
+        ].join("\n");
+        expect(repeatedDeclarations(core, ofValues)).toEqual(["Transport"]);
+        expect(repeatedDeclarations(core, "declare namespace Transport {}\n")).toEqual([
+            "Transport",
+        ]);
+    });
+
     test("declarations that only import the core's are clean", () => {
         expect(
             repeatedDeclarations(

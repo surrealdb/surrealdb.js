@@ -38,18 +38,14 @@ import {
     TIMESTAMP_SYMBOL,
     UUID_SYMBOL,
 } from "../../utils/symbols.ts";
-import type { DateTimeTuple } from "../../value/datetime.ts";
+import { BigDecimal } from "../../value/big-decimal.ts";
+import { DateTime, type DateTimeTuple } from "../../value/datetime.ts";
+import { Decimal } from "../../value/decimal.ts";
+import { Duration } from "../../value/duration.ts";
 import { FileRef } from "../../value/file.ts";
-import { floatValue, readFloat } from "../../value/float.ts";
+import { Float, floatValue, readFloat } from "../../value/float.ts";
+import { Future } from "../../value/future.ts";
 import {
-    BigDecimal,
-    DateTime,
-    Decimal,
-    Duration,
-    F16,
-    F32,
-    Float,
-    Future,
     GeometryCollection,
     GeometryLine,
     GeometryMultiLine,
@@ -57,29 +53,33 @@ import {
     GeometryMultiPolygon,
     GeometryPoint,
     GeometryPolygon,
+} from "../../value/geometry.ts";
+import { Interval } from "../../value/interval.ts";
+import { PlainDate } from "../../value/plain-date.ts";
+import { PlainTime } from "../../value/plain-time.ts";
+import { Range } from "../../value/range.ts";
+import { RecordId, type RecordIdValue } from "../../value/record-id.ts";
+import { RecordIdRange } from "../../value/record-id-range.ts";
+import { Regex } from "../../value/regex.ts";
+import {
+    F16,
+    F32,
+    f16Bits,
+    f16round,
     I8,
     I16,
     I32,
-    Interval,
-    PlainDate,
-    PlainTime,
-    Range,
-    RecordId,
-    RecordIdRange,
-    type RecordIdValue,
-    Regex,
     SizedNumber,
     type SizedNumberKind,
-    StringRecordId,
-    Table,
-    Timestamp,
     U8,
     U16,
     U32,
     U64,
-    Uuid,
-} from "../../value/index.ts";
-import { f16Bits, f16round } from "../../value/sized.ts";
+} from "../../value/sized.ts";
+import { StringRecordId } from "../../value/string-record-id.ts";
+import { Table } from "../../value/table.ts";
+import { Timestamp } from "../../value/timestamp.ts";
+import { Uuid } from "../../value/uuid.ts";
 import { guarded, strict } from "../wire.ts";
 import {
     compactDatetime,
@@ -91,7 +91,13 @@ import {
 } from "./checks.ts";
 import { decodeStrict } from "./decode.ts";
 import { StrictReader } from "./reader.ts";
-import { cborToRange, rangeToCbor } from "./utils.ts";
+import {
+    cborToRange,
+    rangeToCbor,
+    TAG_BOUND_EXCLUDED,
+    TAG_BOUND_INCLUDED,
+    TAG_RANGE,
+} from "./utils.ts";
 
 // Tags from the spec - https://www.iana.org/assignments/cbor-tags/cbor-tags.xhtml
 const TAG_SPEC_UUID = 37;
@@ -106,11 +112,6 @@ const TAG_STRING_DECIMAL = 10;
 const TAG_CUSTOM_DATETIME = 12;
 const TAG_CUSTOM_DURATION = 14;
 const TAG_FUTURE = 15;
-
-// Ranges
-export const TAG_RANGE = 49;
-export const TAG_BOUND_INCLUDED = 50;
-export const TAG_BOUND_EXCLUDED = 51;
 
 // File Pointer
 const TAG_FILE_POINTER = 55;

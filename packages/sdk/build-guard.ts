@@ -54,16 +54,99 @@ export const bundleEntry = async (
 const plain = (name: string): string => name.replace(/\$\d+$/, "");
 
 /**
- * Every class, constant, function, namespace and enum a declaration file declares at its top
- * level, whether it exports it directly, through `export { a as b }` or inside a namespace. A
- * bundle of declarations holds only what its entry's exports reach, so each of these is part of
- * what the core is.
+ * What a declaration is. A copy of one of the core's declarations is made by the same bundler from
+ * the same source, so it is of the same kind: an entry's class of its own where the core has a
+ * constant of the name, such as the facade's `AccessToken`, is not a copy.
  */
-const declaredIn = (text: string, withAliases: boolean): ReadonlyArray<string> => {
+type Kind = "class" | "function" | "namespace" | "enum" | "constant";
+
+/** A name a declaration file declares, and its kind: `undefined` where the file does not say. */
+interface Declared {
+    readonly name: string;
+    readonly kind: Kind | undefined;
+}
+
+/** The kind of a top-level statement, if it declares one of these. */
+const kindOf = (statement: ts.Statement): Kind | undefined => {
+    if (ts.isClassDeclaration(statement)) return "class";
+    if (ts.isFunctionDeclaration(statement)) return "function";
+    if (ts.isModuleDeclaration(statement)) return "namespace";
+    if (ts.isEnumDeclaration(statement)) return "enum";
+    if (ts.isVariableStatement(statement)) return "constant";
+    return undefined;
+};
+
+/** The innermost block of a namespace, through each level of a dotted name such as `A.B`. */
+const blockOf = (namespace: ts.ModuleDeclaration): ts.ModuleBlock | undefined => {
+    let body = namespace.body;
+    while (body !== undefined && ts.isModuleDeclaration(body)) body = body.body;
+    return body !== undefined && ts.isModuleBlock(body) ? body : undefined;
+};
+
+/**
+ * True when a namespace holds types and nothing else: each statement in it is an interface, a
+ * type alias, or an export list of names the file declares only as interfaces and type aliases.
+ * Such a namespace has no value, so it is no second copy of anything. An empty one is not one.
+ */
+const holdsOnlyTypes = (namespace: ts.ModuleDeclaration, file: ts.SourceFile): boolean => {
+    const block = blockOf(namespace);
+    if (block === undefined || block.statements.length === 0) return false;
+    return block.statements.every(
+        (statement) =>
+            isType(statement) ||
+            (ts.isExportDeclaration(statement) &&
+                statement.moduleSpecifier === undefined &&
+                statement.exportClause !== undefined &&
+                ts.isNamedExports(statement.exportClause) &&
+                statement.exportClause.elements.every((element) =>
+                    onlyTypes(file, (element.propertyName ?? element.name).text),
+                )),
+    );
+};
+
+/** True when a statement declares a type and nothing else. */
+const isType = (statement: ts.Statement): boolean =>
+    ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement);
+
+/** True when the file declares `name` at its top level, and only as interfaces and type aliases. */
+const onlyTypes = (file: ts.SourceFile, name: string): boolean => {
+    const named = file.statements.filter(
+        (statement) =>
+            (isType(statement) || kindOf(statement) !== undefined) && declaresName(statement, name),
+    );
+    return named.length > 0 && named.every(isType);
+};
+
+/** True when a top-level statement declares `name`. */
+const declaresName = (statement: ts.Statement, name: string): boolean => {
+    if (ts.isVariableStatement(statement)) {
+        return statement.declarationList.declarations.some(
+            (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name,
+        );
+    }
+    const named = statement as ts.Statement & { readonly name?: ts.Node }; // type assertion: every declaration but a variable statement has an optional `name`
+    return named.name !== undefined && ts.isIdentifier(named.name) && named.name.text === name;
+};
+
+/**
+ * Every class, constant, function, namespace and enum a declaration file declares at its top
+ * level, whether it exports it directly, through `export { a as b }` or inside a namespace, with
+ * its kind. A bundle of declarations holds only what its entry's exports reach, so each of these
+ * is part of what the core is. A namespace of types alone is left out: it has no value.
+ */
+const declaredIn = (text: string, withAliases: boolean): ReadonlyArray<Declared> => {
     const file = ts.createSourceFile("entry.d.ts", text, ts.ScriptTarget.Latest, true);
-    const names: Array<string> = [];
+    const declared: Array<Declared> = [];
+    /** The kind of the top-level declaration an export list names, if the file has it. */
+    const kindByName = (name: string): Kind | undefined => {
+        const statement = file.statements.find(
+            (candidate) => kindOf(candidate) !== undefined && declaresName(candidate, name),
+        );
+        return statement === undefined ? undefined : kindOf(statement);
+    };
     const visit = (statements: ts.NodeArray<ts.Statement>): void => {
         for (const statement of statements) {
+            if (ts.isModuleDeclaration(statement) && holdsOnlyTypes(statement, file)) continue;
             if (
                 (ts.isClassDeclaration(statement) ||
                     ts.isFunctionDeclaration(statement) ||
@@ -72,10 +155,12 @@ const declaredIn = (text: string, withAliases: boolean): ReadonlyArray<string> =
                 statement.name !== undefined &&
                 ts.isIdentifier(statement.name)
             ) {
-                names.push(plain(statement.name.text));
+                declared.push({ name: plain(statement.name.text), kind: kindOf(statement) });
             } else if (ts.isVariableStatement(statement)) {
                 for (const declaration of statement.declarationList.declarations) {
-                    if (ts.isIdentifier(declaration.name)) names.push(plain(declaration.name.text));
+                    if (ts.isIdentifier(declaration.name)) {
+                        declared.push({ name: plain(declaration.name.text), kind: "constant" });
+                    }
                 }
             } else if (
                 withAliases &&
@@ -84,22 +169,25 @@ const declaredIn = (text: string, withAliases: boolean): ReadonlyArray<string> =
                 statement.exportClause !== undefined &&
                 ts.isNamedExports(statement.exportClause)
             ) {
-                // `export { Internal as Name }`: the name it is exported by is the core's too.
+                // `export { Internal as Name }`: the name it is exported by is the core's too, of
+                // the kind `Internal` is, or of any kind where the file does not declare it. A
+                // type has no value, and is left out.
                 for (const element of statement.exportClause.elements) {
-                    names.push(plain(element.name.text));
+                    const local = (element.propertyName ?? element.name).text;
+                    if (onlyTypes(file, local)) continue;
+                    declared.push({ name: plain(element.name.text), kind: kindByName(local) });
                 }
             }
             // What a namespace declares inside is declared by the file as well, through each
             // level of a dotted name such as `namespace A.B`.
             if (ts.isModuleDeclaration(statement)) {
-                let body = statement.body;
-                while (body !== undefined && ts.isModuleDeclaration(body)) body = body.body;
-                if (body !== undefined && ts.isModuleBlock(body)) visit(body.statements);
+                const block = blockOf(statement);
+                if (block !== undefined) visit(block.statements);
             }
         }
     };
     visit(file.statements);
-    return names;
+    return declared;
 };
 
 /** What an entry's declarations declare again of what the core's declarations declare. */
@@ -108,9 +196,21 @@ export const repeatedDeclarations = (
     entryText: string,
 ): ReadonlyArray<string> => {
     // The core's names include what it exports under an alias. The entry's are what it declares:
-    // a name it passes on from the core is the core's own, not a second copy.
-    const inCore = new Set(declaredIn(coreText, true));
-    return [...new Set(declaredIn(entryText, false).filter((name) => inCore.has(name)))];
+    // a name it passes on from the core is the core's own, not a second copy. A copy is of the
+    // kind the core's declaration is.
+    const inCore = declaredIn(coreText, true);
+    const repeats = (entry: Declared) =>
+        inCore.some(
+            (core) =>
+                core.name === entry.name && (core.kind === undefined || core.kind === entry.kind),
+        );
+    return [
+        ...new Set(
+            declaredIn(entryText, false)
+                .filter(repeats)
+                .map((entry) => entry.name),
+        ),
+    ];
 };
 
 /** Compare the JavaScript entry names with the values consumers see in the

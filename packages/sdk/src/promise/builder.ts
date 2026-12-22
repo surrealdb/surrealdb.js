@@ -46,6 +46,12 @@ export const unchained: Chained = Object.freeze({
 /** Starts the call of a builder, with what its chain added. */
 export type Start = (chained: Chained) => Promise<unknown>;
 
+/** The streams of a query, by the client's operation that gives each. */
+export type StreamName = "queryStream" | "queryRows" | "queryStatements";
+
+/** Opens a stream of a query, with the options its chain added. Nothing is sent until a loop begins. */
+export type OpenStream = (name: StreamName, chained: Chained) => AsyncIterable<unknown>;
+
 /** Satisfies the `Promise` constructor. The state it gives is never read. */
 const unsettled = (): void => undefined;
 
@@ -70,6 +76,11 @@ export abstract class Builder extends Promise<unknown> {
 
     /** A builder of the same kind, for the same call, with what `chained` holds. */
     protected abstract make(start: Start, chained: Chained): Builder;
+
+    /** What this builder's chain added. */
+    protected get chain(): Chained {
+        return this.#chained;
+    }
 
     /** This builder with `change` made to what its chain added. */
     protected derive(change: Partial<Chained>): Builder {
@@ -277,10 +288,29 @@ export class RunBuilder extends Builder {
     }
 }
 
-/** `query`'s chain. */
+/** `query`'s chain, and its streams, each a call of its own. */
 export class QueryBuilder extends Builder {
+    readonly #open: OpenStream;
+
+    constructor(start: Start, chained: Chained, open: OpenStream) {
+        super(start, chained);
+        this.#open = open;
+    }
+
     protected make(start: Start, chained: Chained): QueryBuilder {
-        return new QueryBuilder(start, chained);
+        return new QueryBuilder(start, chained, this.#open);
+    }
+    /** Every statement's chunks, as the server sends them: the client's `queryStream`. */
+    stream(): AsyncIterable<unknown> {
+        return this.#open("queryStream", this.chain);
+    }
+    /** The rows of one statement, as the server sends them: the client's `queryRows`. */
+    rows(): AsyncIterable<unknown> {
+        return this.#open("queryRows", this.chain);
+    }
+    /** Each statement once it is final, with all of its rows: the client's `queryStatements`. */
+    statements(): AsyncIterable<unknown> {
+        return this.#open("queryStatements", this.chain);
     }
     /** The results, or those of the statements at `indexes`, in their order. */
     collect(...indexes: ReadonlyArray<number>): Promise<unknown> {

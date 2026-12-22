@@ -22,11 +22,11 @@ The **Status** column is the row's status in [`v3/PARITY.md`](v3/PARITY.md):
 | 2.x | 3.0 |
 | --- | --- |
 | A builder you `await`, such as `db.select(t).where(...).limit(5)` | Effect: no builders and no thenables (decision 9); options go in an object. Facade: the same chains, sent when awaited, each method an option of the call, or the options object. A clause neither has is written in SurrealQL with `surql`, and run with `query` or `execute` |
-| `select<T>()`, `.as(schema)` | `decoder` in the options: an Effect Schema or any Standard Schema. With no decoder the answer is `unknown` (decision 10) |
+| `select<T>()`, `.as(schema)` | Effect: `decoder` in the options, an Effect Schema or any Standard Schema; with no decoder the answer is `unknown` (decision 10). Facade: `select<T>()` and each call's type parameter as in 2.x, which nothing checks, or a `decoder`, which checks the answer; `.as(schema)` is a `decoder` |
 | A thrown `ServerError` subclass | A tagged error with a `Surreal` prefix. In the Effect API it is in the error channel, so `Effect.catchTag` handles it. In the facade the Promise rejects with it, and `Failures<typeof p>` names every tag |
 | Plain strings for namespace, database, access, tokens and live ids | Effect: brands, `Namespace("app")`, `Database("main")`, `AccessName(...)`, `AccessToken(Redacted.make(...))`, `LiveQueryId(...)` (decision 29). Facade: plain strings, as in 2.x, or the brands |
-| A password as a string | Effect: `Redacted.make("...")`, so that it never prints. Facade: a string, as in 2.x, which the facade makes `Redacted` before the core sees it, or a `Redacted` |
-| Tokens a sign-in answers, as strings | `Redacted` in both APIs, so that they never print. In the facade, `reveal(token)` gives the text where it must leave the program |
+| A password as a string | Effect: `Redacted.make("...")`, so that it never prints. Facade: a string, as in 2.x, a `Secret`, which never prints, or a `Redacted`; the facade makes each `Redacted` before the core sees it |
+| Tokens a sign-in answers, as strings | Effect: `Redacted`, so that they never print. Facade: its own `AccessToken` and `RefreshToken`, each a `Secret` that prints as `<redacted>`, and `Tokens` of the two; `authenticate` and `refresh` take them back, and `reveal(token)` gives the text where it must leave the program |
 | An operation the engine cannot do throws `UnsupportedFeatureError` | A capability. Over HTTP, `live`, `queryRows`, `withTransaction` and `newSession` do not compile (decision 30) |
 | `package.json#exports`: `import`, `require` and `node` conditions | One `types` and one `default` condition for each entry. ESM only (decision 7): a CommonJS program loads the package with `require` of an ES module, from Node 22.19. No `node` export condition is needed: each value class renders itself for `util.inspect`, as the `node` build of 2.2.2 rendered it |
 | `.signal(abort)` | Effect: interruption. Facade: `{ signal }` in any call's options |
@@ -62,7 +62,7 @@ await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc", {
 });
 ```
 
-A Promise program imports nothing from `effect`: each name, password, key and token is a string, `reconnect` takes 2.x's `ReconnectOptions`, and `expr` resolves with its query. The `surrealdb` package exports every value of the data model (`RecordId`, `Table`, `DateTime` and the rest), `surql`, the expression helpers and the errors.
+A Promise program imports nothing from `effect`: each name is a string, each password, key and token a string or a `Secret`, `reconnect` takes 2.x's `ReconnectOptions`, and `expr` gives its query at once, as in 2.x. The calls take 2.x's type parameters and positional data: `select<Person>(table)`, `insert(table, data)`, `relate(from, edge, to, data)` and `query<[Person[]]>(text, bindings)`. The `surrealdb` package exports every value of the data model (`RecordId`, `Table`, `DateTime` and the rest), `surql`, the expression helpers and the errors.
 
 An address is typed by its scheme (decision 34). A `string` from configuration goes through `isWebSocketUrl` or `isHttpUrl` first, or the layer reads it itself: `Surreal.layerConfig` reads the address, the namespace, the database and a system user from Effect `Config`, the password with `Config.Redacted`, and builds `layerWebSocket` or `layerHttp` by the address's scheme. An address read as text gives the capabilities both transports have; one read as a WebSocket address, with `Config.schema` of a `wss://` template, gives the WebSocket's:
 
@@ -159,8 +159,8 @@ await using db = await SurrealClient.connect(
 | `SurrealSession#namespace`, `SurrealSession#database` | `session.namespace`, `session.database`: an `Effect` of what the server answered `use`, its defaults included | `await session.namespace()`, `await session.database()` | done |
 | `SurrealSession#set`, `SurrealSession#unset` | `session.set(name, value)`, `session.unset(name)` | `await session.set(name, value)`, `await session.unset(name)` | done |
 | `SurrealSession#parameters` | `session.variables`: an `Effect` of the session's variables, the SDK's own copy (N16) | `await session.variables()` | done |
-| `SurrealSession#signin`, `SurrealSession#signup` | `session.signin(credentials)`, answering `Tokens` that are `Redacted` | `await session.signin({ username, password })`, with strings, answering the same `Tokens` | done |
-| `SurrealSession#authenticate` | `session.authenticate(AccessToken(...))` | `await session.authenticate(token)`, a string | done |
+| `SurrealSession#signin`, `SurrealSession#signup` | `session.signin(credentials)`, answering `Tokens` that are `Redacted` | `await session.signin({ username, password })`, with strings, answering its own `Tokens`, an `AccessToken` and a `RefreshToken` that never print | done |
+| `SurrealSession#authenticate` | `session.authenticate(AccessToken(...))` | `await session.authenticate(token)`, a string or the `AccessToken` a sign-in gave | done |
 | `SurrealSession#authenticate(tokens)`, which exchanged a refresh token and answered `Tokens` | `session.refresh({ access, refresh })`, answering the new `Tokens`; `authenticate` takes an `AccessToken` only | `await session.refresh({ access, refresh })` | done |
 | `SurrealSession#invalidate` | `session.invalidate` | `await session.invalidate()` | done |
 | `SurrealSession#accessToken` | `session.accessToken`, the token the transport holds for the session; `session.tokens` to read and watch the pair | `await session.accessToken()`; `session.tokens()`, `session.tokensChanges()` | done |
@@ -239,16 +239,16 @@ const one = await db.create(new RecordId("person", "ada"), {
 
 | 2.x | Effect API | Promise facade | Status |
 | --- | --- | --- | --- |
-| `SurrealQueryable#query` | `db.query(text, { bindings, decoder })`: one answer per statement. The text is a string or a `BoundQuery`. A list of texts and `BoundQuery`s, `db.query([a, b])`, is one request, a batch, as in 2.2.2; an empty input is refused with `SurrealEncodeError`; a name bound twice to one value is sent, where 2.2.2 refused it | `await db.query(text, { bindings, decoder })`, and `await db.query([a, b])` | done |
+| `SurrealQueryable#query` | `db.query(text, { bindings, decoder })`: one answer per statement. The text is a string or a `BoundQuery`. A list of texts and `BoundQuery`s, `db.query([a, b])`, is one request, a batch, as in 2.2.2; an empty input is refused with `SurrealEncodeError`; a name bound twice to one value is sent, where 2.2.2 refused it | `await db.query(text, bindings)`, as in 2.x, `await db.query<[Person[]]>(text, { bindings, decoder })`, and `await db.query([a, b])` | done |
 | A typed query | `db.execute(statement, ...args)`, for a `statement({ text, bind, decode, classify })` (decision 11) | `await db.execute(statement, [args])`: the arguments are a tuple, so that the options can follow | done |
-| `SurrealQueryable#select` | `db.select(what, { decoder })` | `await db.select(what, { decoder })` | done |
-| `SurrealQueryable#create` | `db.create(what, { content, decoder })` | `await db.create(what, { content, decoder })` | done |
-| `SurrealQueryable#insert` | `db.insert(into, { content, decoder })` | `await db.insert(into, { content, decoder })` | done |
-| `SurrealQueryable#update` | `db.update(what, { content, decoder })` | `await db.update(what, { content, decoder })` | done |
-| `SurrealQueryable#upsert` | `db.upsert(what, { content, decoder })` | `await db.upsert(what, { content, decoder })` | done |
-| `SurrealQueryable#delete` | `db.delete(what, { decoder })`: answers what it deleted, as 2.x does; `output` asks for another answer | `await db.delete(what, { decoder })` | done |
-| `SurrealQueryable#relate` | `db.relate(from, edge, to, { content, decoder })`, one `RecordId` on each side. 2.x's lists of `from` and `to` are kept: `db.relate([a, b], new Table("knows"), [c])` makes an edge from each to each, in a table, and answers the list | `await db.relate(from, edge, to, { content, decoder })` | done |
-| `SurrealQueryable#run` | `db.run(name, args, { decoder })` on a client or session. In a transaction use a bound query. | `await db.run(name, args, { decoder })` on a client or session | done |
+| `SurrealQueryable#select` | `db.select(what, { decoder })` | `await db.select<T>(what)`, as in 2.x, or `await db.select(what, { decoder })` | done |
+| `SurrealQueryable#create` | `db.create(what, { content, decoder })` | `await db.create<T>(what).content(data)`, as in 2.x, or `await db.create(what, { content, decoder })` | done |
+| `SurrealQueryable#insert` | `db.insert(into, { content, decoder })` | `await db.insert<T>(into, data)`, as in 2.x, or `await db.insert(into, { content, decoder })`. 2.x's `insert(data)` with no table is not a form: name the table | done |
+| `SurrealQueryable#update` | `db.update(what, { content, decoder })` | `await db.update<T>(what).merge(data)`, as in 2.x, or `await db.update(what, { content, decoder })` | done |
+| `SurrealQueryable#upsert` | `db.upsert(what, { content, decoder })` | `await db.upsert<T>(what).content(data)`, as in 2.x, or `await db.upsert(what, { content, decoder })` | done |
+| `SurrealQueryable#delete` | `db.delete(what, { decoder })`: answers what it deleted, as 2.x does; `output` asks for another answer | `await db.delete<T>(what)`, as in 2.x, or `await db.delete(what, { decoder })` | done |
+| `SurrealQueryable#relate` | `db.relate(from, edge, to, { content, decoder })`, one `RecordId` on each side. 2.x's lists of `from` and `to` are kept: `db.relate([a, b], new Table("knows"), [c])` makes an edge from each to each, in a table, and answers the list | `await db.relate<T>(from, edge, to, data)`, as in 2.x, or `await db.relate(from, edge, to, { content, decoder })` | done |
+| `SurrealQueryable#run` | `db.run(name, args, { decoder })` on a client or session. In a transaction use a bound query. | `await db.run<T>(name, args)`, as in 2.x, or `await db.run(name, args, { decoder })` on a client or session | done |
 | `SurrealQueryable#run(name, version, args)` | `db.run(name, args, { functionVersion })` on a client or session. Use versions only for models or silo functions. | `await db.run(name, args, { functionVersion })` | done |
 | `SurrealQueryable#gql` | `gql(text, { bindings, decoder })`, with the forms and the answer of `query` | `await db.gql(text, options?)` | done |
 | `SurrealQueryable#gql(...).responses()` | `gqlAnswers(text, { bindings })`: each statement's result or the server's failure for it, as `queryAnswers` gives for SurrealQL | `await db.gqlAnswers(text, options?)` | done |
@@ -257,7 +257,7 @@ const one = await db.create(new RecordId("person", "ada"), {
 
 ### Builder methods
 
-Every 2.x builder is a `DispatchedPromise`. In the Effect API the call itself returns an `Effect`, and a builder's chain becomes the options of the record operation. In the facade, `select`, `create`, `update`, `upsert`, `insert`, `delete`, `relate`, `run` and `query` return a builder that sends its call when it is first awaited, as 2.x's did, and each chain method sets one option: `` db.select(person).fields("name").where(surql`age >= ${18}`).limit(10) `` sends what `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) `` sends. Data given in a position of its own is not: `db.create(id, data)` is `db.create(id).content(data)` or the option `content`, `db.insert(table, data)` and `db.relate(from, edge, to, data)` are the option `content`, and `select<T>()` is a `decoder`. In the Effect API the options are `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) ``, where `surql` makes only the condition. A clause the options do not have, `ORDER BY` here, is written in SurrealQL and run with `query`:
+Every 2.x builder is a `DispatchedPromise`. In the Effect API the call itself returns an `Effect`, and a builder's chain becomes the options of the record operation. In the facade, `select`, `create`, `update`, `upsert`, `insert`, `delete`, `relate`, `run` and `query` return a builder that sends its call when it is first awaited, as 2.x's did, and each chain method sets one option: `` db.select(person).fields("name").where(surql`age >= ${18}`).limit(10) `` sends what `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) `` sends. Data given in a position of its own is taken as 2.x took it: `db.insert(table, data)`, `db.relate(from, edge, to, data)` and `db.query(text, bindings)`, each with the options after it. An object given there is the options when every key it has is an option of the call (for `insert`, `content` among them), and the data otherwise. The types refuse data that could be read either way, a record with a field named as an option such as `timeout`, or one typed `Record<string, unknown>`: give it as `content` or `bindings`. A type given to a call, `db.select<Person>(table)`, or carried by a typed table, types the answer as 2.x's did, and nothing checks it; a `decoder` checks it. In the Effect API the options are `` db.select(person, { fields: ["name"], where: surql`age >= ${18}`, limit: 10 }) ``, where `surql` makes only the condition. A clause the options do not have, `ORDER BY` here, is written in SurrealQL and run with `query`:
 
 ```ts
 // Effect
@@ -312,8 +312,10 @@ The builders are `SelectPromise`, `CreatePromise`, `InsertPromise`, `UpdatePromi
 ### Reusing a row iterable
 
 In 2.2.2, `db.query(sql).rows()` returned a single iterator. In the 3.0
-Promise API, each loop over a `queryRows` iterable starts its own query.
-Creating the iterable sends nothing. For a connected client `db` with
+Promise API, `db.query(sql).rows()`, `.stream()` and `.statements()` give
+the iterables of `queryRows`, `queryStream` and `queryStatements` with the
+query's text, bindings and chain, and each loop over one starts its own
+query. Creating the iterable sends nothing. For a connected client `db` with
 streaming support, try this read-only example.
 
 ```js
@@ -562,7 +564,7 @@ resembles an expiry error.
 | `LiveSubscriptionError` | `SurrealLiveClosedError`, with its `reason` | done |
 | `UnsupportedVersionError` | `SurrealUnsupportedVersionError` | done |
 | `UnavailableFeatureError` | `SurrealUnsupportedFeatureError` | done |
-| `ExpressionError` | `SurrealExpressionError`; `expr` fails with it, and nothing throws | done |
+| `ExpressionError` | `SurrealExpressionError`. The Effect API's `expr` fails with it, and nothing throws; the facade's `expr` throws it, as 2.x threw `ExpressionError` | done |
 | `SchemaValidationError` | `SurrealDecodeError` | done |
 | `UnsupportedFeatureError` | Removed: a missing capability does not compile | removed |
 | `UnsupportedEngineError` | Removed: a transport is chosen in code | removed |
@@ -589,7 +591,7 @@ The value classes and the codecs come from `@surrealdb/sqon`, and the core re-ex
 | `surql` | `surql`: each value is a binding, and a `BoundQuery` inside it is spliced in | The same | done |
 | `BoundQuery` | `BoundQuery`, an immutable value | The same | done |
 | `mergeBindings` | `mergeBindings(target, source)`, an `Effect` of the merged bindings that fails with `SurrealEncodeError` on a name both hold; it no longer changes `target` | The same | done |
-| `expr` | `expr(expression)`, an `Effect` of a `BoundQuery` that fails with `SurrealExpressionError` | `await expr(expression)`, a Promise of the `BoundQuery` that rejects with `SurrealExpressionError` | done |
+| `expr` | `expr(expression)`, an `Effect` of a `BoundQuery` that fails with `SurrealExpressionError` | `expr(expression)`, the `BoundQuery` at once, as in 2.x; it throws `SurrealExpressionError` | done |
 | `raw` | `raw(text)` | The same | done |
 | `eq`, `eeq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `containsAny`, `containsAll`, `containsNone`, `inside`, `outside`, `intersects`, `matches`, `knn`, `between`, `and`, `or`, `not` | The same names | The same | done |
 | `escapeIdent`, `escapeNumber`, `escapeIdPart`, `escapeRangeBound` | Re-exported from `@surrealdb/sqon`. `escapeNumber`, `escapeIdPart` and `escapeRangeBound` follow the server's key rules: a string key that begins with a digit or is a keyword is bare, as the server prints it (`t:8pkgf59qqokxbqjtured`, `t:select`), where 2.x delimited it, but for a `d`, `s`, `u` or `r`, alone or after digits (`t:⟨d⟩`, `t:⟨1d⟩`), which 2.x servers misread inside `r"…"` | The same | done |
@@ -712,16 +714,16 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `NotFoundErrorDetail` | `NotFoundDetail` | done |
 | `AlreadyExistsErrorDetail` | `AlreadyExistsDetail` | done |
 | `ConnectionErrorDetail` | `ServerConnectionDetail` | done |
-| `RootAuth` | `Credentials` with `username` and a `Redacted` `password`; in the facade, `CredentialsInput`, the password a string | done |
-| `NamespaceAuth` | `Credentials` with `username`, a `Redacted` `password` and a `Namespace`; in the facade, each a string | done |
-| `DatabaseAuth` | `Credentials` with `username`, a `Redacted` `password`, a `Namespace` and a `Database`; in the facade, each a string | done |
-| `AccessSystemAuth` | `Credentials` with `username`, a `Redacted` `password` and an `AccessName` `access`; in the facade, each a string | done |
-| `AccessBearerAuth` | `Credentials` with an `AccessName` `access` and a `Redacted` `key`; in the facade, each a string | done |
+| `RootAuth` | `Credentials` with `username` and a `Redacted` `password`; in the facade, `CredentialsInput`, the password a string or a `Secret` | done |
+| `NamespaceAuth` | `Credentials` with `username`, a `Redacted` `password` and a `Namespace`; in the facade, each a string, and the password a `Secret` too | done |
+| `DatabaseAuth` | `Credentials` with `username`, a `Redacted` `password`, a `Namespace` and a `Database`; in the facade, each a string, and the password a `Secret` too | done |
+| `AccessSystemAuth` | `Credentials` with `username`, a `Redacted` `password` and an `AccessName` `access`; in the facade, each a string, and the password a `Secret` too | done |
+| `AccessBearerAuth` | `Credentials` with an `AccessName` `access` and a `Redacted` `key`; in the facade, each a string, and the key a `Secret` too | done |
 | `AccessRecordAuth` | `Credentials` with an `AccessName`, a `Namespace`, a `Database` and the method's `variables`. `namespace` and `database` are required: 2.2.2 takes the session's selection when they are absent | done |
 | `SystemAuth` | `Credentials` with a `username` | done |
 | `AccessAuth` | `Credentials` that name an `access`: a system user through an access method, a bearer key, or a record access | done |
 | `AnyAuth` | `Credentials`: the system users, through an access method or not, a bearer key and the record access | done |
-| `Token` | `AccessToken`, branded and `Redacted` (decision 29); the facade takes a string, and `reveal` gives the text of one it gave back | done |
+| `Token` | `AccessToken`, branded and `Redacted` (decision 29). The facade takes a string or its own `AccessToken`, a `Secret`, gives back its own, and `reveal` gives the text of one | done |
 | `AuthOrToken` | `Auth`: `Auth.token(token)` or `Auth.provider(credentials)`; in the facade, `auth` takes credentials or a token string as 2.x did | done |
 | `ProvidedAuth` | `ProvidedAuth`, what `Auth.provider`'s effect gives: `Credentials`, an `AccessToken`, or `undefined` for 2.2.2's `null`; in the facade, `ProvidedAuthInput`, each name, password, key and token a string | done |
 | `AuthCallable` | `Auth.provider(effect)`, an `Effect` of a `ProvidedAuth`; it is given no session. In the facade, `auth: () => credentials` | done |
@@ -738,7 +740,7 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `Expr` | `Expr`, structural as in 2.x | done |
 | `ExprLike` | `ExprLike` | done |
 | `Version` | The same type, as 2.2.2 has it | done |
-| `Values` | Removed: what is written is `unknown` content in the options; its shape is the caller's or its decoder's (decision 10) | removed |
+| `Values` | The facade's `Values<T>`: any of `T`'s fields, as the positional data of `insert` and `relate` takes them. In the Effect API what is written is `unknown` content in the options; its shape is the caller's or its decoder's (decision 10) | done |
 | `Output` | `Output`, from a fixed table | done |
 | `Mutation` | `Mutation`, with `Writing<M>` allowing one way of writing at a time | done |
 | `Nullable` | The same type, as 2.2.2 has it | done |
@@ -798,7 +800,7 @@ The exports of 2.x that are not called: classes, types and constants. Each has t
 | `ConnectionState` | Removed: the connection's state is `status`, a `Subscribable`, and a session's state is read through the session (decision 35) | removed |
 | `CredentialSource` | Removed: a session's credentials are its `Auth`, and the transport is handed its provider for a restore (decision 24) | removed |
 | `DriverContext` | Removed: an engine is a transport layer, built with what its layer takes (decision 15) | removed |
-| `RecordResult` | Removed: an answer is `unknown` until a decoder says what it is (decision 10) | removed |
+| `RecordResult` | The facade's `RecordResult<T>`, as 2.x's: the answer of a call given `T`, or a table whose records have a type, which nothing checks. In the Effect API an answer is `unknown` until a decoder says what it is (decision 10) | done |
 | `VersionInfo` | The same type, as 2.2.2 has it | done |
 | `NamespaceDatabase` | `{ namespace?, database? }`, what `use` takes, and the session's `namespace` and `database` | done |
 | `QueryStats` | `stats` of each `StatementAnswer` of `queryAnswers`, for a kept or a failed statement; the counts are `-1`, as in 2.2.2. A streamed chunk carries none | done |

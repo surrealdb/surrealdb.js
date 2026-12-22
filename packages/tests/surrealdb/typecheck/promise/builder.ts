@@ -7,19 +7,28 @@
  * - A method that would set what the chain already chose is gone once it is called: a second way
  *   of writing the record, `value` after `fields`, a second `json`, and `responses` on a query
  *   with a decoder, which the decoder does not read.
+ * - A type given to a call, or carried by its table, types the answer as 2.2.2's did; nothing
+ *   checks it. Without one, the answer is `unknown`.
+ * - A query's streams are there for a client that streams, and not after a decoder or `json`.
  */
 
 import {
+    BoundExcluded,
+    BoundIncluded,
     type CallFailure,
     type Capability,
     DateTime,
     Duration,
     eq,
     type Jsonify,
+    type QueryChunk,
     RecordId,
+    RecordIdRange,
     type StatementAnswer,
+    type StatementResult,
     type SurrealDecodeError,
     type SurrealExpressionError,
+    type SurrealUnsupportedFeatureError,
     surql,
     Table,
 } from "@surrealdb/effect";
@@ -27,6 +36,7 @@ import type {
     Failures,
     SelectBuilder,
     SurrealClient,
+    SurrealIterable,
     SurrealPromise,
 } from "@surrealdb/effect/promise";
 import { Schema, type StandardSchema, type Types } from "effect";
@@ -87,6 +97,88 @@ export type Answers = [
     Assert<Is<typeof answeredAt, readonly [StatementAnswer | undefined], CallFailure>>,
 ];
 
+// ---- 2.2.2's type parameters: from the call, or from the target's table. Nothing checks them.
+
+interface User {
+    readonly id: RecordId<"user", string>;
+    readonly name: string;
+}
+type Named = { readonly name: string };
+type Edge = { readonly since: number };
+const users = new Table<"user", User>("user");
+const typedTable = db.select(users).limit(1);
+const typedId = db.select(new RecordId(users, "a"));
+const typedRange = db.select(new RecordIdRange(users, new BoundIncluded(1), new BoundExcluded(5)));
+const givenTable = db.select<User>(person);
+const givenId = db.select<User>(id);
+const givenFields = db.select<Named>(person);
+const updatedOne = db.update<User>(id).merge({ name: "b" });
+const createdMany = db.create(users).content({ name: "a" });
+const insertedTyped = db.insert(users, [{ name: "a" }], { output: "after" });
+const insertedGiven = db.insert<User>(person, { name: "a" });
+const insertedOptions = db.insert(users, { content: { name: "a" } });
+const relatedOne = db.relate<Edge>(id, new Table("since"), id, { since: 1 });
+const relatedMany = db.relate<Edge>([id], new Table("since"), [id], { since: 1 });
+const ranTyped = db.run<number>("fn::f", [1]);
+const queriedTyped = db.query<[number, string]>("RETURN $a; RETURN $b", { a: 1, b: "b" });
+const collectedTyped = db.query("RETURN 1").collect<[number]>();
+const authTyped = db.auth<User>();
+const untyped = db.select(person);
+
+export type Typed = [
+    Assert<Is<typeof typedTable, Array<User>, CallFailure>>,
+    Assert<Is<typeof typedId, User | undefined, CallFailure>>,
+    Assert<Is<typeof typedRange, Array<User>, CallFailure>>,
+    Assert<Is<typeof givenTable, Array<User>, CallFailure>>,
+    Assert<Is<typeof givenId, User | undefined, CallFailure>>,
+    Assert<
+        Is<typeof givenFields, Array<{ readonly id: RecordId; readonly name: string }>, CallFailure>
+    >,
+    Assert<Is<typeof updatedOne, User, CallFailure>>,
+    Assert<Is<typeof createdMany, Array<User>, CallFailure>>,
+    Assert<Is<typeof insertedTyped, Array<User>, CallFailure>>,
+    Assert<Is<typeof insertedGiven, Array<User>, CallFailure>>,
+    Assert<Is<typeof insertedOptions, Array<User>, CallFailure>>,
+    Assert<Is<typeof relatedOne, Edge, CallFailure>>,
+    Assert<Is<typeof relatedMany, Array<Edge>, CallFailure>>,
+    Assert<Is<typeof ranTyped, number, CallFailure>>,
+    Assert<Is<typeof queriedTyped, [number, string], CallFailure>>,
+    Assert<Is<typeof collectedTyped, [number], CallFailure>>,
+    Assert<Is<typeof authTyped, User | undefined, CallFailure>>,
+    Assert<Is<typeof untyped, unknown, CallFailure>>,
+];
+
+// ---- A query's streams, each its own call: 2.2.2's `stream()`, `rows()` and `statements()`.
+
+export const streams = () => {
+    const streamed = db.query("SELECT * FROM person; RETURN 1").stream();
+    const rowsOf = db.query("SELECT * FROM user WHERE name = $name", { name: "a" }).rows<User>();
+    const statementsOf = db.query("RETURN 1").signal(AbortSignal.abort()).statements();
+    type Failed = CallFailure | SurrealUnsupportedFeatureError;
+    const checks: [
+        Types.Equals<typeof streamed, SurrealIterable<QueryChunk, Failed>>,
+        Types.Equals<typeof rowsOf, SurrealIterable<User, Failed>>,
+        Types.Equals<typeof statementsOf, SurrealIterable<StatementResult, Failed>>,
+    ] = [true, true, true];
+    return checks;
+};
+
+declare const overHttp: SurrealClient<Capability.Endpoints | Capability.Transfer>;
+declare const either: SurrealClient<Capability.All> | typeof overHttp;
+/** A query of a client typed as either of two runs, as each client's does. */
+export const eitherQueried: SurrealPromise<ReadonlyArray<unknown>, CallFailure> = either.query(
+    "RETURN $a",
+    { a: 1 },
+);
+// @ts-expect-error a stream needs a transport that streams, and HTTP does not
+overHttp.query("RETURN 1").rows();
+// @ts-expect-error nor does a client that may be HTTP
+either.query("RETURN 1").rows();
+// @ts-expect-error a decoder reads the results, not a stream: no streams after one
+db.query("RETURN 1", { decoder: Schema.Tuple([Schema.Number]) }).rows();
+// @ts-expect-error a stream's rows are not made of JSON values: no streams after `json`
+db.query("RETURN 1").json().stream();
+
 /** A builder is a `SurrealPromise`: it goes wherever one goes. */
 export const promised: SurrealPromise<unknown, CallFailure> = db.select(person).limit(1);
 export const awaited = async (): Promise<unknown> => await db.select(person).limit(1);
@@ -115,8 +207,6 @@ db.query("RETURN 1").json().responses();
 
 // @ts-expect-error a call runs as its session: `as` is decision 30's
 db.select(person).as;
-// @ts-expect-error a row stream is `queryRows`, with its own options
-db.query("RETURN 1").stream;
 // @ts-expect-error `where` takes a condition, not text
 db.select(person).where("age > 1");
 // @ts-expect-error the server's timeout is a duration

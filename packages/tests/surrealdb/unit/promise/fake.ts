@@ -60,7 +60,7 @@ const effectNames = [
     "mysql",
 ] as const;
 
-const streamNames = ["queryRows", "queryStream"] as const;
+const streamNames = ["queryRows", "queryStream", "queryStatements"] as const;
 
 export type OperationName = (typeof effectNames)[number] | (typeof streamNames)[number];
 

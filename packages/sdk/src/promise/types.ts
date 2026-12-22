@@ -16,7 +16,6 @@
  */
 
 import type {
-    AccessToken,
     AnyDecoder,
     ApiEndpointFailure,
     ApiEndpointOptions,
@@ -47,6 +46,7 @@ import type {
     ImportFailure,
     ImportInput,
     ImportOptions,
+    InsertClauses,
     InsertFields,
     InsertOptions,
     Jsonify,
@@ -70,6 +70,8 @@ import type {
     QueryInput,
     QueryOptions,
     RecordId,
+    RecordIdRange,
+    RecordIdValue,
     RecordTarget,
     RelateFields,
     RelateOptions,
@@ -95,17 +97,16 @@ import type {
     StatementAnswer,
     StatementResult,
     StreamOptions,
+    StringRecordId,
     Surreal,
     SurrealDecodeError,
     SurrealExpressionError,
     SurrealLiveClosedError,
     SurrealUnsupportedFeatureError,
     Table,
-    Tokens,
     TracedAnswer,
     TraceOptions,
     TransactionFailure,
-    Transport,
     UpdateFields,
     UpdateOptions,
     Using,
@@ -113,6 +114,7 @@ import type {
     WithDecoder,
     WithoutDecoder,
     Work,
+    WriteClauses,
 } from "@surrealdb/effect";
 import type * as Effect from "effect/Effect";
 import type { PromiseApi } from "./api.ts";
@@ -129,6 +131,8 @@ import type {
     UsingInput,
 } from "./plain.ts";
 import type { CallOptions, SurrealPromise } from "./run.ts";
+import type { AccessToken, Tokens } from "./secret.ts";
+import type * as Transport from "./transport.ts";
 
 // ---------------------------------------------------------------------------------------------
 // What stands in for an operation the layer cannot serve
@@ -191,8 +195,17 @@ export type Built<M, A, E, B extends string> = SurrealPromise<A, E> & Omit<M, B>
 /** The builders, by kind. */
 export type BuilderKind = "select" | "create" | "update" | "insert" | "write" | "run" | "query";
 
-/** The builder of kind `K` of an answer `A` and failures `E`, without the methods `B` names. */
-export type BuilderOf<K extends BuilderKind, A, E, B extends string = never> = K extends "select"
+/**
+ * The builder of kind `K` of an answer `A` and failures `E`, without the methods `B` names. `S` is
+ * what the client's layer provided, which a query's streams need.
+ */
+export type BuilderOf<
+    K extends BuilderKind,
+    A,
+    E,
+    B extends string = never,
+    S = never,
+> = K extends "select"
     ? SelectBuilder<A, E, B>
     : K extends "create"
       ? CreateBuilder<A, E, B>
@@ -204,22 +217,25 @@ export type BuilderOf<K extends BuilderKind, A, E, B extends string = never> = K
             ? WriteBuilder<A, E, B>
             : K extends "run"
               ? RunBuilder<A, E, B>
-              : QueryBuilder<A, E, B>;
+              : QueryBuilder<A, E, B, S>;
+
+/** What a query has that its answer as JSON values does not: each statement's answer and streams. */
+type Unanswered = "responses" | "stream" | "rows" | "statements";
 
 /** What every builder has: the call's own options, by 2.2.2's names, and `json`. */
-export interface CallChain<K extends BuilderKind, A, E, B extends string> {
+export interface CallChain<K extends BuilderKind, A, E, B extends string, S = never> {
     /** Abandons the call when aborted: the option `signal`. */
-    signal(signal: AbortSignal | undefined): BuilderOf<K, A, E, B>;
+    signal(signal: AbortSignal | undefined): BuilderOf<K, A, E, B, S>;
     /**
      * The call's own request timeout, as the option `requestTimeout`: milliseconds, a duration,
      * or `0` or `"none"` for none, as 2.2.2's `requestTimeout(0)` was.
      */
-    requestTimeout(limit: number | RequestTimeoutLimit): BuilderOf<K, A, E, B>;
+    requestTimeout(limit: number | RequestTimeoutLimit): BuilderOf<K, A, E, B, S>;
     /**
-     * The answer as JSON values, with `jsonify`. A query's `responses` is gone after it: each
-     * statement's answer is not made of JSON values.
+     * The answer as JSON values, with `jsonify`. A query's `responses` and streams are gone after
+     * it: what they give is not made of JSON values.
      */
-    json(): BuilderOf<K, Jsonify<A>, E, B | "json" | (K extends "query" ? "responses" : never)>;
+    json(): BuilderOf<K, Jsonify<A>, E, B | "json" | (K extends "query" ? Unanswered : never), S>;
 }
 
 /** The four ways of writing a record, of which a chain takes one. */
@@ -300,45 +316,227 @@ export type Picked<A, I extends ReadonlyArray<number>> = {
 };
 
 /**
- * `query`'s chain. `responses` is there only for a query without a decoder: it gives what each
- * statement answered, which a decoder of the results does not read, so it would be dropped.
+ * `query`'s chain. `responses` and the streams are there only for a query without a decoder: what
+ * they give is not what a decoder of the results reads, so it would be dropped. Each stream is a
+ * call of its own, the client's, sent when a loop over it begins: `stream` is `queryStream`, `rows`
+ * is `queryRows` and `statements` is `queryStatements`, with the query's text, bindings and
+ * options. Each needs a transport that streams (`Capability.Streaming`).
  */
-export interface QueryChain<A, E, B extends string> extends CallChain<"query", A, E, B> {
+export interface QueryChain<A, E, B extends string, S = never>
+    extends CallChain<"query", A, E, B, S> {
     /** The results, as awaiting the query gives them. */
     collect(): SurrealPromise<A, E>;
     /** The results of the statements at `indexes`, in their order. */
     collect<const I extends ReadonlyArray<number>>(...indexes: I): SurrealPromise<Picked<A, I>, E>;
+    /** The results, or those at `indexes`, typed `R` as 2.2.2's `collect<R>()`. Nothing checks it. */
+    collect<R extends ReadonlyArray<unknown>>(
+        ...indexes: ReadonlyArray<number>
+    ): SurrealPromise<R, E>;
     /** What each statement answered, failed or not, as `queryAnswers` gives it. */
     responses(): SurrealPromise<ReadonlyArray<StatementAnswer>, E>;
     /** What the statements at `indexes` answered, in their order. */
     responses<const I extends ReadonlyArray<number>>(
         ...indexes: I
     ): SurrealPromise<{ readonly [K in keyof I]: StatementAnswer | undefined }, E>;
+    /** Every statement's chunks, as the server sends them: 2.2.2's `stream()`. */
+    readonly stream: Gate<
+        S,
+        Capability.Streaming,
+        "streaming",
+        () => SurrealIterable<QueryChunk, E | SurrealUnsupportedFeatureError>
+    >;
+    /** The rows of one statement, as the server sends them: 2.2.2's `rows()`. Nothing checks `R`. */
+    readonly rows: Gate<
+        S,
+        Capability.Streaming,
+        "streaming",
+        <R = unknown>() => SurrealIterable<R, E | SurrealUnsupportedFeatureError>
+    >;
+    /** Each statement once it is final, with all of its rows: 2.2.2's `statements()`. */
+    readonly statements: Gate<
+        S,
+        Capability.Streaming,
+        "streaming",
+        () => SurrealIterable<StatementResult, E | SurrealUnsupportedFeatureError>
+    >;
 }
-export type QueryBuilder<A, E, B extends string = never> = Built<QueryChain<A, E, B>, A, E, B>;
+export type QueryBuilder<A, E, B extends string = never, S = never> = Built<
+    QueryChain<A, E, B, S>,
+    A,
+    E,
+    B
+>;
 
-/** The two forms of `query`, as the core's `QueryCall`, each a builder. */
+// ---------------------------------------------------------------------------------------------
+// 2.2.2's type parameters and its positional data
+// ---------------------------------------------------------------------------------------------
+
+type Prettify<T> = { [K in keyof T]: T[K] } & {};
+
+/**
+ * 2.2.2's record of a type `T`: `T` with an `id` that is a `RecordId`. A type given to a call, as
+ * in `select<Person>(table)`, is the caller's word: nothing checks it, as in 2.2.2. A decoder
+ * checks the answer (decision 10).
+ */
+export type RecordResult<T> = Prettify<
+    T extends object
+        ? T extends { readonly id: infer Id }
+            ? Id extends RecordId
+                ? T
+                : {
+                      readonly id: Id extends RecordIdValue ? RecordId<string, Id> : RecordId;
+                  } & Omit<T, "id">
+            : { readonly id: RecordId } & T
+        : { readonly id: RecordId }
+>;
+
+/** `A` when a call was given a type `T`, and `unknown`, the answer of a call without one, when not. */
+export type Typed<T, A> = unknown extends T ? unknown : A;
+
+/**
+ * A target that names one record. Its table's type is `T` where the call gives none, and any
+ * table's id fits where the call gives `T`, as in 2.2.2's `select<Person>(id)`.
+ */
+type OneRecord<T> = RecordId<string, RecordIdValue, T> | RecordId | StringRecordId;
+
+/**
+ * The targets of `What` that name many records: a table, and a range of ids where `What` has one,
+ * each of any type where the call gives `T`.
+ */
+type ManyOf<What, T> =
+    | (Table extends What ? Table<string, T> | Table : never)
+    | (RecordIdRange extends What
+          ? RecordIdRange<string, RecordIdValue, T> | RecordIdRange
+          : never);
+
+/** A record's fields as 2.2.2 took them: any of those of `T`, or any object without a type. */
+export type Values<T> = unknown extends T ? object : Partial<T>;
+
+declare const given: unique symbol;
+
+/**
+ * Bindings whose keys were not inferred, because the call was given its results' type, as in
+ * 2.2.2's `query<[Person[]]>(text, { id })`. Their keys are read at run time only.
+ */
+export interface GivenBindings extends QueryBindings {
+    readonly [given]?: never;
+}
+
+/** In place of positional data that holds a key the call's options have. */
+export interface OptionKeysInData<K> {
+    readonly "~surrealdb/option keys in data: give the data as `content` or `bindings`": K;
+}
+
+/**
+ * Positional data that no key of the call's options can be read from. At run time the facade
+ * reads an object given in the data's place as the options when every key it has is an option of
+ * the call (for `insert`, `content` among them), and as the data otherwise. So that a call is
+ * never read other than as it was written, the data refused here is what could be read either
+ * way: an object with any key the options have, and one typed with an index signature, which
+ * could hold nothing else. A list is always data. Such data goes as `content` or `bindings`. A
+ * call given its type, as `insert<Person>(table, data)`, does not infer `V`: it checks the keys of
+ * `T`, and for `query` the keys are not checked (`GivenBindings`).
+ */
+export type NotOptions<V, Keys extends PropertyKey> = V extends ReadonlyArray<unknown>
+    ? unknown
+    : typeof given extends keyof V
+      ? unknown
+      : string extends keyof V
+        ? OptionKeysInData<string>
+        : [Extract<keyof V, Keys>] extends [never]
+          ? unknown
+          : OptionKeysInData<Extract<keyof V, Keys>>;
+
+/** The keys of the options of a call: what positional data is read as when it has only these. */
+type KeysOf<O> = keyof (O & CallOptions);
+
+/** The records `insert` takes as its own argument: one, or a list. */
+export type InsertData<T = unknown> = Values<T> | ReadonlyArray<Values<T>>;
+
+/** An edge's fields, as `relate` takes them as its own argument. */
+export type RelateData<T = unknown> = Values<T>;
+
+/** A query's bindings, as `query` takes them as its own argument: 2.2.2's `query(text, bindings)`. */
+export type QueryBindings = { readonly [name: string]: unknown };
+
+/**
+ * The forms of `query`, as the core's `QueryCall`, each a builder, and 2.2.2's: the bindings as
+ * their own argument, and the results' type `R`, which nothing checks.
+ *
+ * The forms without a decoder come twice: first with the streams of the client's capabilities,
+ * then without any. On a client typed as one of several clients, such as a WebSocket client or an
+ * HTTP one, the compiler keeps only the forms that are the same on each, so it is the second pair
+ * that is called there: the query runs, and its streams are not callable, as the client's own are
+ * not.
+ */
 export interface PromiseQueryCall<In, S> {
     <D extends AnyDecoder>(
         query: In,
         options: QueryFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
-    ): QueryBuilder<Decoded<D>, CallFailure | SurrealDecodeError, "responses">;
-    <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
+    ): QueryBuilder<Decoded<D>, CallFailure | SurrealDecodeError, Unanswered>;
+    <D extends AnyDecoder>(
+        query: In,
+        bindings: QueryBindings,
+        options: WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+    ): QueryBuilder<Decoded<D>, CallFailure | SurrealDecodeError, Unanswered>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const O extends QueryOptions & CallOptions = QueryOptions & CallOptions,
+    >(
         query: In,
         options?: WithoutDecoder & Exact<O, QueryOptions>,
-    ): QueryBuilder<ReadonlyArray<unknown>, CallFailure>;
+    ): QueryBuilder<R, CallFailure, never, S>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const V extends object = GivenBindings,
+    >(
+        query: In,
+        bindings: V & NotOptions<V, KeysOf<QueryOptions>> & WithoutDecoder,
+        options?: WithoutDecoder & Omit<QueryOptions, "bindings"> & CallOptions,
+    ): QueryBuilder<R, CallFailure, never, S>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const O extends QueryOptions & CallOptions = QueryOptions & CallOptions,
+    >(
+        query: In,
+        options?: WithoutDecoder & Exact<O, QueryOptions>,
+    ): QueryBuilder<R, CallFailure>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const V extends object = GivenBindings,
+    >(
+        query: In,
+        bindings: V & NotOptions<V, KeysOf<QueryOptions>> & WithoutDecoder,
+        options?: WithoutDecoder & Omit<QueryOptions, "bindings"> & CallOptions,
+    ): QueryBuilder<R, CallFailure>;
 }
 
-/** The two forms of `gql`, as the core's `QueryCall`. */
+/** The forms of `gql`, as the core's `QueryCall`, and 2.2.2's, as `query`'s. */
 export interface PromiseGqlCall<In, S> {
     <D extends AnyDecoder>(
         query: In,
         options: QueryFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
     ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
-    <const O extends QueryOptions & CallOptions = QueryOptions & CallOptions>(
+    <D extends AnyDecoder>(
+        query: In,
+        bindings: QueryBindings,
+        options: WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+    ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const O extends QueryOptions & CallOptions = QueryOptions & CallOptions,
+    >(
         query: In,
         options?: WithoutDecoder & Exact<O, QueryOptions>,
-    ): SurrealPromise<ReadonlyArray<unknown>, CallFailure>;
+    ): SurrealPromise<R, CallFailure>;
+    <
+        R extends ReadonlyArray<unknown> = ReadonlyArray<unknown>,
+        const V extends object = GivenBindings,
+    >(
+        query: In,
+        bindings: V & NotOptions<V, KeysOf<QueryOptions>> & WithoutDecoder,
+        options?: WithoutDecoder & Omit<QueryOptions, "bindings"> & CallOptions,
+    ): SurrealPromise<R, CallFailure>;
 }
 
 /**
@@ -361,16 +559,28 @@ type Exact<O, Options> = Options &
     NoIndexSignature<O> &
     OnlyKeysOf<O, Options & CallOptions>;
 
-/** The forms of a record operation whose options say what it writes, as the core declares them. */
+/**
+ * The forms of a record operation whose options say what it writes, as the core declares them,
+ * and 2.2.2's type `T` of its records, from the call or from the target's table: one record for a
+ * record's id, and a list for a table or a range.
+ */
 export interface Write<S, What, Fields, Options, K extends BuilderKind> {
     <D extends AnyDecoder>(
         what: What,
         options: Fields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
     ): BuilderOf<K, Decoded<D>, CallFailure | SurrealDecodeError>;
-    <const O extends Options & CallOptions = Options & CallOptions>(
+    <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
+        what: OneRecord<T>,
+        options?: WithoutDecoder & Exact<O, Options>,
+    ): BuilderOf<K, Typed<T, RecordResult<T>>, CallFailure>;
+    <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
+        what: ManyOf<What, T>,
+        options?: WithoutDecoder & Exact<O, Options>,
+    ): BuilderOf<K, Typed<T, Array<RecordResult<T>>>, CallFailure>;
+    <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: What,
         options?: WithoutDecoder & Exact<O, Options>,
-    ): BuilderOf<K, unknown, CallFailure>;
+    ): BuilderOf<K, Typed<T, RecordResult<T> | Array<RecordResult<T>>>, CallFailure>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -531,25 +741,56 @@ export interface PromiseQueryable<S> {
                 OneSelection<O> &
                 Within<DecoderServices<D>, S>,
         ): SelectBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends SelectOptions & CallOptions = SelectOptions & CallOptions>(
+        <T = unknown, const O extends SelectOptions & CallOptions = SelectOptions & CallOptions>(
+            what: OneRecord<T>,
+            options?: WithoutDecoder & Exact<O, SelectOptions> & OneSelection<O>,
+        ): SelectBuilder<Typed<T, RecordResult<T> | undefined>, CallFailure>;
+        <T = unknown, const O extends SelectOptions & CallOptions = SelectOptions & CallOptions>(
+            what: ManyOf<RecordTarget, T>,
+            options?: WithoutDecoder & Exact<O, SelectOptions> & OneSelection<O>,
+        ): SelectBuilder<Typed<T, Array<RecordResult<T>>>, CallFailure>;
+        <T = unknown, const O extends SelectOptions & CallOptions = SelectOptions & CallOptions>(
             what: RecordTarget,
             options?: WithoutDecoder & Exact<O, SelectOptions> & OneSelection<O>,
-        ): SelectBuilder<unknown, CallFailure>;
+        ): SelectBuilder<
+            Typed<T, RecordResult<T> | undefined | Array<RecordResult<T>>>,
+            CallFailure
+        >;
     };
     readonly create: Write<S, CreateTarget, ContentFields, ContentOptions, "create">;
     readonly upsert: Write<S, RecordTarget, UpdateFields, UpdateOptions, "update">;
     readonly update: Write<S, RecordTarget, UpdateFields, UpdateOptions, "update">;
+    /**
+     * Inserts records into a table: `content` in the options, or, as 2.2.2 took them, the records
+     * as their own argument, then the options. Data whose keys are all options of `insert`,
+     * `content` among them, is read as the options.
+     */
     readonly insert: {
         <D extends AnyDecoder>(
             into: Table,
             options: InsertFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
         ): InsertBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends InsertOptions & CallOptions>(
+        <D extends AnyDecoder>(
             into: Table,
+            data: InsertData,
+            options: InsertClauses & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+        ): InsertBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
+        <T = unknown, const O extends InsertOptions & CallOptions = InsertOptions & CallOptions>(
+            into: Table<string, T> | Table,
             options: WithoutDecoder & Exact<O, InsertOptions>,
-        ): InsertBuilder<unknown, CallFailure>;
+        ): InsertBuilder<Typed<T, Array<RecordResult<T>>>, CallFailure>;
+        <T = unknown, const V extends InsertData<T> = InsertData<T>>(
+            into: Table<string, T> | Table,
+            data: V & NotOptions<V, KeysOf<InsertOptions>> & WithoutDecoder,
+            options?: WithoutDecoder & InsertClauses & CallOptions,
+        ): InsertBuilder<Typed<T, Array<RecordResult<T>>>, CallFailure>;
     };
     readonly delete: Write<S, RecordTarget, DeleteFields, DeleteOptions, "write">;
+    /**
+     * Relates records with an edge: its fields as `content` in the options, or, as 2.2.2 took
+     * them, as their own argument, then the options. Data whose keys are all options of `relate`
+     * is read as the options. `T` is 2.2.2's type of the edge, which nothing checks.
+     */
     readonly relate: {
         <D extends AnyDecoder>(
             from: RecordId,
@@ -564,27 +805,55 @@ export interface PromiseQueryable<S> {
             to: RecordId | ReadonlyArray<RecordId>,
             options: RelateFields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
         ): WriteBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
+        <D extends AnyDecoder>(
+            from: RecordId,
+            edge: Target,
+            to: RecordId,
+            data: RelateData,
+            options: WriteClauses & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+        ): WriteBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
+        <D extends AnyDecoder>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
+            data: RelateData,
+            options: WriteClauses & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
+        ): WriteBuilder<Decoded<D>, CallFailure | SurrealDecodeError>;
+        <T = unknown, const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
             from: RecordId,
             edge: Target,
             to: RecordId,
             options?: WithoutDecoder & Exact<O, RelateOptions>,
-        ): WriteBuilder<unknown, CallFailure>;
-        <const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
+        ): WriteBuilder<T, CallFailure>;
+        <T = unknown, const O extends RelateOptions & CallOptions = RelateOptions & CallOptions>(
             from: RecordId | ReadonlyArray<RecordId>,
             edge: Table,
             to: RecordId | ReadonlyArray<RecordId>,
             options?: WithoutDecoder & Exact<O, RelateOptions>,
-        ): WriteBuilder<unknown, CallFailure>;
+        ): WriteBuilder<Typed<T, Array<T>>, CallFailure>;
+        <T = unknown, const V extends RelateData<T> = RelateData<T>>(
+            from: RecordId,
+            edge: Target,
+            to: RecordId,
+            data: V & NotOptions<V, KeysOf<RelateOptions>> & WithoutDecoder,
+            options?: WithoutDecoder & WriteClauses & CallOptions,
+        ): WriteBuilder<T, CallFailure>;
+        <T = unknown, const V extends RelateData<T> = RelateData<T>>(
+            from: RecordId | ReadonlyArray<RecordId>,
+            edge: Table,
+            to: RecordId | ReadonlyArray<RecordId>,
+            data: V & NotOptions<V, KeysOf<RelateOptions>> & WithoutDecoder,
+            options?: WithoutDecoder & WriteClauses & CallOptions,
+        ): WriteBuilder<Typed<T, Array<T>>, CallFailure>;
     };
     /** The record of the record user the session is signed in as, `$auth`. */
     readonly auth: {
         <D extends AnyDecoder>(
             options: WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
         ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError>;
-        <const O extends Plain = Plain>(
+        <T = unknown, const O extends Plain = Plain>(
             options?: WithoutDecoder & Form<O, Plain>,
-        ): SurrealPromise<unknown, CallFailure>;
+        ): SurrealPromise<Typed<T, RecordResult<T> | undefined>, CallFailure>;
     };
     /** The custom API endpoints the database defines, as the core's `api`. Sends nothing. */
     readonly api: <TPaths = DefaultPaths>(options?: ApiOptions) => PromiseApi<TPaths, S>;
@@ -615,10 +884,10 @@ type LiveForms<S, Fields, Options, Id> = {
         what: Id,
         options: Fields & WithDecoder<D> & CallOptions & Within<DecoderServices<D>, S>,
     ): SurrealPromise<LiveSubscription<Decoded<D>, SurrealDecodeError>, CallFailure>;
-    <const O extends Options & CallOptions = Options & CallOptions>(
+    <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: Id,
         options?: WithoutDecoder & Exact<O, Options> & BufferKeysOf<O>,
-    ): SurrealPromise<LiveSubscription<unknown>, CallFailure>;
+    ): SurrealPromise<LiveSubscription<T>, CallFailure>;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -644,16 +913,16 @@ export interface PromiseSession<S> extends PromiseQueryable<S> {
             Decoded<D>,
             CallFailure | SurrealDecodeError | SurrealUnsupportedFeatureError
         >;
-        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
+        <T = unknown, const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
             name: string,
             args?: ReadonlyArray<unknown>,
             options?: WithoutDecoder & Exact<O, RunOptions> & { readonly functionVersion?: never },
-        ): RunBuilder<unknown, CallFailure>;
-        <const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
+        ): RunBuilder<T, CallFailure>;
+        <T = unknown, const O extends RunOptions & CallOptions = RunOptions & CallOptions>(
             name: string,
             args: ReadonlyArray<unknown> | undefined,
             options?: WithoutDecoder & Exact<O, RunOptions>,
-        ): RunBuilder<unknown, CallFailure | SurrealUnsupportedFeatureError>;
+        ): RunBuilder<T, CallFailure | SurrealUnsupportedFeatureError>;
     };
     /**
      * Runs an Effect program on this session, with the client's services. It may need `Surreal`

@@ -14,17 +14,14 @@ import * as Sqon from "@surrealdb/sqon";
 /**
  * The core's values the facade does not export: each is run only by an Effect program, takes an
  * Effect value, or is a part of the client a caller does not write into a call. A value the core
- * adds is exported by the facade, or named here. The token brands' constructors take a `Redacted`,
- * and the facade takes a token as a string.
+ * adds is exported by the facade, or named here.
  */
 const effectOnly = new Set([
-    "AccessToken",
     "Auth",
     "HttpQueryBudget",
     "HttpTransport",
     "MAXIMUM_VERSION",
     "MINIMUM_VERSION",
-    "RefreshToken",
     "Surreal",
     "SurrealTransport",
     "TRACE_KINDS",
@@ -47,8 +44,19 @@ const effectOnly = new Set([
     "versionSupports",
 ]);
 
-/** The facade's own values, which the core does not export or exports as an Effect. */
-const facadeOwn = new Set(["SurrealClient", "connect", "expr", "reveal"]);
+/**
+ * The facade's own values, which the core does not export, exports as an Effect, or exports as a
+ * brand whose constructor takes a `Redacted`: the facade's tokens are its own `Secret`s.
+ */
+const facadeOwn = new Set([
+    "AccessToken",
+    "RefreshToken",
+    "Secret",
+    "SurrealClient",
+    "connect",
+    "expr",
+    "reveal",
+]);
 
 const facade: Record<string, unknown> = Facade;
 const core: Record<string, unknown> = Core;

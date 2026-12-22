@@ -37,7 +37,11 @@ import {
     Table,
     Uuid,
 } from "@surrealdb/effect";
-import { SurrealClient, type WebSocketConnectOptions } from "@surrealdb/effect/promise";
+import {
+    type RecordResult,
+    SurrealClient,
+    type WebSocketConnectOptions,
+} from "@surrealdb/effect/promise";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -273,10 +277,11 @@ export async function main() {
         Types.Equals<typeof range, RecordIdRange<"users", number, User>>,
     ] = [true, true, true];
     void flows;
-    // A select of a typed table answers `unknown` without a decoder (decision 10).
+    // The facade's select of a typed table answers its records, as 2.2.2's did. Nothing checks
+    // them: a decoder does (decision 10).
     const _answer = async (db: SurrealClient<never>) => {
         const answer = await db.select(f);
-        const undecoded: Types.Equals<typeof answer, unknown> = true;
-        return undecoded;
+        const typed: Types.Equals<typeof answer, Array<RecordResult<User>>> = true;
+        return typed;
     };
 }

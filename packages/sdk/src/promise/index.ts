@@ -3,8 +3,9 @@
  * client of the core as Promises and async iterables, run by one `ManagedRuntime` (decision 14),
  * the core's errors, and every value a caller of the facade writes into a call.
  *
- * A caller of this entry never imports `effect`. Each name, password, key and token it takes may be
- * a string, a reconnect policy is 2.2.2's options, and `expr` resolves with its query. What the entry
+ * A caller of this entry never imports `effect`. Each name it takes may be a string, each password,
+ * key and token a string or a `Secret`, a reconnect policy is 2.2.2's options, and `expr` gives its
+ * query. Each token it gives back is its own `AccessToken` or `RefreshToken`. What the entry
  * exports is a value or a type a Promise program uses, and nothing that only an Effect program
  * runs: not the `Surreal` service, its layers, `Auth` or the transports.
  *
@@ -16,7 +17,7 @@
 // The core's own, by name: every value of the SurrealQL data model, with its codecs and errors,
 // as the core builds them in; the client's errors; and each value a Promise program writes into a
 // call. Not the `Surreal` service, its layers, `Auth`, the transports, or the token brands, whose
-// constructors take a `Redacted`: the facade takes a token as a string.
+// constructors take a `Redacted`: the facade has tokens of its own.
 export {
     AccessName,
     type AnySurrealError,
@@ -196,7 +197,6 @@ export {
     TextParseError,
     Timestamp,
     type TimestampTuple,
-    type Tokens,
     type TransactionConflict,
     type TransportFailure,
     timeoutOf,
@@ -234,7 +234,7 @@ export type { SurrealIterable } from "./iterate.ts";
 export {
     type AccessTokenInput,
     type CredentialsInput,
-    exprPromise as expr,
+    exprOf as expr,
     type LiveQueryIdInput,
     type NameInput,
     type PromiseTransactionOptions,
@@ -245,12 +245,13 @@ export {
     type RefreshTokenInput,
     type RetryInput,
     type RetryOptions,
-    reveal,
     type SecretInput,
     type TokensInput,
     type UsingInput,
 } from "./plain.ts";
 export type { CallOptions, Failures, Fallible, SurrealPromise } from "./run.ts";
+export { AccessToken, RefreshToken, reveal, Secret, type Tokens } from "./secret.ts";
+export type * as Transport from "./transport.ts";
 export type {
     BuilderKind,
     BuilderOf,
@@ -263,9 +264,11 @@ export type {
     Gate,
     InsertBuilder,
     InsertChain,
+    InsertData,
     LiveSubscription,
     MissingCapability,
     MissingService,
+    NotOptions,
     Only,
     Picked,
     Plain,
@@ -277,14 +280,19 @@ export type {
     PromiseSession,
     PromiseSessionHandle,
     PromiseSessionOptions,
+    QueryBindings,
     QueryBuilder,
     QueryChain,
+    RecordResult,
+    RelateData,
     RunBuilder,
     RunChain,
     SelectBuilder,
     SelectChain,
+    Typed,
     UpdateBuilder,
     UpdateChain,
+    Values,
     Within,
     Write,
     WriteBuilder,

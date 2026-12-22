@@ -1,6 +1,8 @@
 import { InvalidRecordIdError } from "../errors.ts";
 import { isRecordIdNumber, isValidIdPart } from "../internal/validation.ts";
-import { Range, type RecordIdValue, Uuid } from "../value/index.ts";
+import { Range } from "../value/range.ts";
+import type { RecordIdValue } from "../value/record-id.ts";
+import { Uuid } from "../value/uuid.ts";
 import type { Bound } from "./range.ts";
 import { keyComponent, toSurrealqlString } from "./to-surql-string.ts";
 

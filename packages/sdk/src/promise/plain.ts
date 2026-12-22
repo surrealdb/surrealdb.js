@@ -2,10 +2,10 @@
  * What the facade takes as plain JavaScript values, and how each becomes the core's.
  *
  * The core's names, tokens and secrets are brands and `Redacted` values, and its reconnect policy
- * is an Effect `Schedule`. A caller of the facade gives a string for each name, token and secret,
- * and an object of numbers for the reconnect policy, so it never imports `effect`. An expression
- * is written by `expr`, which resolves with its query. It may still give the core's own values,
- * which pass through unchanged.
+ * is an Effect `Schedule`. A caller of the facade gives a string or a `Secret` for each token and
+ * secret, a string for each name, and an object of numbers for the reconnect policy, so it never
+ * imports `effect`. An expression is written by `expr`, which gives its query. It may still give
+ * the core's own values, which pass through unchanged.
  *
  * A brand is a type only, so a name needs no conversion at run time: a string is the value. A
  * secret, a token and the reconnect policy are converted here, at the edge of the facade, before
@@ -14,10 +14,11 @@
 
 import {
     type AccessName,
-    AccessToken,
     type Auth,
     type Bindings,
     type BoundQuery,
+    AccessToken as CoreAccessToken,
+    RefreshToken as CoreRefreshToken,
     type Credentials,
     expr as coreExpr,
     type Database,
@@ -26,9 +27,7 @@ import {
     type Namespace,
     type ProvidedAuth,
     type RefreshableTokens,
-    RefreshToken,
     type SurrealConfig,
-    type SurrealExpressionError,
     type Tokens,
     type TransactionOptions,
     type Transport,
@@ -38,7 +37,7 @@ import * as Effect from "effect/Effect";
 import * as Random from "effect/Random";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
-import { rejected, type SurrealPromise } from "./run.ts";
+import { type AccessToken, type RefreshToken, redactedOf, Secret } from "./secret.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Names, secrets and tokens
@@ -47,14 +46,14 @@ import { rejected, type SurrealPromise } from "./run.ts";
 /** A name the facade takes: a string, or the core's brand of it. */
 export type NameInput<Brand> = Brand | string;
 
-/** A secret the facade takes: a string, or a `Redacted` one. It never prints once taken. */
-export type SecretInput = string | Redacted.Redacted<string>;
+/** A secret the facade takes: a string, a `Secret`, or the core's `Redacted`. It never prints once taken. */
+export type SecretInput = string | Secret | Redacted.Redacted<string>;
 
-/** An access token the facade takes: a string, or the core's `AccessToken`. */
-export type AccessTokenInput = string | AccessToken;
+/** An access token the facade takes: a string, the facade's `AccessToken`, or the core's. */
+export type AccessTokenInput = string | AccessToken | CoreAccessToken;
 
-/** A refresh token the facade takes: a string, or the core's `RefreshToken`. */
-export type RefreshTokenInput = string | RefreshToken;
+/** A refresh token the facade takes: a string, the facade's `RefreshToken`, or the core's. */
+export type RefreshTokenInput = string | RefreshToken | CoreRefreshToken;
 
 /** The namespace and database the facade takes, each a string or the core's brand. */
 export interface UsingInput {
@@ -107,18 +106,25 @@ export interface RefreshableTokensInput {
     readonly refresh: RefreshTokenInput;
 }
 
-/** The text of a secret, a token or a key the client gave back. Use it only where it must leave. */
-export const reveal = (secret: Redacted.Redacted<string>): string => Redacted.value(secret);
+const secretOf = (secret: SecretInput): Redacted.Redacted<string> => {
+    if (typeof secret === "string") return Redacted.make(secret);
+    return secret instanceof Secret ? redactedOf(secret) : secret;
+};
 
-const secretOf = (secret: SecretInput): Redacted.Redacted<string> =>
-    typeof secret === "string" ? Redacted.make(secret) : secret;
+/** True when a value is a token the facade takes: a string, a `Secret` or the core's `Redacted`. */
+export const isToken = (value: unknown): value is AccessTokenInput =>
+    typeof value === "string" || value instanceof Secret || Redacted.isRedacted(value);
 
 /** The core's `AccessToken` for a token the facade took. */
-export const accessTokenOf = (token: AccessTokenInput): AccessToken =>
-    typeof token === "string" ? AccessToken(Redacted.make(token)) : token;
+export const accessTokenOf = (token: AccessTokenInput): CoreAccessToken => {
+    if (typeof token === "string") return CoreAccessToken(Redacted.make(token));
+    return token instanceof Secret ? CoreAccessToken(redactedOf(token)) : token;
+};
 
-const refreshTokenOf = (token: RefreshTokenInput): RefreshToken =>
-    typeof token === "string" ? RefreshToken(Redacted.make(token)) : token;
+const refreshTokenOf = (token: RefreshTokenInput): CoreRefreshToken => {
+    if (typeof token === "string") return CoreRefreshToken(Redacted.make(token));
+    return token instanceof Secret ? CoreRefreshToken(redactedOf(token)) : token;
+};
 
 /**
  * The core's `Credentials` for those the facade took: a new object, with each field read by its
@@ -162,9 +168,8 @@ export const refreshableTokensOf = (tokens: RefreshableTokensInput): Refreshable
 /** What a credentials provider gave, as the core takes it. */
 export const providedAuthOf = (provided: ProvidedAuthInput): ProvidedAuth => {
     if (provided === undefined) return undefined;
-    if (typeof provided === "string" || Redacted.isRedacted(provided)) {
-        return accessTokenOf(provided as AccessTokenInput); // type assertion: a `Redacted` given here is an access token
-    }
+    // A `Redacted` given here is an access token, as the type says.
+    if (isToken(provided)) return accessTokenOf(provided);
     return credentialsOf(provided);
 };
 
@@ -347,23 +352,14 @@ export interface PromiseTransactionOptions {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Makes a `BoundQuery` of an expression, as the core's `expr` does, and resolves with it: `surql`
- * splices it into a query whole. An expression that cannot be written rejects with
- * `SurrealExpressionError` before anything is sent. The `surrealdb` package exports it as `expr`.
+ * Makes a `BoundQuery` of an expression, as the core's `expr` does, and gives it at once, as
+ * 2.2.2's `expr` did: `surql` splices it into a query whole, and a builder's `where` takes it. An
+ * expression that cannot be written throws `SurrealExpressionError`, before anything is sent. The
+ * `surrealdb` package exports it as `expr`.
  *
  * ```ts
- * const where = await expr(and(eq("age", 36), gt("score", 10)));
+ * const where = expr(and(eq("age", 36), gt("score", 10)));
  * await db.query(surql`SELECT * FROM person WHERE ${where}`);
  * ```
  */
-export const exprPromise = (
-    expression: ExprLike,
-): SurrealPromise<BoundQuery, SurrealExpressionError> => {
-    const written = Effect.runSync(
-        Effect.match(coreExpr(expression), {
-            onFailure: (error) => ({ failed: true as const, error }),
-            onSuccess: (bound) => ({ failed: false as const, bound }),
-        }),
-    );
-    return written.failed ? rejected(written.error) : Promise.resolve(written.bound);
-};
+export const exprOf = (expression: ExprLike): BoundQuery => Effect.runSync(coreExpr(expression));

@@ -16,18 +16,23 @@ import {
     type BoundQuery,
     type Capability,
     type Connection,
+    type Tokens as CoreTokens,
+    type Transport as CoreTransport,
     type Database,
     type ExportOptions,
     type HttpConfig,
     type HttpUrl,
     type ImportInput,
     type ImportOptions,
+    type InsertOptions,
     jsonify,
     type LayerConfig,
     type LiveHandle,
     type MlExportOptions,
     type ModelExportOptions,
     type Namespace,
+    type QueryOptions,
+    type RelateOptions,
     type ServerFeature,
     type Session,
     type SqlExportOptions,
@@ -48,7 +53,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
@@ -71,6 +75,7 @@ import {
     type CredentialsInput,
     credentialsOf,
     isCoreAuth,
+    isToken,
     type NameInput,
     type PromiseTransactionOptions,
     providedAuthOf,
@@ -93,6 +98,8 @@ import {
     settle,
     Thrown,
 } from "./run.ts";
+import { accessTokenFrom, refreshTokenFrom, type Tokens, tokensFrom } from "./secret.ts";
+import type * as Transport from "./transport.ts";
 import type {
     LiveSubscription,
     MissingService,
@@ -264,9 +271,8 @@ const authOf = (auth: PromiseAuth): Auth => {
             }),
         );
     }
-    if (typeof auth === "string" || Redacted.isRedacted(auth)) {
-        return Auth.token(accessTokenOf(auth as AccessTokenInput)); // type assertion: a `Redacted` given as `auth` is an access token
-    }
+    // A `Redacted` given as `auth` is an access token, as the type says.
+    if (isToken(auth)) return Auth.token(accessTokenOf(auth));
     if (isCoreAuth(auth)) return auth;
     const provided = providedAuthOf(auth);
     return Auth.provider(Effect.succeed(provided));
@@ -279,6 +285,111 @@ const withAuth = <O extends { readonly auth?: PromiseAuth | undefined }>(
     overlay(options, { auth: options.auth === undefined ? undefined : authOf(options.auth) });
 
 type AnyEffect = Effect.Effect<unknown, SurrealError>;
+
+// ---------------------------------------------------------------------------------------------
+// 2.2.2's positional data
+// ---------------------------------------------------------------------------------------------
+
+/** The keys of a call's options, the call's own among them. */
+type Keys<O> = Readonly<Record<keyof (O & CallOptions), true>>;
+
+const insertKeys: Keys<InsertOptions> = {
+    content: true,
+    relation: true,
+    ignore: true,
+    version: true,
+    output: true,
+    serverTimeout: true,
+    decoder: true,
+    signal: true,
+    timeout: true,
+    requestTimeout: true,
+};
+const relateKeys: Keys<RelateOptions> = {
+    content: true,
+    output: true,
+    serverTimeout: true,
+    decoder: true,
+    signal: true,
+    timeout: true,
+    requestTimeout: true,
+};
+const queryKeys: Keys<QueryOptions> = {
+    bindings: true,
+    decoder: true,
+    signal: true,
+    timeout: true,
+    requestTimeout: true,
+};
+
+/**
+ * True when a value given where 2.2.2 took data is the call's options: an object, not a list,
+ * whose every key is an option of the call, and that has the key `required` names. This is the
+ * rule the types' `NotOptions` states, so a call is read as its type says.
+ */
+const isOptions = (value: object, keys: object, required: string | undefined): boolean => {
+    if (Array.isArray(value)) return false;
+    const fields = listed(value);
+    return (
+        (required === undefined || fields.includes(required)) &&
+        fields.every((key) => typeof key === "string" && Object.hasOwn(keys, key))
+    );
+};
+
+/**
+ * The options of a call that takes 2.2.2's data as its own argument: `second` when it is the
+ * options, and otherwise `third`, with `second` as the option `field`. With a `third`, `second` is
+ * always the data.
+ */
+const positional = (
+    second: unknown,
+    third: (CallOptions & object) | undefined,
+    keys: object,
+    field: string,
+    required?: string,
+): (CallOptions & object) | undefined => {
+    if (third === undefined) {
+        if (second === undefined) return undefined;
+        if (typeof second === "object" && second !== null && isOptions(second, keys, required)) {
+            return second;
+        }
+    }
+    return overlay(third ?? {}, { [field]: second });
+};
+
+/** The options a builder's chain laid over those its call was given. */
+const withChain = (
+    options: (CallOptions & object) | undefined,
+    chained: Chained,
+): (CallOptions & object) | undefined =>
+    Reflect.ownKeys(chained.options).length === 0
+        ? options
+        : overlay(options ?? {}, chained.options);
+
+/** The facade's tokens for what a sign-in or a refresh answered: the core's tokens. */
+const givenTokens = (tokens: unknown): Tokens => tokensFrom(tokens as CoreTokens); // type assertion: `signin`, `signup` and `refresh` answer with the core's `Tokens`
+
+/** The facade's tokens for the core's, or none. */
+const maybeTokens = (tokens: CoreTokens | undefined): Tokens | undefined =>
+    tokens === undefined ? undefined : tokensFrom(tokens);
+
+/** A restore's report, with the facade's tokens for the core's. */
+const restoredFrom = (report: CoreTransport.Restored): Transport.Restored => {
+    const { access, refresh, ...rest } = report;
+    if (access === undefined && refresh === undefined) return rest;
+    return {
+        ...rest,
+        ...(access === undefined ? {} : { access: accessTokenFrom(access) }),
+        ...("refresh" in report
+            ? { refresh: refresh === undefined ? undefined : refreshTokenFrom(refresh) }
+            : {}),
+    };
+};
+
+/** The reports of each session's last restore, with the facade's tokens. */
+const restoredOf = (
+    reports: ReadonlyArray<CoreTransport.Restored>,
+): ReadonlyArray<Transport.Restored> => reports.map(restoredFrom);
 type AnyStream = Stream.Stream<unknown, SurrealError>;
 
 // ---------------------------------------------------------------------------------------------
@@ -291,16 +402,22 @@ class QueryableFacade {
         protected readonly runner: Runner,
     ) {}
 
-    /** Runs one operation that answers with an Effect. */
+    /** Runs one operation that answers with an Effect, its answer given as `answer` makes it. */
     protected one(
         name: string,
         positional: ReadonlyArray<unknown>,
         options?: CallOptions & object,
+        answer: (value: unknown) => unknown = (value) => value,
     ): SurrealPromise<unknown, SurrealError> {
         const { call: own, rest } = part(options);
         const target = this.target;
         return this.runner.run(
-            provided(Effect.suspend(() => call<AnyEffect>(target, name, positional, rest))),
+            provided(
+                Effect.map(
+                    Effect.suspend(() => call<AnyEffect>(target, name, positional, rest)),
+                    answer,
+                ),
+            ),
             own,
         );
     }
@@ -318,11 +435,7 @@ class QueryableFacade {
         const target = this.target;
         const runner = this.runner;
         return (chained: Chained) => {
-            const given =
-                Reflect.ownKeys(chained.options).length === 0
-                    ? options
-                    : overlay(options ?? {}, chained.options);
-            const { call: own, rest } = part(given);
+            const { call: own, rest } = part(withChain(options, chained));
             const sent = (where?: BoundQuery) =>
                 call<AnyEffect>(
                     target,
@@ -361,18 +474,20 @@ class QueryableFacade {
         options?: CallOptions,
     ): SurrealPromise<unknown, SurrealError> => this.one("execute", [statement, ...args], options);
 
-    readonly query = (query: unknown, options?: CallOptions & object): Builder => {
+    readonly query = (query: unknown, second?: unknown, third?: CallOptions & object): Builder => {
+        const options = positional(second, third, queryKeys, "bindings");
         const results = this.chained("query", [query], options);
         const answers = this.chained("queryAnswers", [query], options);
         return new QueryBuilder(
             (chained) => (chained.answers ? answers(chained) : results(chained)),
             unchained,
+            (name, chained) => this.many(name, [query], withChain(options, chained)),
         );
     };
     readonly queryRows = (query: unknown, options?: CallOptions & object) =>
         this.many("queryRows", [query], options);
-    readonly gql = (query: unknown, options?: CallOptions & object) =>
-        this.one("gql", [query], options);
+    readonly gql = (query: unknown, second?: unknown, third?: CallOptions & object) =>
+        this.one("gql", [query], positional(second, third, queryKeys, "bindings"));
     readonly queryAnswers = (query: unknown, options?: CallOptions & object) =>
         this.one("queryAnswers", [query], options);
     readonly gqlAnswers = (query: unknown, options?: CallOptions & object) =>
@@ -393,16 +508,32 @@ class QueryableFacade {
         new UpdateBuilder(this.chained("upsert", [what], options), unchained);
     readonly update = (what: unknown, options?: CallOptions & object): Builder =>
         new UpdateBuilder(this.chained("update", [what], options), unchained);
-    readonly insert = (into: unknown, options?: CallOptions & object): Builder =>
-        new InsertBuilder(this.chained("insert", [into], options), unchained);
+    readonly insert = (into: unknown, second?: unknown, third?: CallOptions & object): Builder =>
+        new InsertBuilder(
+            this.chained(
+                "insert",
+                [into],
+                positional(second, third, insertKeys, "content", "content"),
+            ),
+            unchained,
+        );
     readonly delete = (what: unknown, options?: CallOptions & object): Builder =>
         new WriteBuilder(this.chained("delete", [what], options), unchained);
     readonly relate = (
         from: unknown,
         edge: unknown,
         to: unknown,
-        options?: CallOptions & object,
-    ): Builder => new WriteBuilder(this.chained("relate", [from, edge, to], options), unchained);
+        fourth?: unknown,
+        fifth?: CallOptions & object,
+    ): Builder =>
+        new WriteBuilder(
+            this.chained(
+                "relate",
+                [from, edge, to],
+                positional(fourth, fifth, relateKeys, "content"),
+            ),
+            unchained,
+        );
     // A transaction exposes this to JavaScript only. Its core handle refuses after admission.
     readonly run = (
         name: string,
@@ -546,13 +677,13 @@ class SessionFacade extends QueryableFacade {
         this.one("set", [name, value], options);
     readonly unset = (name: string, options?: CallOptions) => this.one("unset", [name], options);
     readonly signin = (credentials: CredentialsInput, options?: CallOptions) =>
-        this.one("signin", [credentialsOf(credentials)], options);
+        this.one("signin", [credentialsOf(credentials)], options, givenTokens);
     readonly signup = (credentials: CredentialsInput, options?: CallOptions) =>
-        this.one("signup", [credentialsOf(credentials)], options);
+        this.one("signup", [credentialsOf(credentials)], options, givenTokens);
     readonly authenticate = (token: AccessTokenInput, options?: CallOptions) =>
         this.one("authenticate", [accessTokenOf(token)], options);
     readonly refresh = (tokens: RefreshableTokensInput, options?: CallOptions) =>
-        this.one("refresh", [refreshableTokensOf(tokens)], options);
+        this.one("refresh", [refreshableTokensOf(tokens)], options, givenTokens);
     readonly invalidate = (options?: CallOptions) =>
         this.runner.run(this.session.invalidate, options);
     readonly reset = (options?: CallOptions) => this.runner.run(this.session.reset, options);
@@ -573,11 +704,16 @@ class SessionFacade extends QueryableFacade {
     readonly variables = (options?: CallOptions) =>
         this.runner.run(this.session.variables, options);
     readonly accessToken = (options?: CallOptions) =>
-        this.runner.run(this.session.accessToken, options);
+        this.runner.run(
+            Effect.map(this.session.accessToken, (token) =>
+                token === undefined ? undefined : accessTokenFrom(token),
+            ),
+            options,
+        );
     readonly tokens = (options?: CallOptions) =>
-        this.runner.run(this.session.tokens.current, options);
+        this.runner.run(Effect.map(this.session.tokens.current, maybeTokens), options);
     readonly tokensChanges = (options?: CallOptions) =>
-        iterate(this.runner, this.session.tokens.changes, options);
+        iterate(this.runner, Stream.map(this.session.tokens.changes, maybeTokens), options);
     readonly using = (options?: CallOptions) =>
         this.runner.run(this.session.using.current, options);
     readonly usingChanges = (options?: CallOptions) =>
@@ -771,9 +907,13 @@ class ClientFacade extends SessionFacade {
     readonly statusChanges = (options?: CallOptions) =>
         iterate(this.runner, this.connection.status.changes, options);
     readonly restored = (options?: CallOptions) =>
-        this.runner.run(this.connection.status.restored.current, options);
+        this.runner.run(Effect.map(this.connection.status.restored.current, restoredOf), options);
     readonly restoredChanges = (options?: CallOptions) =>
-        iterate(this.runner, this.connection.status.restored.changes, options);
+        iterate(
+            this.runner,
+            Stream.map(this.connection.status.restored.changes, restoredOf),
+            options,
+        );
     readonly failure = (options?: CallOptions) =>
         this.runner.run(this.connection.status.failure.current, options);
     readonly failureChanges = (options?: CallOptions) =>

@@ -2,38 +2,37 @@ import { type WireRejection, WireValueError } from "../../errors.ts";
 import { fromBase64Url, toBase64Url } from "../../internal/base64.ts";
 import type { CodecOptions, ValueCodec } from "../../types/codec.ts";
 import { BoundExcluded, BoundIncluded } from "../../utils/range.ts";
+import { BigDecimal } from "../../value/big-decimal.ts";
+import { DateTime } from "../../value/datetime.ts";
+import { Decimal } from "../../value/decimal.ts";
+import { Duration } from "../../value/duration.ts";
+import { FileRef } from "../../value/file.ts";
+import { Future } from "../../value/future.ts";
+import { Geometry } from "../../value/geometry.ts";
+import { Interval } from "../../value/interval.ts";
+import { PlainDate } from "../../value/plain-date.ts";
+import { PlainTime } from "../../value/plain-time.ts";
+import { Range } from "../../value/range.ts";
+import { RecordId, type RecordIdValue } from "../../value/record-id.ts";
+import { RecordIdRange } from "../../value/record-id-range.ts";
+import { Regex } from "../../value/regex.ts";
 import {
-    BigDecimal,
-    DateTime,
-    Decimal,
-    Duration,
     F16,
     F32,
-    FileRef,
-    Future,
-    Geometry,
     I8,
     I16,
     I32,
-    Interval,
-    PlainDate,
-    PlainTime,
-    Range,
-    RecordId,
-    RecordIdRange,
-    type RecordIdValue,
-    Regex,
     SizedNumber,
-    StringRecordId,
-    Table,
-    Timestamp,
+    type SizedNumberKind,
     U8,
     U16,
     U32,
     U64,
-    Uuid,
-} from "../../value/index.ts";
-import type { SizedNumberKind } from "../../value/sized.ts";
+} from "../../value/sized.ts";
+import { StringRecordId } from "../../value/string-record-id.ts";
+import { Table } from "../../value/table.ts";
+import { Timestamp } from "../../value/timestamp.ts";
+import { Uuid } from "../../value/uuid.ts";
 import { datetimeInRange } from "../cbor/checks.ts";
 import { isWellFormed } from "../wire.ts";
 import {

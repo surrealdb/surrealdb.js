@@ -2,9 +2,9 @@
 
 [PARITY.md](PARITY.md) describes the port of 2.2.2. [PARITY-PROOFS.tsv](PARITY-PROOFS.tsv) records one detected change per required side of every completed row. The header retains the historical audit revision [3.0.0-alpha.10](https://github.com/benpsnyder/surrealdb.js/commit/1ff743084216d1cdec496c84071b82f87e5189b9). The additional assertions and one extra citation are identified separately.
 
-The inventory covers **673 completed rows and 175 removals**.
-The 339 runtime-only, 37 type-only and 297 mixed rows require 636 runtime
-and 334 type witnesses. All 970 are indexed, covering 880 distinct source
+The inventory covers **675 completed rows and 173 removals**.
+The 339 runtime-only, 39 type-only and 297 mixed rows require 636 runtime
+and 336 type witnesses. All 972 are indexed, covering 882 distinct source
 changes.
 
 ## Original alpha.10 measurement
@@ -140,6 +140,27 @@ Four indexed files changed with the builders and the `surql` guard:
 `BoundQuery.ts`, `index.ts`, `promise/client.ts` and `typecheck/check.ts`.
 Their digests were updated. The 68 entries that cite them keep their
 earlier evidence; those controls were not repeated.
+
+## Promise facade forms of 2.2.2
+
+The facade's own forms of 2.2.2 complete two rows that were removals:
+`RecordResult`, the answer of a call given its record type, and `Values`,
+the fields that positional data takes. Each has one type witness in
+`typecheck/promise/builder.ts`, for one controlled change to
+`packages/sdk/src/promise/types.ts`: `RecordResult` left without the `id` it
+adds, which fails at the `givenFields` assertion with TS2344, and `Values`
+made the whole record type, which refuses the partial record of
+`insertedTyped` with TS2769. Each check passed, failed at that diagnostic
+under its change, and passed again after the original bytes were restored,
+which their digests confirm. The changes were made in the working tree.
+
+Fifteen indexed files changed with these forms and with the direct imports
+of the value package: `promise/builder.ts`, `promise/client.ts`,
+`promise/types.ts`, nine modules of `packages/sqon/src`, and three tests.
+Their digests were updated. The 108 entries that cite them, 69 runtime and
+39 type across 86 rows, keep their earlier evidence; those controls were not
+repeated. Thirty-eight assertion locations moved with the lines above them,
+and each was found again by the unchanged text of its line.
 
 ## Reading the index
 

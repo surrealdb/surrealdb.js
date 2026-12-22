@@ -18,10 +18,10 @@ import {
     surql,
     Table,
 } from "@surrealdb/effect";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
-import { fakeLayer, type Reached } from "./fake.ts";
+import { fakeLayer, fakeLayerWithAll, type Reached } from "./fake.ts";
 import { reason } from "./support.ts";
 
 const person = new Table("person");
@@ -32,7 +32,10 @@ const seen = (reached: ReadonlyArray<Reached>) =>
     reached.map(({ name, args }) => ({
         name,
         args: args.map((arg) =>
-            arg !== null && typeof arg === "object" && !(arg instanceof Table)
+            arg !== null &&
+            typeof arg === "object" &&
+            !(arg instanceof Table) &&
+            !(arg instanceof RecordId)
                 ? Object.fromEntries(Object.entries(arg))
                 : arg,
         ),
@@ -315,5 +318,128 @@ describe("query's collect and responses", () => {
             fakeLayer(reached, { run: () => Effect.succeed(answer) }),
         );
         expect(await db.run("fn::f", [1]).json()).toEqual(jsonify(answer));
+    });
+});
+
+describe("2.2.2's positional data", () => {
+    const one = new RecordId("person", 1);
+    const likes = new Table("likes");
+
+    test("insert, relate, query and gql take their data as their own argument", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.insert(person, { name: "a" });
+        await db.insert(person, [{ name: "a" }], { output: "after" });
+        await db.relate(one, likes, one, { since: 1 });
+        await db.query("RETURN $a", { a: 1 });
+        await db.gql("MATCH (n) RETURN n", { a: 1 });
+        expect(seen(reached)).toEqual([
+            { name: "insert", args: [person, { content: { name: "a" } }] },
+            { name: "insert", args: [person, { output: "after", content: [{ name: "a" }] }] },
+            { name: "relate", args: [one, likes, one, { content: { since: 1 } }] },
+            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
+            { name: "gql", args: ["MATCH (n) RETURN n", { bindings: { a: 1 } }] },
+        ]);
+    });
+
+    test("an object whose every key is an option of the call is its options", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.insert(person, { content: [{ name: "a" }], ignore: true });
+        await db.relate(one, likes, one, { output: "after" });
+        await db.query("RETURN $a", { bindings: { a: 1 } });
+        await db.query("RETURN 1", {});
+        expect(seen(reached)).toEqual([
+            { name: "insert", args: [person, { content: [{ name: "a" }], ignore: true }] },
+            { name: "relate", args: [one, likes, one, { output: "after" }] },
+            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
+            { name: "query", args: ["RETURN 1"] },
+        ]);
+    });
+
+    test("what the types refuse is read by the same rule at run time", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        // @ts-expect-error a key that is not an option makes it data
+        await db.insert(person, { name: "a", ignore: true });
+        // @ts-expect-error insert's options hold `content`, so this is a record
+        await db.insert(person, { ignore: true });
+        // @ts-expect-error given the options too, the object before them is always the data
+        await db.relate(one, likes, one, { output: "after" }, { output: "none" });
+        // A list is always data.
+        await db.insert(person, [{ content: 1 }]);
+        expect(seen(reached)).toEqual([
+            { name: "insert", args: [person, { content: { name: "a", ignore: true } }] },
+            { name: "insert", args: [person, { content: { ignore: true } }] },
+            {
+                name: "relate",
+                args: [one, likes, one, { output: "none", content: { output: "after" } }],
+            },
+            { name: "insert", args: [person, { content: [{ content: 1 }] }] },
+        ]);
+    });
+
+    test("a builder made with positional data chains as one made with options", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.insert(person, [{ name: "a" }]).ignore();
+        await db.query("RETURN $a", { a: 1 }).collect(0);
+        expect(seen(reached)).toEqual([
+            { name: "insert", args: [person, { content: [{ name: "a" }], ignore: true }] },
+            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
+        ]);
+    });
+});
+
+describe("a query's streams, as 2.2.2's stream, rows and statements", () => {
+    const collect = async (iterable: AsyncIterable<unknown>) => {
+        const items: Array<unknown> = [];
+        for await (const item of iterable) items.push(item);
+        return items;
+    };
+
+    test("each opens the client's own stream, with the query's text, bindings and chain", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayerWithAll(reached, {
+                queryRows: () => Stream.make(1, 2),
+                queryStream: () => Stream.make("chunk"),
+                queryStatements: () => Stream.make("statement"),
+            }),
+        );
+        expect(await collect(db.query("SELECT * FROM t WHERE a = $a", { a: 1 }).rows())).toEqual([
+            1, 2,
+        ]);
+        expect(await collect(db.query("RETURN 1; RETURN 2").stream())).toEqual(["chunk"]);
+        expect(await collect(db.query("RETURN 1").statements())).toEqual(["statement"]);
+        expect(seen(reached)).toEqual([
+            { name: "queryRows", args: ["SELECT * FROM t WHERE a = $a", { bindings: { a: 1 } }] },
+            { name: "queryStream", args: ["RETURN 1; RETURN 2"] },
+            { name: "queryStatements", args: ["RETURN 1"] },
+        ]);
+    });
+
+    test("nothing is sent until a loop begins, and awaiting the query is a call of its own", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayerWithAll(reached, { queryRows: () => Stream.make(1) }),
+        );
+        const query = db.query("RETURN 1");
+        const rows = query.rows();
+        await Promise.resolve();
+        expect(reached).toEqual([]);
+        expect(await collect(rows)).toEqual([1]);
+        await query;
+        expect(reached.map((call) => call.name)).toEqual(["queryRows", "query"]);
+    });
+
+    test("a chain's signal ends the stream with the signal's reason", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayerWithAll(reached, { queryRows: () => Stream.never }),
+        );
+        const stopped = new Error("stopped");
+        const rows = db.query("SELECT * FROM t").signal(AbortSignal.abort(stopped)).rows();
+        expect(await reason(collect(rows))).toBe(stopped);
     });
 });

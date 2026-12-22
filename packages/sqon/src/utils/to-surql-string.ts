@@ -1,26 +1,23 @@
 import { isPlainObject } from "../internal/validation.ts";
-import { checkFloat, floatValue } from "../value/float.ts";
-import {
-    BigDecimal,
-    DateTime,
-    Decimal,
-    Duration,
-    FileRef,
-    Float,
-    Future,
-    Geometry,
-    Interval,
-    PlainDate,
-    PlainTime,
-    Range,
-    RecordId,
-    Regex,
-    SizedNumber,
-    StringRecordId,
-    Table,
-    Timestamp,
-    Uuid,
-} from "../value/index.ts";
+import { BigDecimal } from "../value/big-decimal.ts";
+import { DateTime } from "../value/datetime.ts";
+import { Decimal } from "../value/decimal.ts";
+import { Duration } from "../value/duration.ts";
+import { FileRef } from "../value/file.ts";
+import { checkFloat, Float, floatValue } from "../value/float.ts";
+import { Future } from "../value/future.ts";
+import { Geometry } from "../value/geometry.ts";
+import { Interval } from "../value/interval.ts";
+import { PlainDate } from "../value/plain-date.ts";
+import { PlainTime } from "../value/plain-time.ts";
+import { Range } from "../value/range.ts";
+import { RecordId } from "../value/record-id.ts";
+import { Regex } from "../value/regex.ts";
+import { SizedNumber } from "../value/sized.ts";
+import { StringRecordId } from "../value/string-record-id.ts";
+import { Table } from "../value/table.ts";
+import { Timestamp } from "../value/timestamp.ts";
+import { Uuid } from "../value/uuid.ts";
 
 /**
  * Recursively convert any supported SurrealQL value into a string representation.

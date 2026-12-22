@@ -1,19 +1,16 @@
 import { TextParseError } from "../../errors.ts";
 import { fromBase64Url } from "../../internal/base64.ts";
 import { type Bound, BoundExcluded, BoundIncluded } from "../../utils/range.ts";
-import {
-    DateTime,
-    Decimal,
-    Duration,
-    FileRef,
-    GeometryPoint,
-    Range,
-    RecordId,
-    RecordIdRange,
-    type RecordIdValue,
-    Table,
-    Uuid,
-} from "../../value/index.ts";
+import { DateTime } from "../../value/datetime.ts";
+import { Decimal } from "../../value/decimal.ts";
+import { Duration } from "../../value/duration.ts";
+import { FileRef } from "../../value/file.ts";
+import { GeometryPoint } from "../../value/geometry.ts";
+import { Range } from "../../value/range.ts";
+import { RecordId, type RecordIdValue } from "../../value/record-id.ts";
+import { RecordIdRange } from "../../value/record-id-range.ts";
+import { Table } from "../../value/table.ts";
+import { Uuid } from "../../value/uuid.ts";
 
 /**
  * Options used to configure the SQON text parser.

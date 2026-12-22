@@ -1,7 +1,8 @@
 /**
- * The facade takes plain values: a string for each name, password, key and token, 2.2.2's
- * reconnect options, and a synchronous `expr`. Each is converted before the core sees it, so what
- * the server receives is what it receives from the core's own values.
+ * The facade takes plain values: a string or a `Secret` for each password, key and token, a string
+ * for each name, 2.2.2's reconnect options, and a synchronous `expr`. Each is converted before the
+ * core sees it, so what the server receives is what it receives from the core's own values. Each
+ * token it gives back is its own `AccessToken` or `RefreshToken`, which no log or JSON shows.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -12,7 +13,6 @@ import {
     Surreal,
     SurrealCallTerminatedError,
     SurrealConnectError,
-    SurrealEncodeError,
     SurrealExpressionError,
     SurrealQueryError,
     type TransactionConflict,
@@ -84,6 +84,50 @@ describe("names, secrets and tokens", () => {
         await a.signin({ username: "root", password: "secret" });
         await b.signin({ username: "root", password: Redacted.make("secret") });
         expect(revealed(plain.calls[0]?.params)).toEqual(revealed(sealed.calls[0]?.params));
+    });
+
+    test("a Secret is shown as <redacted> by String, JSON and inspect, and reveal gives its text", () => {
+        const secret = new Facade.Secret("hunter2");
+        expect(String(secret)).toBe("<redacted>");
+        expect(`${secret}`).toBe("<redacted>");
+        expect(JSON.stringify({ secret })).toBe('{"secret":"<redacted>"}');
+        const inspected: unknown = Reflect.get(secret, Symbol.for("nodejs.util.inspect.custom"));
+        expect(typeof inspected === "function" ? inspected.call(secret) : inspected).toBe(
+            "<redacted>",
+        );
+        expect(Object.keys(secret)).toEqual([]);
+        expect(Facade.reveal(secret)).toBe("hunter2");
+        expect(Facade.reveal(Redacted.make("sealed"))).toBe("sealed");
+        const access = new Facade.AccessToken("a.b.c");
+        expect(access).toBeInstanceOf(Facade.Secret);
+        expect(String(access)).toBe("<redacted>");
+        expect(Facade.reveal(access)).toBe("a.b.c");
+    });
+
+    test("a password and a key given as a Secret are sent as the same text", async () => {
+        const plain = recording();
+        const secret = recording();
+        await using a = await Facade.SurrealClient.connect({ engine: plain.engine });
+        await using b = await Facade.SurrealClient.connect({ engine: secret.engine });
+        await a.signin({ username: "root", password: "secret" });
+        await b.signin({ username: "root", password: new Facade.Secret("secret") });
+        expect(revealed(secret.calls[0]?.params)).toEqual(revealed(plain.calls[0]?.params));
+    });
+
+    test("signin gives the facade's own tokens, which authenticate takes back", async () => {
+        const { calls, engine } = recording();
+        await using db = await Facade.SurrealClient.connect({ engine });
+        const tokens = await db.signin({ username: "root", password: "secret" });
+        expect(tokens.access).toBeInstanceOf(Facade.AccessToken);
+        expect(tokens.refresh).toBeUndefined();
+        expect(JSON.stringify(tokens)).not.toContain("signed.in.token");
+        const current = await db.accessToken();
+        expect(current).toBeInstanceOf(Facade.AccessToken);
+        const held = await db.tokens();
+        expect(held?.access).toBeInstanceOf(Facade.AccessToken);
+        await db.authenticate(tokens.access);
+        expect(methods(calls)).toEqual(["signin", "authenticate"]);
+        expect(JSON.stringify(revealed(calls[1]?.params))).toContain("signed.in.token");
     });
 
     test("authenticate takes a plain token, and use plain names", async () => {
@@ -410,23 +454,29 @@ describe("transactions repeated after a conflict", () => {
 });
 
 describe("expr", () => {
-    test("resolves with the query of an expression", async () => {
-        const where = await Facade.expr(Facade.and(Facade.eq("age", 36), Facade.gt("score", 10)));
+    test("gives the query of an expression at once, as 2.2.2's did", () => {
+        const where = Facade.expr(Facade.and(Facade.eq("age", 36), Facade.gt("score", 10)));
         expect(where).toBeInstanceOf(BoundQuery);
         expect(where.query).toContain("age = $");
         expect(Object.values(where.bindings)).toEqual([36, 10]);
     });
 
-    test("rejects with SurrealExpressionError for an expression that cannot be written", async () => {
+    test("throws SurrealExpressionError for an expression that cannot be written", () => {
         const broken = {
             toSQL: () => {
                 throw new Error("broken");
             },
         };
-        expect(await reason(Facade.expr(broken))).toBeInstanceOf(SurrealExpressionError);
+        let thrown: unknown;
+        try {
+            Facade.expr(broken);
+        } catch (error) {
+            thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(SurrealExpressionError);
     });
 
-    test("a query given expr's Promise, not its query, is refused before it is sent, as its type is", async () => {
+    test("a query given expr's query sends the condition with its bindings", async () => {
         const sent: Array<unknown> = [];
         const engine = TestTransport.layer({
             script: {
@@ -439,10 +489,9 @@ describe("expr", () => {
         });
         await using db = await Facade.SurrealClient.connect({ engine });
         const where = Facade.expr(Facade.eq("age", 36));
-        // @ts-expect-error a Promise is awaited before it is a binding of surql
-        const query = Facade.surql`SELECT * FROM person WHERE ${where}`;
-        const failure = await reason(db.query(query));
-        expect(failure).toBeInstanceOf(SurrealEncodeError);
-        expect(sent).toEqual([]);
+        await db.query(Facade.surql`SELECT * FROM person WHERE ${where}`);
+        expect(sent).toHaveLength(1);
+        expect(JSON.stringify(sent[0])).toContain("age = $");
+        expect(JSON.stringify(sent[0])).toContain("36");
     });
 });
