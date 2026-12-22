@@ -221,6 +221,20 @@ db.create(person, { output: "sideways", decoder: Person });
 db.update(id, { output: "diff" }).merge({ a: 1 });
 db.create(person, { decoder: Person }).content({ name: "a" });
 db.upsert(id, { content: undefined }).replace({ b: 2 });
+// How the record is written is a value: the options may write it one way or another.
+declare const merging: boolean;
+db.update(id, merging ? { merge: { a: 1 } } : { content: { a: 1 } });
+db.update(
+    id,
+    merging ? { merge: { a: 1 }, decoder: Person } : { content: { a: 1 }, decoder: Person },
+);
+// @ts-expect-error either way they write the record, so the chain has no way of writing left
+db.update(id, merging ? { merge: { a: 1 } } : { content: { a: 1 } }).content({ b: 2 });
+const eitherDecoded = merging
+    ? { merge: { a: 1 }, decoder: Person }
+    : { content: { a: 1 }, decoder: Person };
+// @ts-expect-error the same with a decoder
+db.update(id, eitherDecoded).merge({});
 // @ts-expect-error `value` selects one field: it is gone after `fields`
 db.select(person).fields("a").value("b");
 // @ts-expect-error `json` once

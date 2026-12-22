@@ -198,6 +198,11 @@ Their digests were updated. The 38 entries that cite them, 23 runtime and
 not repeated. Twenty assertion locations moved with the lines above them
 and were found again by the unchanged text of their lines.
 
+The same type test then gained the options that write the record one way
+or another, chosen by a condition. Its digest was updated, and one
+assertion location moved and was found again by the unchanged text of
+its line.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

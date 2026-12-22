@@ -364,7 +364,7 @@ file	370	packages/tests/surrealdb/typecheck/records/query-type.ts	b0e51ea39223da
 file	371	packages/sdk/src/promise/builder.ts	8bc7cca6e5d423be529b6cabd7c19f547df8c2e817d16941173f6b90dc8f5983
 file	372	packages/sdk/src/promise/types.ts	6d371c02f5ad19c7545f59ef4cd7e0023bdecc7c32899fe8f733906c9e6975dc
 file	373	packages/tests/surrealdb/unit/promise/builder.test.ts	8762eebee3020b4c0a67d1b13ec459c4fc21fcb80d59c7c5cae3e73a23742e6c
-file	374	packages/tests/surrealdb/typecheck/promise/builder.ts	76587e24a001981396f82131322c59b3678b0451eb065e29c569dd4f7190dfa4
+file	374	packages/tests/surrealdb/typecheck/promise/builder.ts	f577abaefcae361a129215c906664f564325f54951afe5d55884ee1bbe52dcc1
 proof	["export","RpcErrorCause",""]	runtime	original	51	287b17494568e61e25d56f4aae9816ec9744d2e9360ce11b712b32628e218b92	51	336	336:47:42	cause chain > RPC error with deeply nested cause chain
 proof	["export","RpcErrorCause",""]	type	original	40	62e143dbe3e817630a5f799364a488fd9d587d8071d233daf999c1e5436c9364	40	176	176:26:12	TS2344
 proof	["export","SqonError",""]	runtime	original	82	8fe113918235ae6ef193e79b434ba049d19599c710d274c4f9cca9ebed200514	82	352	352:20:31	SQON errors > SqonError is the base error class
@@ -1314,7 +1314,7 @@ proof	["member","RelatePromise#json",""]	type	original	372	37bcb40e77b63eac4c48d
 proof	["member","RunPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:374:51	query's collect and responses > run takes json
 proof	["member","RunPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:97:12	TS2344
 proof	["member","RunPromise#args",""]	runtime	original	56	0383e5593d6de5962de6e1fe4e18507723e0b0ce1f93db4ce8c6729dfc568c7b	56	373	373:396:25	query's collect and responses > run's args sends what the schema gives, and refuses before sending
-proof	["member","RunPromise#args",""]	type	original	372	2017380d90cba505f1d533f807e39ac186da926d4b1e3d2d6976afd1119ddde6	372	374	374:232:1	TS2578
+proof	["member","RunPromise#args",""]	type	original	372	2017380d90cba505f1d533f807e39ac186da926d4b1e3d2d6976afd1119ddde6	372	374	374:246:1	TS2578
 proof	["member","SelectPromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:297:48	json, signal and requestTimeout > json gives the answer as jsonify does
 proof	["member","SelectPromise#json",""]	type	original	372	37bcb40e77b63eac4c48d483fda8a197a54c0804e950f08174345245441d6319	372	374	374:90:12	TS2344
 proof	["member","UpdatePromise#json",""]	runtime	original	371	8014a89155ebe66e19e3216fec4578e40b635f18dd809fa2a0949392a55dde9a	371	373	373:297:48	json, signal and requestTimeout > json gives the answer as jsonify does
