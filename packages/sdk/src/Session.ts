@@ -42,7 +42,6 @@ import { sessionApiOf } from "./internal/api.ts";
 import { signinParams } from "./internal/sessions.ts";
 import type { LiveFields, LiveHandle, LiveOptions, LiveQueryFields } from "./Live.ts";
 import {
-    type Answer,
     type AnyDecoder,
     type Bindings,
     type BoundQuery,
@@ -52,8 +51,6 @@ import {
     type OnlyKeysOf,
     type Queryable,
     queryable,
-    type RunFields,
-    type RunOptions,
     runOn,
     type WithDecoder,
     type WithoutDecoder,
@@ -168,37 +165,6 @@ export type LiveOfOptions = LiveOfFields & WithoutDecoder;
 export type BatchOptions = TransactionOptions;
 
 export interface Session extends Queryable {
-    /** Native function execution belongs to a session. Use a bound query inside a transaction. */
-    readonly run: {
-        <D extends AnyDecoder>(
-            name: string,
-            args: ReadonlyArray<unknown>,
-            options: WithDecoder<D> & { readonly functionVersion?: never },
-        ): Answer<D, CallFailure>;
-        <D extends AnyDecoder>(
-            name: string,
-            args: ReadonlyArray<unknown>,
-            options: RunFields & WithDecoder<D>,
-        ): Answer<D, CallFailure | SurrealUnsupportedFeatureError>;
-        <const O extends RunOptions = RunOptions>(
-            name: string,
-            args?: ReadonlyArray<unknown>,
-            options?: WithoutDecoder &
-                RunFields &
-                O &
-                NoIndexSignature<O> &
-                OnlyKeysOf<O, RunOptions> & { readonly functionVersion?: never },
-        ): Effect.Effect<unknown, CallFailure>;
-        <const O extends RunOptions = RunOptions>(
-            name: string,
-            args: ReadonlyArray<unknown> | undefined,
-            options?: WithoutDecoder &
-                RunFields &
-                O &
-                NoIndexSignature<O> &
-                OnlyKeysOf<O, RunOptions>,
-        ): Effect.Effect<unknown, CallFailure | SurrealUnsupportedFeatureError>;
-    };
     /** The session on the server: `undefined` for the connection's own session. */
     readonly id: SessionId | undefined;
     /** The namespace the session has selected, as the server answered it. */

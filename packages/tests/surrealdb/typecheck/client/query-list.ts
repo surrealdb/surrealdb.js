@@ -44,7 +44,7 @@ export const gqlList = db.gql(["MATCH (p:person) RETURN p"]);
 // @ts-expect-error a list holds texts and bound queries only: there are no builders
 export const notAQuery = db.query(["RETURN 1", 2]);
 
-export const facade = client.query(["RETURN 1", surql`RETURN ${2}`], { timeout: 10 });
+export const facade = client.query(["RETURN 1", surql`RETURN ${2}`], undefined, { timeout: 10 });
 
 // @ts-expect-error the facade's gql takes one text, not a list
 export const facadeGqlList = client.gql(["MATCH (p:person) RETURN p"]);

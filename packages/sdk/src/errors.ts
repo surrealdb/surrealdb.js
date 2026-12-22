@@ -67,19 +67,13 @@ export class SurrealUnsupportedFeatureError extends Data.TaggedError(
 /**
  * Why a call was used where it cannot work.
  *
- * - `function-in-transaction`: a native function cannot participate in a transaction.
  * - `transaction-ended`: a call or a stream of a transaction ran after the transaction ended
  *   (decision 33).
  * - `other-connection`: a capability in the context belongs to another connection than the
  *   client's (decision 30).
  * - `session-closed`: a call of a session ran after the session was closed.
  */
-export const usageReasons = [
-    "function-in-transaction",
-    "transaction-ended",
-    "other-connection",
-    "session-closed",
-] as const;
+export const usageReasons = ["transaction-ended", "other-connection", "session-closed"] as const;
 export type UsageReason = (typeof usageReasons)[number];
 
 /** The call was used where it cannot work, such as a transaction's handle after its end. Not sent. */

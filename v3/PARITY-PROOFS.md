@@ -162,6 +162,28 @@ Their digests were updated. The 108 entries that cite them, 69 runtime and
 repeated. Thirty-eight assertion locations moved with the lines above them,
 and each was found again by the unchanged text of its line.
 
+## The facade's data, `insert` without a table and `run`
+
+`RunPromise#args` was a removal and is complete with the facade's
+`args(schema)`. It has two controls. The runtime control makes
+`checkedArguments` in `packages/sdk/src/promise/client.ts` send the
+arguments without asking the schema, which fails "run's args sends what
+the schema gives, and refuses before sending" in
+`unit/promise/builder.test.ts` at its `SurrealEncodeError` assertion. The
+type control makes `args` in `packages/sdk/src/promise/types.ts` leave the
+builder's chain as it was, so that a second `args` compiles, which fails
+the `@ts-expect-error` of `typecheck/promise/builder.ts` with TS2578. Each
+check passed, failed at that assertion under its change, and passed again
+after the original bytes were restored, which their digests confirm.
+
+Seventeen indexed files changed with these forms: four modules of the
+core, three of the facade, and ten tests. Their digests were updated. The
+266 entries that cite them, 145 runtime and 121 type across 228 rows, keep
+their earlier evidence; those controls were not repeated. Thirty-six
+assertion locations moved with the lines above them and were found again
+by the unchanged text of their lines; two whose line text occurs more than
+once were found by the lines added above them.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

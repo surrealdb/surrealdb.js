@@ -67,7 +67,9 @@ export const facadeChecks = async (
         return `signed in as root, the session's namespace is ${String(ns)}`;
     });
     await check("query with a decoder", async () => {
-        const [n] = await db.query("RETURN 6 * 7", { decoder: Schema.Tuple([Schema.Number]) });
+        const [n] = await db.query("RETURN 6 * 7", undefined, {
+            decoder: Schema.Tuple([Schema.Number]),
+        });
         if (n !== 42) throw new Error(`decoded ${n}`);
         return `decoded [${n}]`;
     });
@@ -92,7 +94,7 @@ export const facadeChecks = async (
             ]);
             how = `${version} refused withTransaction as unsupported, and a batch committed both records`;
         }
-        const [count] = await db.query("RETURN count(SELECT * FROM promise_item)", {
+        const [count] = await db.query("RETURN count(SELECT * FROM promise_item)", undefined, {
             decoder: Schema.Tuple([Schema.Number]),
         });
         if (count !== 2) throw new Error(`${count} stored`);
@@ -121,7 +123,7 @@ export const facadeChecks = async (
     await check("timeout", async () => {
         try {
             // The call's own limit, in place of the client's.
-            await db.query("SLEEP 3s", { requestTimeout: 500 });
+            await db.query("SLEEP 3s", undefined, { requestTimeout: 500 });
         } catch (cause) {
             if (cause instanceof SurrealTimeoutError) {
                 return `rejected with SurrealTimeoutError, sent: ${cause.sent}`;
@@ -133,7 +135,9 @@ export const facadeChecks = async (
     await check("interruption", async () => {
         const controller = new AbortController();
         // `then` starts the call now, so the abort reaches a call in flight.
-        const slow = db.query("SLEEP 2s", { signal: controller.signal }).then((done) => done);
+        const slow = db
+            .query("SLEEP 2s", undefined, { signal: controller.signal })
+            .then((done) => done);
         controller.abort(new Error("stopped by the caller"));
         try {
             await slow;
@@ -196,7 +200,9 @@ export const facadeHttpChecks = async (
         return `signed in as root, the session's namespace is ${String(ns)}`;
     });
     await check("query with a decoder", async () => {
-        const [n] = await db.query("RETURN 6 * 7", { decoder: Schema.Tuple([Schema.Number]) });
+        const [n] = await db.query("RETURN 6 * 7", undefined, {
+            decoder: Schema.Tuple([Schema.Number]),
+        });
         if (n !== 42) throw new Error(`decoded ${n}`);
         return `decoded [${n}]`;
     });
@@ -206,7 +212,7 @@ export const facadeHttpChecks = async (
             "CREATE promise_http_item:1 SET n = 1",
             "CREATE promise_http_item:2 SET n = 2",
         ]);
-        const [count] = await db.query("RETURN count(SELECT * FROM promise_http_item)", {
+        const [count] = await db.query("RETURN count(SELECT * FROM promise_http_item)", undefined, {
             decoder: Schema.Tuple([Schema.Number]),
         });
         if (results.length !== 2 || count !== 2) {
@@ -217,7 +223,7 @@ export const facadeHttpChecks = async (
     await check("timeout", async () => {
         try {
             // The call's own limit, in place of the client's.
-            await db.query("SLEEP 3s", { requestTimeout: 500 });
+            await db.query("SLEEP 3s", undefined, { requestTimeout: 500 });
         } catch (cause) {
             if (cause instanceof SurrealTimeoutError) {
                 return `rejected with SurrealTimeoutError, sent: ${cause.sent}`;
@@ -229,7 +235,9 @@ export const facadeHttpChecks = async (
     await check("interruption", async () => {
         const controller = new AbortController();
         // `then` starts the call now, so the abort reaches a call in flight.
-        const slow = db.query("SLEEP 2s", { signal: controller.signal }).then((done) => done);
+        const slow = db
+            .query("SLEEP 2s", undefined, { signal: controller.signal })
+            .then((done) => done);
         controller.abort(new Error("stopped by the caller"));
         try {
             await slow;

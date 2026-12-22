@@ -43,7 +43,9 @@ testOn(liveBindings)(
         });
         const table = new Table("item");
         const ids = async () => {
-            const [info] = await writer.query("INFO FOR TABLE item", { decoder: catalog });
+            const [info] = await writer.query("INFO FOR TABLE item", undefined, {
+                decoder: catalog,
+            });
             return Object.keys(info.lives).sort();
         };
         const signal = AbortSignal.timeout(12000);

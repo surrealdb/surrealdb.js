@@ -138,11 +138,13 @@ export async function main() {
     // @ts-expect-error a record is written by one of content, merge, replace or patch, not two
     await db.update(stringId).merge({ age: 31 }).content({ name: "Tobie", age: 31 });
 
-    // ---- Queries: the bindings and the decoder are options, and the answer is one per statement.
-    const [adults] = await db.query("SELECT * FROM $table WHERE age > $age", {
-        bindings: { table, age: 25 },
-        decoder: Schema.Tuple([Schema.Array(Person)]),
-    });
+    // ---- Queries: the bindings after the text, as 2.x took them, then the options, the decoder
+    // among them; the answer is one per statement.
+    const [adults] = await db.query(
+        "SELECT * FROM $table WHERE age > $age",
+        { table, age: 25 },
+        { decoder: Schema.Tuple([Schema.Array(Person)]) },
+    );
     const [_bound] = await db.query(surql`SELECT * FROM person WHERE age > ${25}`);
     const decodedQuery: Types.Equals<typeof adults, ReadonlyArray<Person>> = true;
 
@@ -156,7 +158,7 @@ export async function main() {
     // ---- Cancellation: a signal and a time limit on every call.
     const controller = new AbortController();
     const signal = controller.signal;
-    await db.query("SELECT * FROM person", { signal, timeout: 5_000 });
+    await db.query("SELECT * FROM person", undefined, { signal, timeout: 5_000 });
     await db.select(table, { decoder: Schema.Array(Person), signal });
     await db.create(table, {
         content: { name: "Tobie", age: 30 },
@@ -164,13 +166,13 @@ export async function main() {
     });
     await db.update(stringId, { merge: { age: 32 }, signal });
     await db.delete(stringId, { signal });
-    await db.insert(table, { content: [{ name: "Tobie", age: 30 }], signal });
-    await db.relate(stringId, new Table("knows"), numberId, { signal });
+    await db.insert(table, [{ name: "Tobie", age: 30 }], { signal });
+    await db.relate(stringId, new Table("knows"), numberId, undefined, { signal });
     await db.run("fn::count", [], { signal, timeout: 10 });
     // @ts-expect-error a signal is an AbortSignal
-    db.query("SELECT * FROM person", { signal: "not a signal" });
+    db.query("SELECT * FROM person", undefined, { signal: "not a signal" });
     // @ts-expect-error a time limit is a number of milliseconds
-    db.query("SELECT * FROM person", { timeout: "5s" });
+    db.query("SELECT * FROM person", undefined, { timeout: "5s" });
     // @ts-expect-error there is no view of the client bound to a signal: each call takes its own
     db.withSignal(signal);
 

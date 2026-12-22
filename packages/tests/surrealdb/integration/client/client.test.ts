@@ -543,7 +543,7 @@ const runWs = <A, E>(program: Effect.Effect<A, E, Surreal | Capability.All | Sco
 
 describe("transactions and live queries through the client's own layer, over WebSocket", () => {
     testOn(sessions)(
-        "native run uses its own session and a bound function query rolls back",
+        "native run uses its own session, and a transaction's run rolls back with it",
         async () => {
             const exit = await runWs(
                 Effect.gen(function* () {
@@ -568,7 +568,9 @@ describe("transactions and live queries through the client's own layer, over Web
                     const cancelled = yield* Effect.flip(
                         db.withTransaction((tx) =>
                             Effect.gen(function* () {
-                                const [value] = yield* tx.query(surql`RETURN fn::write(${42})`);
+                                const value = yield* tx.run("fn::write", [42], {
+                                    decoder: Schema.Number,
+                                });
                                 const [staged] = yield* tx.query(
                                     "SELECT VALUE n FROM ONLY sample:one",
                                 );

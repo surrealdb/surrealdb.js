@@ -13,6 +13,7 @@
  * `Promise` is a JavaScript polyfill, such as React Native's, settles a subclass through
  * `new this.constructor(executor)`, which a builder cannot honour, and a builder never reaches it.
  */
+
 import {
     BoundQuery,
     type DateTime,
@@ -22,6 +23,7 @@ import {
     type Patch,
     type RequestTimeoutLimit,
 } from "@surrealdb/effect";
+import type * as StandardSchema from "effect/StandardSchema";
 
 /** What a builder's chain adds to the options its operation was called with. */
 export interface Chained {
@@ -33,6 +35,8 @@ export interface Chained {
     readonly json: boolean;
     /** Each statement's answer, failed or not, in place of the results (`queryAnswers`). */
     readonly answers: boolean;
+    /** A schema of `run`'s arguments, which checks them before anything is sent. */
+    readonly arguments: StandardSchema.StandardSchemaV1<unknown, unknown> | undefined;
 }
 
 /** What a builder holds before any chain method is called. */
@@ -41,6 +45,7 @@ export const unchained: Chained = Object.freeze({
     expression: undefined,
     json: false,
     answers: false,
+    arguments: undefined,
 });
 
 /** Starts the call of a builder, with what its chain added. */
@@ -281,10 +286,18 @@ export class WriteBuilder extends Builder {
     }
 }
 
-/** `run`'s chain: the call's own options and `json`. */
+/** `run`'s chain: the call's own options, `json`, and checks of its answer and its arguments. */
 export class RunBuilder extends Builder {
     protected make(start: Start, chained: Chained): RunBuilder {
         return new RunBuilder(start, chained);
+    }
+    /** A Standard Schema of the answer: the option `decoder`. */
+    returns(schema: StandardSchema.StandardSchemaV1<unknown, unknown>): Builder {
+        return this.set({ decoder: schema });
+    }
+    /** A Standard Schema of the arguments, which the call checks before it sends them. */
+    args(schema: StandardSchema.StandardSchemaV1<unknown, unknown>): Builder {
+        return this.derive({ arguments: schema });
     }
 }
 

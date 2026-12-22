@@ -41,12 +41,13 @@ const read = Object.freeze({
     decoder: Select,
 });
 const create = Object.freeze({ content: first, output: "after" as const, decoder: Person });
-const insert = Object.freeze({
-    content: [{ ...second, id: to }],
+const insertClauses = Object.freeze({
     ignore: true,
     relation: false,
     decoder: Schema.Array(Person),
 });
+const inserted = [{ ...second, id: to }];
+const insert = Object.freeze({ content: inserted, ...insertClauses });
 const update = Object.freeze({
     where: surql`age = ${20}`,
     merge: { age: 21 },
@@ -54,10 +55,11 @@ const update = Object.freeze({
 });
 const replace = Object.freeze({ replace: first, decoder: Person });
 const edge = new Table("knows");
-const relate = Object.freeze({
-    content: { since: 2001 },
+const relateClauses = Object.freeze({
     decoder: Schema.Array(Schema.Struct({ since: Schema.Number })),
 });
+const related = { since: 2001 };
+const relate = Object.freeze({ content: related, ...relateClauses });
 const remove = Object.freeze({ output: "before" as const, decoder: Person });
 const expected = [
     first,
@@ -93,11 +95,11 @@ const exercise = async <S>(db: PromiseSession<S>, transport: "ws" | "http") => {
     const clauses = Object.freeze({ ...read, signal, timeout: 5000 });
     expect([
         await db.create(text, create),
-        await db.insert(person, insert),
+        await db.insert(person, inserted, insertClauses),
         await db.select(person, clauses),
         await db.update(person, update),
         await db.upsert(text, replace),
-        await db.relate([from], edge, [to], relate),
+        await db.relate([from], edge, [to], related, relateClauses),
         await db.delete(text, remove),
     ]).toEqual(expected);
     expect(

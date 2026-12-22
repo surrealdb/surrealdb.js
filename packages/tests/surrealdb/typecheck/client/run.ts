@@ -1,4 +1,7 @@
-/** Function calls have session scope. A transaction can still use a bound query. */
+/**
+ * `run` on a session is the server's own call; on a transaction it is one statement sent in the
+ * transaction. Both take the same arguments and give the same failures.
+ */
 
 import type {
     CallFailure,
@@ -14,7 +17,7 @@ import type {
     PromiseQueryable,
     PromiseSession,
 } from "@surrealdb/effect/promise";
-import type { Effect, Schema, Types } from "effect";
+import { type Effect, Schema, type Types } from "effect";
 
 interface Lookup {
     readonly lookup: unique symbol;
@@ -62,10 +65,13 @@ export type NativeRun = [
     >,
 ];
 
-// @ts-expect-error a transaction cannot execute a native function
-tx.run("fn::write");
-// @ts-expect-error Promise transactions have the same restriction
-promiseTx.run("fn::write");
+const inTransaction = tx.run("fn::write", [1], { decoder: Schema.Number });
+const inPromiseTransaction = promiseTx.run("fn::lookup", [], { decoder });
+export type TransactionRun = [
+    Assert<Types.Equals<Effect.Success<typeof inTransaction>, number>>,
+    Assert<Types.Equals<Effect.Error<typeof inTransaction>, CallFailure | SurrealDecodeError>>,
+    Assert<Types.Equals<Failures<typeof inPromiseTransaction>, CallFailure | SurrealDecodeError>>,
+];
 // @ts-expect-error this Promise session cannot provide the decoder's Lookup service
 missing.run("fn::lookup", [], { decoder });
 // @ts-expect-error a name's argument bindings must be an array

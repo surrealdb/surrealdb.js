@@ -1,4 +1,5 @@
-// Exercise the obsolete JavaScript call directly. Neither public transaction type has run.
+// A transaction's run, from JavaScript: one SurrealQL statement sent in the transaction, as 2.2.2
+// sent it, and refused once the transaction has ended.
 import assert from "node:assert/strict";
 import { deliveryOf, Surreal, SurrealUsageError } from "@surrealdb/effect";
 import { SurrealClient } from "@surrealdb/effect/promise";
@@ -8,15 +9,12 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
 const { test } = await import(process.versions.bun ? "bun:test" : "node:test");
-const client = (script = {}) => Surreal.layer().pipe(Layer.provideMerge(layer({ script })));
-const methods = Effect.flatMap(TestTransport, (controls) =>
-    Effect.map(controls.received, (calls) => calls.map(({ call }) => call.method)),
+const answered = { query: () => Effect.succeed([{ status: "OK", time: "1ms", result: 3 }]) };
+const client = (script = answered) => Surreal.layer().pipe(Layer.provideMerge(layer({ script })));
+const received = Effect.flatMap(TestTransport, (controls) =>
+    Effect.map(controls.received, (calls) => calls.map(({ call }) => call)),
 );
-const options = {
-    get decoder() {
-        throw new Error("run must refuse the call before reading its decoder");
-    },
-};
+const methods = Effect.map(received, (calls) => calls.map((call) => call.method));
 const refused = (failure, reason) => {
     assert.ok(failure instanceof SurrealUsageError);
     assert.equal(failure.reason, reason);
@@ -27,20 +25,29 @@ const rejected = (promise) =>
         () => assert.fail("expected rejection"),
         (failure) => failure,
     );
+/** The statement `run` sent in the transaction: the call, with each argument a binding. */
+const sentInTransaction = (calls, text, args) => {
+    const query = calls[1];
+    assert.equal(query.method, "query");
+    assert.notEqual(query.transaction, undefined);
+    const [sent, bindings] = query.params;
+    const names = Object.keys(bindings);
+    assert.equal(sent, `${text}(${names.map((name) => `$${name}`).join(", ")})`);
+    assert.deepEqual(Object.values(bindings), args);
+};
 
 for (const outcome of ["commit", "cancel", "interrupt"]) {
     const end = outcome === "commit" ? "commit" : "cancel";
-    test(`Effect transaction run refuses before dispatch and after ${outcome}`, async () => {
+    test(`Effect transaction run sends a statement, and refuses after ${outcome}`, async () => {
         const program = Effect.gen(function* () {
             const db = yield* Surreal;
+            const failure = new Error("cancelled by the body");
             let handle;
-            let failure;
             const exit = yield* Effect.exit(
                 db.withTransaction((tx) =>
                     Effect.gen(function* () {
                         handle = tx;
-                        failure = yield* Effect.flip(tx.run("fn::write", [], options));
-                        refused(failure, "function-in-transaction");
+                        assert.equal(yield* tx.run("fn::write", [1, "a"]), 3);
                         if (outcome === "cancel") return yield* Effect.fail(failure);
                         if (outcome === "interrupt") return yield* Effect.interrupt;
                     }),
@@ -50,21 +57,21 @@ for (const outcome of ["commit", "cancel", "interrupt"]) {
             if (outcome === "interrupt") assert.ok(Exit.hasInterrupts(exit));
             if (outcome === "commit") assert.ok(Exit.isSuccess(exit));
             refused(yield* Effect.flip(handle.run("fn::write")), "transaction-ended");
-            assert.deepEqual(yield* methods, ["begin", end]);
+            assert.deepEqual(yield* methods, ["begin", "query", end]);
+            sentInTransaction(yield* received, "fn::write", [1, "a"]);
         });
         await Effect.runPromise(Effect.scoped(Effect.provide(program, client())));
     });
-    test(`Promise transaction run refuses before dispatch and after ${outcome}`, async () => {
+    test(`Promise transaction run sends a statement, and refuses after ${outcome}`, async () => {
         const db = await SurrealClient.connect(client());
         try {
             const abort = new AbortController();
+            const failure = new Error("cancelled by the body");
             let handle;
-            let failure;
             const call = db.withTransaction(
                 async (tx) => {
                     handle = tx;
-                    failure = await rejected(tx.run("fn::write", [], options));
-                    refused(failure, "function-in-transaction");
+                    assert.equal(await tx.run("ml::model", "1.0.0", [1, "a"]), 3);
                     if (outcome === "cancel") throw failure;
                     if (outcome === "interrupt") abort.abort();
                 },
@@ -75,7 +82,8 @@ for (const outcome of ["commit", "cancel", "interrupt"]) {
                 assert.equal(await rejected(call), abort.signal.reason);
             else await call;
             refused(await rejected(handle.run("fn::write")), "transaction-ended");
-            assert.deepEqual(await db.runEffect(methods), ["begin", end]);
+            assert.deepEqual(await db.runEffect(methods), ["begin", "query", end]);
+            sentInTransaction(await db.runEffect(received), "ml::model<1.0.0>", [1, "a"]);
         } finally {
             await db.close();
         }

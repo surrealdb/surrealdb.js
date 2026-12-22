@@ -179,7 +179,7 @@ describe("each call a transport carries runs in its own span", () => {
             const options = { bindings: { value: secret } };
             if (entry === "promise") {
                 await using db = await openClient(layer);
-                expect(await db.query(text, options)).toEqual(["answer-text"]);
+                expect(await db.query(text, options.bindings)).toEqual(["answer-text"]);
             } else {
                 const query = Effect.flatMap(Surreal, (db) => db.query(text, options));
                 expect(await Effect.runPromise(Effect.provide(query, layer))).toEqual([

@@ -147,7 +147,7 @@ const one = yield* db.create(new RecordId("person", "ada"), {
 
 `query`, `select`, `create`, `insert`, `update`, `upsert`, `delete`, `relate` and `run` each take a `decoder`. A typed statement runs with `db.execute(statement, ...args)`.
 
-Native `run` is available on a client or session. To call a function inside an interactive transaction, send a bound query such as ``tx.query(surql`RETURN fn::write(${value})`)`` on the handle. The function then participates in the transaction. The server's native function operation cannot guarantee that on the tested releases.
+`run` is available on a client, a session and a transaction. A client or session sends the server's own `run`. A transaction sends the call as one SurrealQL statement in the transaction, so the function reads the transaction's writes and is cancelled with it.
 
 ### Limit the body of one HTTP query
 

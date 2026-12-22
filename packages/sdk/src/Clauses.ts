@@ -276,13 +276,17 @@ export const writeOf = (
 
 /** `INSERT` with its clauses. */
 export const insertOf = (
-    into: Table,
+    into: Table | undefined,
     clauses: AnyClauses,
 ): Effect.Effect<BoundQuery, SurrealEncodeError> => {
     let query = new BoundQuery("INSERT");
     query = also(query, clauses.relation === true, () => new BoundQuery("RELATION"));
     query = also(query, clauses.ignore === true, () => new BoundQuery("IGNORE"));
-    query = surql`${query} INTO ${into} ${clauses.content}`;
+    // Without a table, each record names its own by its id.
+    query =
+        into === undefined
+            ? surql`${query} ${clauses.content}`
+            : surql`${query} INTO ${into} ${clauses.content}`;
     return Effect.flatMap(outputOf(query, clauses.output), (returned) =>
         timeoutOf(
             also(returned, clauses.version !== undefined, () => surql`VERSION ${clauses.version}`),

@@ -44,7 +44,9 @@ describe("A-R12: a frozen options object reaches the core", () => {
         const frozen = Object.freeze({ decoder: Schema.String, signal, timeout: 1000 });
         // The server answers a number where the decoder takes a string: the decoder was run.
         expect(await reason(db.run("fn::f", [], frozen))).toBeInstanceOf(SurrealDecodeError);
-        expect(await reason(db.query("RETURN 99", frozen))).toBeInstanceOf(SurrealDecodeError);
+        expect(await reason(db.query("RETURN 99", undefined, frozen))).toBeInstanceOf(
+            SurrealDecodeError,
+        );
         expect(await reason(db.auth(frozen))).toBeInstanceOf(SurrealDecodeError);
         // The control: with no decoder the same answer is the server's value.
         expect(await db.run("fn::f", [], Object.freeze({ signal, timeout: 1000 }))).toBe(99);
@@ -174,6 +176,8 @@ describe("A-R12: options that are getters of a class reach the core", () => {
         await using db = await Facade.SurrealClient.connect(answering());
         const options = Object.freeze(new Decoding());
         expect(await reason(db.run("fn::f", [], options))).toBeInstanceOf(SurrealDecodeError);
-        expect(await reason(db.query("RETURN 99", options))).toBeInstanceOf(SurrealDecodeError);
+        expect(await reason(db.query("RETURN 99", undefined, options))).toBeInstanceOf(
+            SurrealDecodeError,
+        );
     });
 });

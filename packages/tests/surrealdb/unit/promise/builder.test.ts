@@ -14,11 +14,13 @@ import {
     jsonify,
     RecordId,
     type StatementAnswer,
+    SurrealEncodeError,
     SurrealExpressionError,
     surql,
     Table,
 } from "@surrealdb/effect";
 import { Effect, Layer, Schema, Stream } from "effect";
+import type * as StandardSchema from "effect/StandardSchema";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import * as TestTransport from "../../../../sdk/src/testing/index.ts";
 import { fakeLayer, fakeLayerWithAll, type Reached } from "./fake.ts";
@@ -27,6 +29,21 @@ import { reason } from "./support.ts";
 const person = new Table("person");
 const Person = Schema.Struct({ name: Schema.String });
 
+const numbers = (value: unknown): value is ReadonlyArray<number> =>
+    Array.isArray(value) && value.every((each) => typeof each === "number");
+const twice = (value: unknown) =>
+    numbers(value)
+        ? { value: value.map((each) => each * 2) }
+        : { issues: [{ message: "numbers only" }] };
+/** A Standard Schema that doubles a list of numbers, and refuses anything else. */
+const doubled: StandardSchema.StandardSchemaV1<unknown, ReadonlyArray<number>> = {
+    "~standard": { version: 1, vendor: "test", validate: twice },
+};
+/** The same, answering later. */
+const doubledLater: StandardSchema.StandardSchemaV1<unknown, ReadonlyArray<number>> = {
+    "~standard": { version: 1, vendor: "test", validate: async (value) => twice(value) },
+};
+
 /** What reached the core, as plain values a test compares. */
 const seen = (reached: ReadonlyArray<Reached>) =>
     reached.map(({ name, args }) => ({
@@ -34,6 +51,7 @@ const seen = (reached: ReadonlyArray<Reached>) =>
         args: args.map((arg) =>
             arg !== null &&
             typeof arg === "object" &&
+            !Array.isArray(arg) &&
             !(arg instanceof Table) &&
             !(arg instanceof RecordId)
                 ? Object.fromEntries(Object.entries(arg))
@@ -141,19 +159,16 @@ describe("a chain reaches the core as its options do", () => {
         await db.update(id).patch([{ op: "add", path: "/c", value: 3 }]);
         await db.update(id, { patch: [{ op: "add", path: "/c", value: 3 }] });
         await db
-            .insert(person, { content: [{ a: 1 }] })
+            .insert(person, [{ a: 1 }])
             .ignore()
             .output("none");
-        await db.insert(person, { content: [{ a: 1 }], ignore: true, output: "none" });
-        await db.insert(new Table("likes"), { content: [{ in: id, out: id }] }).relation();
-        await db.insert(new Table("likes"), { content: [{ in: id, out: id }], relation: true });
+        await db.insert(person, [{ a: 1 }], { ignore: true, output: "none" });
+        await db.insert(new Table("likes"), [{ in: id, out: id }]).relation();
+        await db.insert(new Table("likes"), [{ in: id, out: id }], { relation: true });
         await db.delete(id).output("before");
         await db.delete(id, { output: "before" });
-        await db.relate(id, new Table("likes"), id, { content: { at: 1 } }).timeout(timeout);
-        await db.relate(id, new Table("likes"), id, {
-            content: { at: 1 },
-            serverTimeout: timeout,
-        });
+        await db.relate(id, new Table("likes"), id, { at: 1 }).timeout(timeout);
+        await db.relate(id, new Table("likes"), id, { at: 1 }, { serverTimeout: timeout });
         const all = seen(reached);
         for (let at = 0; at < all.length; at += 2) {
             expect(all[at]).toEqual(all[at + 1]);
@@ -305,7 +320,7 @@ describe("query's collect and responses", () => {
         await using db = await Facade.SurrealClient.connect(
             fakeLayer(reached, { queryAnswers: () => Effect.succeed(answers) }),
         );
-        expect(await db.query("RETURN 1", { bindings: { a: 1 } }).responses()).toEqual(answers);
+        expect(await db.query("RETURN 1", { a: 1 }).responses()).toEqual(answers);
         expect(await db.query("RETURN 1").responses(1)).toEqual([answers[1]]);
         expect(reached.map((call) => call.name)).toEqual(["queryAnswers", "queryAnswers"]);
         expect(seen(reached)[0]?.args).toEqual(["RETURN 1", { bindings: { a: 1 } }]);
@@ -319,63 +334,89 @@ describe("query's collect and responses", () => {
         );
         expect(await db.run("fn::f", [1]).json()).toEqual(jsonify(answer));
     });
+
+    test("run takes 2.2.2's version after the name, as the option functionVersion", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.run("ml::model", "1.0.0", [1]);
+        await db.run("ml::model", "1.0.0");
+        await db.run("ml::model", [1], { functionVersion: "1.0.0" });
+        expect(seen(reached)).toEqual([
+            { name: "run", args: ["ml::model", [1], { functionVersion: "1.0.0" }] },
+            { name: "run", args: ["ml::model", [], { functionVersion: "1.0.0" }] },
+            { name: "run", args: ["ml::model", [1], { functionVersion: "1.0.0" }] },
+        ]);
+    });
+
+    test("run's args sends what the schema gives, and refuses before sending", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.run("fn::f", [1, 2]).args(doubled);
+        await db.run("fn::f", [3]).args(doubledLater);
+        const refused = await reason(db.run("fn::f", ["a"]).args(doubled));
+        expect(refused).toBeInstanceOf(SurrealEncodeError);
+        expect(refused).toMatchObject({ path: "args", cause: [{ message: "numbers only" }] });
+        expect(seen(reached)).toEqual([
+            { name: "run", args: ["fn::f", [2, 4]] },
+            { name: "run", args: ["fn::f", [6]] },
+        ]);
+    });
+
+    test("run's returns is its decoder", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(
+            fakeLayer(reached, { run: () => Effect.succeed(1) }),
+        );
+        await db.run("fn::f").returns(Schema.toStandardSchemaV1(Schema.Number));
+        expect(reached.map((call) => call.name)).toEqual(["run"]);
+        expect(Object.keys(reached[0]?.args[2] ?? {})).toEqual(["decoder"]);
+    });
 });
 
 describe("2.2.2's positional data", () => {
     const one = new RecordId("person", 1);
     const likes = new Table("likes");
 
-    test("insert, relate, query and gql take their data as their own argument", async () => {
+    test("the data is always its own argument, whatever its keys, and the options follow it", async () => {
         const reached: Array<Reached> = [];
         await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
         await db.insert(person, { name: "a" });
         await db.insert(person, [{ name: "a" }], { output: "after" });
+        await db.insert(person, { content: 1, ignore: true });
         await db.relate(one, likes, one, { since: 1 });
+        await db.relate(one, likes, one, { output: "after" }, { output: "none" });
+        await db.relate(one, likes, one, undefined, { output: "after" });
         await db.query("RETURN $a", { a: 1 });
+        await db.query("RETURN $timeout", { timeout: 1 });
+        await db.query("RETURN 1", undefined, { timeout: 1000 });
         await db.gql("MATCH (n) RETURN n", { a: 1 });
         expect(seen(reached)).toEqual([
             { name: "insert", args: [person, { content: { name: "a" } }] },
             { name: "insert", args: [person, { output: "after", content: [{ name: "a" }] }] },
+            { name: "insert", args: [person, { content: { content: 1, ignore: true } }] },
             { name: "relate", args: [one, likes, one, { content: { since: 1 } }] },
-            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
-            { name: "gql", args: ["MATCH (n) RETURN n", { bindings: { a: 1 } }] },
-        ]);
-    });
-
-    test("an object whose every key is an option of the call is its options", async () => {
-        const reached: Array<Reached> = [];
-        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
-        await db.insert(person, { content: [{ name: "a" }], ignore: true });
-        await db.relate(one, likes, one, { output: "after" });
-        await db.query("RETURN $a", { bindings: { a: 1 } });
-        await db.query("RETURN 1", {});
-        expect(seen(reached)).toEqual([
-            { name: "insert", args: [person, { content: [{ name: "a" }], ignore: true }] },
-            { name: "relate", args: [one, likes, one, { output: "after" }] },
-            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
-            { name: "query", args: ["RETURN 1"] },
-        ]);
-    });
-
-    test("what the types refuse is read by the same rule at run time", async () => {
-        const reached: Array<Reached> = [];
-        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
-        // @ts-expect-error a key that is not an option makes it data
-        await db.insert(person, { name: "a", ignore: true });
-        // @ts-expect-error insert's options hold `content`, so this is a record
-        await db.insert(person, { ignore: true });
-        // @ts-expect-error given the options too, the object before them is always the data
-        await db.relate(one, likes, one, { output: "after" }, { output: "none" });
-        // A list is always data.
-        await db.insert(person, [{ content: 1 }]);
-        expect(seen(reached)).toEqual([
-            { name: "insert", args: [person, { content: { name: "a", ignore: true } }] },
-            { name: "insert", args: [person, { content: { ignore: true } }] },
             {
                 name: "relate",
                 args: [one, likes, one, { output: "none", content: { output: "after" } }],
             },
-            { name: "insert", args: [person, { content: [{ content: 1 }] }] },
+            { name: "relate", args: [one, likes, one, { output: "after" }] },
+            { name: "query", args: ["RETURN $a", { bindings: { a: 1 } }] },
+            { name: "query", args: ["RETURN $timeout", { bindings: { timeout: 1 } }] },
+            { name: "query", args: ["RETURN 1"] },
+            { name: "gql", args: ["MATCH (n) RETURN n", { bindings: { a: 1 } }] },
+        ]);
+    });
+
+    test("insert without a table takes records that name their own ids", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        await db.insert({ id: one, name: "a" });
+        await db.insert([{ id: one }], { ignore: true });
+        await db.insert([{ id: one }]).ignore();
+        expect(seen(reached)).toEqual([
+            { name: "insert", args: [{ content: { id: one, name: "a" } }] },
+            { name: "insert", args: [{ ignore: true, content: [{ id: one }] }] },
+            { name: "insert", args: [{ content: [{ id: one }], ignore: true }] },
         ]);
     });
 

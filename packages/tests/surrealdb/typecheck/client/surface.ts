@@ -543,6 +543,7 @@ export const sameAsTarget: {
         | "queryStream"
         | "queryTraced"
         | "relate"
+        | "run"
         | "select"
         | "update"
         | "upsert"

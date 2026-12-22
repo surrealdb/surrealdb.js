@@ -98,6 +98,8 @@ text passed to `query` remains the author's responsibility.
 
 Amended for alpha.8. A native function call cannot be scoped to an interactive transaction on the tested 3.3.5 and 4.0.2 servers. On both, and on 4.2.0-nightly+20261212.a143c72, the operation read the committed row instead of the staged one and its write remained after cancellation. For that reason `run` belongs to `Session` and `PromiseSession`, outside the common queryable interfaces. Both APIs refuse an old untyped transaction call before sending it. A caller who needs a function inside the transaction explicitly executes a bound query or typed statement on the handle. Reconsider native transaction calls only when a server can demonstrate both read-your-writes and rollback.
 
+Amended with the Promise API's 2.2.2 forms. `run` is a member of the common queryable interfaces again, `Queryable` and `PromiseQueryable`, so a transaction's handle has it. A session's `run` sends the server's own `run`. A transaction's `run` never does: it sends the call as one SurrealQL statement in the transaction, `name(args)` or `name<version>(args)`, each argument a binding, as 2.2.2's `run` was built. That statement reads the transaction's staged writes and is cancelled with it (`integration/client/client.test.ts`, `unit/promise/client.server.ts`). The checks of the name, the version and a model's server feature are those of a session's `run`, made before anything is sent.
+
 **13. Live queries.** `live(what, options)` builds the `LIVE SELECT` itself. Notifications that arrive before the query's id is known are staged and then delivered, so none is lost. The buffer holds 1,024 events and fails the stream when full, unless the caller chooses otherwise. Events already buffered are delivered before the stream reports its end. After a reconnect the stream fails with `disconnected`; with `restart: true` the query is registered again and a `GAP` event marks the loss. `liveOf(id)` attaches to an existing query and is never restarted.
 
 Ruled at the second milestone review. `LIVE_ACTIONS` is exported as a run-time list, and the type `LiveAction` is derived from it.
@@ -108,7 +110,9 @@ Amended for alpha.6. What a session's `runEffect` does is the core's, `Surreal.w
 
 Amended with decision 9's builders. A builder's call starts when the builder is first awaited, or its `then`, `catch` or `finally` is called, not when the method returns. Every other call of the facade starts when it is made, as before. A builder rejects as the call it stands for does: with the signal's reason, the same error instance, and at once after `close`.
 
-The alpha.8 transaction change applies equally to JavaScript. An old handle's `run` fails with the unsent `SurrealUsageError` reason `function-in-transaction`. After revocation, the usual transaction-ended check takes precedence.
+A transaction's `run` from JavaScript is the statement decision 12 describes. After revocation it fails as every call on the handle does, with the transaction-ended check.
+
+Amended with the Promise API's 2.2.2 forms. The facade's data argument is always the data, whatever keys it has, and its options come after it: `query(text, bindings, options)`, `gql(text, bindings, options)`, `insert(table, data, options)`, `insert(data, options)` and `relate(from, edge, to, data, options)`. Nothing is read from the keys of the data. The Effect API keeps its options forms, with the data as `bindings` or `content`. Typed data, and the content of a typed builder's `content`, `merge` and `replace`, is `Values<T>`: the fields of `T`, each of its type, and any others, as 2.2.2's. `run` takes 2.2.2's `run(name, version, args, options)`, whose version is the option `functionVersion`, and its builder has 2.2.2's `args(schema)` and `returns(schema)`, each a Standard Schema: `args` checks the arguments before anything is sent and sends what it gives, failing with `SurrealEncodeError`; `returns` is the option `decoder`.
 
 ## The driver
 

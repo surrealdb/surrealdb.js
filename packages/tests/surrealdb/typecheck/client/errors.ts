@@ -372,7 +372,7 @@ export const details: {
     >;
     readonly usage: Types.Equals<
         UsageReason,
-        "function-in-transaction" | "transaction-ended" | "other-connection" | "session-closed"
+        "transaction-ended" | "other-connection" | "session-closed"
     >;
     readonly protocol: Types.Equals<
         ProtocolReason,

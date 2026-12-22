@@ -40,6 +40,6 @@ Surreal.withRequestTimeout("never");
 Surreal.withRequestTimeout("1 second")(db.queryStream("RETURN 1"));
 
 export const facade = [
-    client.query("RETURN 1", { requestTimeout: "2 minutes" }),
+    client.query("RETURN 1", undefined, { requestTimeout: "2 minutes" }),
     client.queryAnswers("RETURN 1", { requestTimeout: "none", timeout: 10 }),
 ];

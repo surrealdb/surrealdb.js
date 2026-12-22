@@ -121,44 +121,82 @@ declare const loose: Record<string, unknown>;
 declare const queryOptions: QueryOptions;
 // @ts-expect-error a `Record<string, unknown>` could hold a decoder, so it is not plain options
 db.select(person, loose);
-db.query("SELECT 1", queryOptions);
+db.query("SELECT 1", undefined, queryOptions);
 db.select(person, { decoder: Person });
 // @ts-expect-error a key no form of the call names: a misspelt `signal`
 db.select(person, { signl: AbortSignal.abort() });
-// @ts-expect-error a key no form of the call names, beside a real one
-db.query("SELECT 1", { bindings: {}, binding: {} });
+// @ts-expect-error a key the options of `query` do not name, beside a real one
+db.query("SELECT 1", undefined, { signal: AbortSignal.abort(), signl: 1 });
+// @ts-expect-error the bindings come before the options, not among them
+db.query("SELECT 1", undefined, { decoder: Person, bindings: {} });
 
-// ---- 2.2.2's positional data. An object that could be read as the options or as the data, by
-// the facade's rule at run time, does not compile: it goes as `content` or `bindings`.
+// ---- 2.2.2's positional data. The data is always the data, whatever keys it has, and the
+// options come after it; typed data is checked against the fields of its type.
 
+type Named = { readonly name: string };
+interface NamedRecord {
+    readonly name: string;
+}
+declare const named: NamedRecord;
 db.insert(person, { name: "a" });
 db.insert(person, [loose]);
-db.insert(person, { content: loose });
-db.query("RETURN $name", { name: "a" });
-db.query("RETURN $timeout", { bindings: { timeout: 1 } });
-// @ts-expect-error data with a key the options have: `{ content: { name, timeout } }`
-db.insert(person, { name: "a", timeout: 1 });
-// @ts-expect-error data typed with an index signature could hold only the options' keys
 db.insert(person, loose);
-// @ts-expect-error bindings typed with an index signature: `{ bindings: loose }`
+db.insert(person, { name: "a", timeout: 1 });
+db.insert(person, { content: [] }, { ignore: true });
+db.insert<Named>(person, { id: new RecordId("person", 1), name: "a", age: 1 });
+db.insert<NamedRecord>(person, named);
+db.insert({ id: new RecordId("person", 1), name: "a" });
+db.insert([{ id: new RecordId("person", 1) }], { ignore: true });
+db.query("RETURN $name", { name: "a" });
+db.query("RETURN $timeout", { timeout: 1 });
 db.query("RETURN 1", loose);
-// @ts-expect-error a binding named as an option, beside one that is not
-db.query("RETURN $a", { a: 1, signal: AbortSignal.abort() });
-// @ts-expect-error data and options both, with the data's `content` too
-db.insert(person, { content: [] }, { content: [] });
+db.query("RETURN $a", { a: 1 }, { signal: AbortSignal.abort() });
+db.create<Named>(new RecordId("person", 1)).content({ name: "a", age: 1 });
+// @ts-expect-error `insert` names its table or takes records, and a table is not a record
+db.insert(person);
+// @ts-expect-error a record `insert` puts in no table must name its own id
+db.insert({ name: "a" });
+// @ts-expect-error typed data whose field is of another type than its type's
+db.insert<Named>(person, { name: 1 });
+// @ts-expect-error the content of a typed create whose field is of another type than its type's
+db.create<Named>(new RecordId("person", 1)).content({ name: 1 });
+// @ts-expect-error the merge of a typed update whose field is of another type than its type's
+db.update<Named>(new RecordId("person", 1)).merge({ name: 1 });
+// @ts-expect-error bindings are an object of names
+db.query("RETURN 1", "not bindings");
+// @ts-expect-error an option `insert` does not have
+db.insert(person, [], { content: [] });
 
 // ---- D38: 2.x's `RelatePromise#unique()` set an option that nothing read. An option the call
 // does not have does not compile, so a relation's uniqueness is written in SurrealQL or an index.
-// An object of fields alone is the edge's data, as 2.2.2's `relate(from, edge, to, data)` took it.
+// An object in the data's place is the edge's data, as 2.2.2's `relate(from, edge, to, data)` took it.
 
 export const relateUniqueIsNotAnOption = () =>
-    // @ts-expect-error `unique` is not an option of `relate`, and data does not hold `content`
-    db.relate(new RecordId("a", 1), new Table("e"), new RecordId("b", 2), {
-        content: {},
-        unique: true,
-    });
+    db.relate(
+        new RecordId("a", 1),
+        new Table("e"),
+        new RecordId("b", 2),
+        undefined,
+        // @ts-expect-error `unique` is not an option of `relate`
+        { unique: true },
+    );
 export const relateUniqueIsData = () =>
     db.relate(new RecordId("a", 1), new Table("e"), new RecordId("b", 2), { unique: true });
+
+// ---- `run`: 2.2.2's version as the argument after the name, and its checks of the answer.
+
+db.run("ml::model", "1.0.0", [1]);
+db.run("fn::sum", [1, 2]).returns(Schema.toStandardSchemaV1(Person));
+// @ts-expect-error `returns` takes a Standard Schema, as 2.2.2's did: the option `decoder` takes the others
+db.run("fn::sum", [1, 2]).returns(Person);
+// @ts-expect-error a version is text
+db.run("ml::model", 1, [1]);
+// @ts-expect-error a call with a decoder has no `returns`: the decoder checks the answer
+db.run("fn::sum", [1, 2], { decoder: Person }).returns(Schema.toStandardSchemaV1(Person));
+// @ts-expect-error after `json` the answer is JSON values, which a schema would type wrongly
+db.run("fn::sum", [1, 2]).json().returns(Schema.toStandardSchemaV1(Person));
+// @ts-expect-error a version is given once, as the argument or as the option
+db.run("ml::model", "1.0.0", [1], { functionVersion: "1.0.0" });
 
 // ---- Decision 11: a statement's arguments are checked at the call.
 

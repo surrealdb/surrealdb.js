@@ -108,7 +108,10 @@ async function persistent() {
             "DEFINE TABLE marker; CREATE marker:one SET branch = 'a'; DEFINE TABLE nested",
         );
         await a.query("CREATE $key SET stamp=$at, owner=$uid, amount=$amount", {
-            bindings: { key, at, uid, amount },
+            key,
+            at,
+            uid,
+            amount,
         });
         const locked = await refused(WasmEngine.layerWorker({ storage: mainStore }));
         const b = await open(`surrealkv://${root}-b`);
@@ -135,7 +138,7 @@ const fields = (value: unknown): value is Record<string, unknown> =>
 async function reopened() {
     const db = await open(`indxdb://${root}`);
     try {
-        const [rows] = await db.query("SELECT * FROM $key", { bindings: { key } });
+        const [rows] = await db.query("SELECT * FROM $key", { key });
         const row: unknown = Array.isArray(rows) ? rows[0] : undefined;
         if (!fields(row) || !(row.id instanceof RecordId) || !Array.isArray(row.id.id))
             return false;
@@ -235,7 +238,7 @@ async function pressure(fail = false) {
                 e instanceof SurrealCallTerminatedError ? e.reason : "unexpected";
             result.interrupted = await stream.next().then(() => "succeeded", reason);
             result.later = await db
-                .query("RETURN 7", { timeout: 5000 })
+                .query("RETURN 7", undefined, { timeout: 5000 })
                 .then(() => "succeeded", reason);
         } else {
             // The first statement needs begin, value and finished. Independent RPCs

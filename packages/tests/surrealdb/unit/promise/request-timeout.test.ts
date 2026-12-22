@@ -41,7 +41,7 @@ describe("requestTimeout of one call in the Promise facade", () => {
 
     test("a longer one lets the call answer, and the next call has the client's limit again", async () => {
         await using db = await Facade.SurrealClient.connect(slow);
-        expect(await db.query("RETURN 1", { requestTimeout: "2 seconds" })).toEqual([1]);
+        expect(await db.query("RETURN 1", undefined, { requestTimeout: "2 seconds" })).toEqual([1]);
         expect(await db.query("RETURN 1").then(() => "answered", tagOf)).toBe(
             "SurrealTimeoutError",
         );

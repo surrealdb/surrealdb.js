@@ -65,9 +65,7 @@ export const connecting = async (): Promise<void> => {
 // 2.x:
 //     const [rows] = await db.query<[User[]]>(compiled.text, compiled.bindings);
 export const run = (db: PromiseQueryable<Capability.All>, compiled: Compiled) =>
-    db.query(new BoundQuery(compiled.text, compiled.bindings), {
-        decoder: Schema.Tuple([Schema.Array(User)]),
-    });
+    db.query(compiled.text, compiled.bindings, { decoder: Schema.Tuple([Schema.Array(User)]) });
 
 /** Or as a typed statement, whose arguments the compiler checks at the call (decision 11). */
 const usersOlderThan = statement({
@@ -113,11 +111,8 @@ export const perTenant = async (db: Db, tenant: string) => {
 // cannot be kept past the body: a call on it after the end fails with `SurrealUsageError`.
 export const transfer = (db: Db, from: RecordId, to: RecordId, amount: number) =>
     db.withTransaction(async (tx, signal) => {
-        await tx.query("UPDATE $from SET balance -= $amount", {
-            bindings: { from, amount },
-            signal,
-        });
-        await tx.query("UPDATE $to SET balance += $amount", { bindings: { to, amount }, signal });
+        await tx.query("UPDATE $from SET balance -= $amount", { from, amount }, { signal });
+        await tx.query("UPDATE $to SET balance += $amount", { to, amount }, { signal });
         return amount;
     });
 
@@ -133,8 +128,8 @@ export const transfer = (db: Db, from: RecordId, to: RecordId, amount: number) =
 export const transferWithRetries = (db: Db, from: RecordId, to: RecordId) =>
     db.withTransaction(
         async (tx) => {
-            await tx.query("UPDATE $from SET balance -= 1", { bindings: { from } });
-            await tx.query("UPDATE $to SET balance += 1", { bindings: { to } });
+            await tx.query("UPDATE $from SET balance -= 1", { from });
+            await tx.query("UPDATE $to SET balance += 1", { to });
         },
         { retryConflicts: Schedule.recurs(3) },
     );

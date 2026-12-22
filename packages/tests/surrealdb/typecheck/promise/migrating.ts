@@ -124,6 +124,7 @@ const promiseBuilder = async () => {
     await using db = await SurrealClient.connect("ws://127.0.0.1:8000/rpc");
     const [adults] = await db.query(
         surql`SELECT name FROM person WHERE age >= ${18} ORDER BY name LIMIT ${10}`,
+        undefined,
         { decoder: Schema.Tuple([Schema.Array(Schema.Struct({ name: Schema.String }))]) },
     );
     return adults;

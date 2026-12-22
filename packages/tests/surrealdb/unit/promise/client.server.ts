@@ -23,6 +23,8 @@ import {
     SurrealAuthResolverError,
     SurrealConnectError,
     SurrealConnectionUnavailableError,
+    SurrealDecodeError,
+    SurrealEncodeError,
     SurrealThrownError,
     SurrealUsageError,
     Table,
@@ -245,7 +247,7 @@ describe("a call against the server", () => {
     test("an aborted call rejects with the signal's reason", async () => {
         await using db = await connected();
         const controller = new AbortController();
-        const pending = reason(db.query("SLEEP 2s", { signal: controller.signal }));
+        const pending = reason(db.query("SLEEP 2s", undefined, { signal: controller.signal }));
         const why = new Error("stopped");
         controller.abort(why);
         expect(await pending).toBe(why);
@@ -305,6 +307,70 @@ describe("a call against the server", () => {
             expect(rejected).toBeInstanceOf(SurrealUsageError);
         },
     );
+
+    test("data is always data: bindings and fields named as options are sent as data", async () => {
+        await using db = await connected();
+        expect(await db.query("RETURN [$timeout, $signal]", { timeout: 1, signal: "a" })).toEqual([
+            [1, "a"],
+        ]);
+        const id = new RecordId("person", "t");
+        expect(await db.insert(person, { id, name: "t", timeout: 5 })).toEqual([
+            { id, name: "t", timeout: 5 },
+        ]);
+    });
+
+    test("insert without a table puts each record in the table of its id", async () => {
+        await using db = await connected();
+        await db.query("DEFINE TABLE IF NOT EXISTS animal SCHEMALESS");
+        const records = [
+            { id: new RecordId("person", "a"), name: "a" },
+            { id: new RecordId("animal", "b"), name: "b" },
+        ];
+        expect(await db.insert(records)).toEqual(records);
+        expect(
+            await db.query("SELECT VALUE name FROM person; SELECT VALUE name FROM animal"),
+        ).toEqual([["a"], ["b"]]);
+    });
+
+    testOn(sessions)(
+        "run in a transaction is a statement of the transaction, and is cancelled with it",
+        async () => {
+            await using db = await connected();
+            await db.query(
+                "DEFINE FUNCTION fn::mark($name: string) { CREATE person SET name = $name; RETURN $name; }",
+            );
+            const failure = new Error("body failed");
+            let ran: unknown;
+            const rejected = await reason(
+                db.withTransaction(async (tx) => {
+                    ran = await tx.run("fn::mark", ["dropped"]);
+                    throw failure;
+                }),
+            );
+            expect(rejected).toBe(failure);
+            expect(ran).toBe("dropped");
+            expect(await db.query("SELECT VALUE name FROM person")).toEqual([[]]);
+            await db.withTransaction(async (tx) => {
+                await tx.run("fn::mark", ["kept"]);
+            });
+            expect(await db.query("SELECT VALUE name FROM person")).toEqual([["kept"]]);
+        },
+    );
+
+    test("run checks its arguments before sending, and its answer by the schema of returns", async () => {
+        await using db = await connected();
+        await db.query("DEFINE FUNCTION fn::twice($n: number) { RETURN $n * 2; }");
+        const numbers = Schema.toStandardSchemaV1(Schema.Tuple([Schema.Number]));
+        const number = Schema.toStandardSchemaV1(Schema.Number);
+        expect(await db.run("fn::twice", [2]).args(numbers).returns(number)).toBe(4);
+        expect(await reason(db.run("fn::twice", ["a"]).args(numbers))).toBeInstanceOf(
+            SurrealEncodeError,
+        );
+        const text = Schema.toStandardSchemaV1(Schema.String);
+        expect(await reason(db.run("fn::twice", [2]).returns(text))).toBeInstanceOf(
+            SurrealDecodeError,
+        );
+    });
 
     test("a live query delivers the server's events and ends when killed", async () => {
         await using db = await connected();

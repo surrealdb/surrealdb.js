@@ -31,6 +31,7 @@ import {
     type SurrealUnsupportedFeatureError,
     surql,
     Table,
+    type TransactionFailure,
 } from "@surrealdb/effect";
 import type {
     Failures,
@@ -48,6 +49,8 @@ const Person = Schema.Struct({ name: Schema.String });
 /** A record whose JSON form differs from it: `jsonify` writes a record id and a date as text. */
 type Stamp = { readonly id: RecordId; readonly at: DateTime };
 declare const Stamped: StandardSchema.StandardSchemaV1<unknown, Stamp>;
+declare const Numeric: StandardSchema.StandardSchemaV1<unknown, number>;
+declare const Arguments: StandardSchema.StandardSchemaV1<unknown, readonly [number]>;
 
 type Assert<T extends true> = T;
 /** True when a Promise answers `A` and fails with exactly `E`. */
@@ -70,7 +73,7 @@ const json = db.select(person, { decoder: Stamped }).json();
 const written = db.update(id).merge({ a: 1 }).output("diff").where(surql`a = 1`);
 const created = db.create(person).content({ a: 1 }).output("after").version(new DateTime());
 const inserted = db
-    .insert(person, { content: [{ a: 1 }] })
+    .insert(person, [{ a: 1 }])
     .relation()
     .ignore();
 const deleted = db.delete(id).output("before").timeout(new Duration("1s"));
@@ -116,10 +119,14 @@ const updatedOne = db.update<User>(id).merge({ name: "b" });
 const createdMany = db.create(users).content({ name: "a" });
 const insertedTyped = db.insert(users, [{ name: "a" }], { output: "after" });
 const insertedGiven = db.insert<User>(person, { name: "a" });
-const insertedOptions = db.insert(users, { content: { name: "a" } });
+const insertedFields = db.insert(users, { name: "a", content: "a field, as any other" });
+const insertedOwn = db.insert<User>({ id: new RecordId(users, "a"), name: "a" });
 const relatedOne = db.relate<Edge>(id, new Table("since"), id, { since: 1 });
 const relatedMany = db.relate<Edge>([id], new Table("since"), [id], { since: 1 });
 const ranTyped = db.run<number>("fn::f", [1]);
+const ranVersioned = db.run<number>("ml::model", "1.0.0", [1]);
+const ranReturns = db.run("fn::f", [1]).returns(Numeric);
+const ranInTransaction = db.withTransaction(async (tx) => await tx.run<number>("fn::f", [1]));
 const queriedTyped = db.query<[number, string]>("RETURN $a; RETURN $b", { a: 1, b: "b" });
 const collectedTyped = db.query("RETURN 1").collect<[number]>();
 const authTyped = db.auth<User>();
@@ -138,10 +145,14 @@ export type Typed = [
     Assert<Is<typeof createdMany, Array<User>, CallFailure>>,
     Assert<Is<typeof insertedTyped, Array<User>, CallFailure>>,
     Assert<Is<typeof insertedGiven, Array<User>, CallFailure>>,
-    Assert<Is<typeof insertedOptions, Array<User>, CallFailure>>,
+    Assert<Is<typeof insertedFields, Array<User>, CallFailure>>,
+    Assert<Is<typeof insertedOwn, Array<User>, CallFailure>>,
     Assert<Is<typeof relatedOne, Edge, CallFailure>>,
     Assert<Is<typeof relatedMany, Array<Edge>, CallFailure>>,
     Assert<Is<typeof ranTyped, number, CallFailure>>,
+    Assert<Is<typeof ranVersioned, number, CallFailure | SurrealUnsupportedFeatureError>>,
+    Assert<Is<typeof ranReturns, number, CallFailure | SurrealDecodeError>>,
+    Assert<Is<typeof ranInTransaction, number, TransactionFailure>>,
     Assert<Is<typeof queriedTyped, [number, string], CallFailure>>,
     Assert<Is<typeof collectedTyped, [number], CallFailure>>,
     Assert<Is<typeof authTyped, User | undefined, CallFailure>>,
@@ -175,7 +186,7 @@ overHttp.query("RETURN 1").rows();
 // @ts-expect-error nor does a client that may be HTTP
 either.query("RETURN 1").rows();
 // @ts-expect-error a decoder reads the results, not a stream: no streams after one
-db.query("RETURN 1", { decoder: Schema.Tuple([Schema.Number]) }).rows();
+db.query("RETURN 1", undefined, { decoder: Schema.Tuple([Schema.Number]) }).rows();
 // @ts-expect-error a stream's rows are not made of JSON values: no streams after `json`
 db.query("RETURN 1").json().stream();
 
@@ -197,9 +208,11 @@ db.select(person).fields("a").value("b");
 // @ts-expect-error `json` once
 db.select(person).json().json();
 // @ts-expect-error `relation` once
-db.insert(person, { content: [] }).relation().relation();
+db.insert(person, []).relation().relation();
 // @ts-expect-error a decoder reads the results, not each statement's answer: no `responses`
-db.query("RETURN 1", { decoder: Schema.Tuple([Schema.Number]) }).responses();
+db.query("RETURN 1", undefined, { decoder: Schema.Tuple([Schema.Number]) }).responses();
+// @ts-expect-error `args` once
+db.run("fn::f", [1]).args(Arguments).args(Arguments);
 // @ts-expect-error each statement's answer is not made of JSON values: no `responses` after `json`
 db.query("RETURN 1").json().responses();
 

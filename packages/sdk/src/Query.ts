@@ -13,7 +13,7 @@
  * the options when it runs (`hidden-decoder` in `v3/TYPES.md`) and builds its SurrealQL as 2.2.2
  * did, with every value a binding and never text.
  */
-import type { RecordId, Table } from "@surrealdb/sqon";
+import { type RecordId, Table } from "@surrealdb/sqon";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -21,7 +21,7 @@ import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import type { ApiOptions, DefaultPaths, SurrealApi } from "./Api.ts";
 import { chunksOfAnswer, type QueryStats, readAnswers, type StatementAnswer } from "./answers.ts";
-import { type Bindings, BoundQuery, render } from "./BoundQuery.ts";
+import { type Bindings, BoundQuery, render, surql } from "./BoundQuery.ts";
 import type { Exactly } from "./body.ts";
 import * as Capability from "./Capability.ts";
 import {
@@ -459,10 +459,50 @@ export interface Queryable<in out R = never> {
         (): Effect.Effect<unknown, CallFailure, R>;
     };
     /**
+     * Calls a function by its name with its arguments, and answers with what it returned: a
+     * built-in, a `fn::` function, a model (`ml::`, before SurrealDB 4.0) or a silo package
+     * function (`silo::`), the last two at the version `functionVersion` names. A session sends
+     * the server's own `run`. A transaction sends the same call as one SurrealQL statement, which
+     * runs inside it, since the server's `run` cannot join a transaction.
+     */
+    readonly run: RunCall<R>;
+    /**
      * The custom API endpoints the database defines (`DEFINE API`), typed by `TPaths`. Building
      * the value sends nothing; each of its calls is an operation of this session or transaction.
      */
     readonly api: <TPaths = DefaultPaths>(options?: ApiOptions) => SurrealApi<TPaths, R>;
+}
+
+/**
+ * The forms of `run`. A version is for a model or a silo function, which must have one, and the
+ * forms that take `functionVersion` may fail with `SurrealUnsupportedFeatureError`: a model where
+ * the server has no SurrealML.
+ */
+export interface RunCall<R> {
+    <D extends AnyDecoder>(
+        name: string,
+        args: ReadonlyArray<unknown>,
+        options: WithDecoder<D> & { readonly functionVersion?: never },
+    ): Answer<D, CallFailure, R>;
+    <D extends AnyDecoder>(
+        name: string,
+        args: ReadonlyArray<unknown>,
+        options: RunFields & WithDecoder<D>,
+    ): Answer<D, CallFailure | SurrealUnsupportedFeatureError, R>;
+    <const O extends RunOptions = RunOptions>(
+        name: string,
+        args?: ReadonlyArray<unknown>,
+        options?: WithoutDecoder &
+            RunFields &
+            O &
+            NoIndexSignature<O> &
+            OnlyKeysOf<O, RunOptions> & { readonly functionVersion?: never },
+    ): Effect.Effect<unknown, CallFailure, R>;
+    <const O extends RunOptions = RunOptions>(
+        name: string,
+        args: ReadonlyArray<unknown> | undefined,
+        options?: WithoutDecoder & RunFields & O & NoIndexSignature<O> & OnlyKeysOf<O, RunOptions>,
+    ): Effect.Effect<unknown, CallFailure | SurrealUnsupportedFeatureError, R>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -521,6 +561,9 @@ interface AnyDecoderServices {
     readonly [DecoderServicesId]: typeof DecoderServicesId;
 }
 
+/** Whether `insert` was given its table, or only its options. */
+const isTable = (value: unknown): value is Table => value instanceof Table;
+
 /** The name of a function `run` may call: a built-in one, or `fn::` and its path (2.2.2). */
 const functionName = /^[a-zA-Z0-9_]+(?:::[a-zA-Z0-9_]+)*$/;
 
@@ -536,14 +579,13 @@ const validVersion = (name: string, version: string | undefined): boolean => {
     return model || (silo && version.split(".").length === 3);
 };
 
-/** Native run returns a single value. It has no transaction scope on the server. */
-export const runOn = (route: Route): Session["run"] => {
-    const run = operation("run")(function* (
-        name: string,
-        args: ReadonlyArray<unknown> = [],
-        options?: AnyOptions,
-    ) {
-        const version = options?.functionVersion;
+/**
+ * What `run` checks before anything is sent, on either path: the arguments are a list, the name
+ * is one `run` may call, and the version is one the function takes. A model is refused where the
+ * server has no SurrealML.
+ */
+const checkedCall = (route: Route, name: string, args: unknown, version: string | undefined) =>
+    Effect.gen(function* () {
         if (!Array.isArray(args)) {
             return yield* new SurrealEncodeError({
                 path: "args",
@@ -563,6 +605,33 @@ export const runOn = (route: Route): Session["run"] => {
             });
         }
         if (name.startsWith("ml::")) yield* requireFeature(route, "surreal-ml");
+    });
+
+/**
+ * A call of a function as one statement, `name<version>(args)`, as 2.2.2 wrote it (`query/run.ts`).
+ * The name and the version are text that `checkedCall` accepted; each argument is a binding.
+ */
+const functionCallOf = (
+    name: string,
+    version: string | undefined,
+    args: ReadonlyArray<unknown>,
+): BoundQuery =>
+    args
+        .reduce<BoundQuery>(
+            (query, arg, index) => query.append(index === 0 ? surql`${arg}` : surql`, ${arg}`),
+            new BoundQuery(version === undefined ? `${name}(` : `${name}<${version}>(`),
+        )
+        .append(")");
+
+/** A session's `run`: the server's own call, which answers one value and joins no transaction. */
+export const runOn = (route: Route): Session["run"] => {
+    const run = operation("run")(function* (
+        name: string,
+        args: ReadonlyArray<unknown> = [],
+        options?: AnyOptions,
+    ) {
+        const version = options?.functionVersion;
+        yield* checkedCall(route, name, args, version);
         const decode = yield* decoderOf(options);
         const result = yield* send(route, "run", [name, version ?? null, args]);
         return yield* decode(result, 0);
@@ -791,9 +860,28 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         return yield* write("UPDATE", what, options);
     });
 
-    const insert = operation("insert")(function* (into: Table, options: AnyOptions) {
+    /**
+     * `insert(into, options)`, and the facade's `insert(data)` as `insert(options)` with no table:
+     * `INSERT` without `INTO`, each record in the table of its id, which the server requires.
+     */
+    const insert = operation("insert")(function* (into: Table | AnyOptions, options?: AnyOptions) {
+        if (!isTable(into)) return yield* one(yield* insertOf(undefined, into), into);
         yield* annotate({ target: into });
-        return yield* one(yield* insertOf(into, options), options);
+        return yield* one(yield* insertOf(into, options ?? {}), options);
+    });
+
+    /**
+     * `run` as one statement, which joins the transaction the route's calls run in. A session's own
+     * `run` replaces this one with the server's call (`runOn`).
+     */
+    const run = operation("run")(function* (
+        name: string,
+        args: ReadonlyArray<unknown> = [],
+        options?: AnyOptions,
+    ) {
+        const version = options?.functionVersion;
+        yield* checkedCall(route, name, args, version);
+        return yield* one(functionCallOf(name, version, args), options);
     });
 
     const remove = operation("delete")(function* (what: RecordTarget, options?: AnyOptions) {
@@ -867,6 +955,12 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         delete: remove satisfies Exactly<typeof remove, Out, Decoding, AnyDecoderServices>,
         relate: relate satisfies Exactly<typeof relate, Out, Decoding, AnyDecoderServices>,
         auth: auth satisfies Exactly<typeof auth, Out, Decoding, AnyDecoderServices>,
+        run: run satisfies Exactly<
+            typeof run,
+            Out,
+            Versioned | SurrealDecodeError,
+            AnyDecoderServices
+        >,
     };
     // Each type assertion below gives one checked body the public type of its operation: the
     // overloads, and the route's `R`, which no body needs at run time.
@@ -890,6 +984,7 @@ export const queryable = <R>(route: Route): Queryable<R> => {
         delete: checked.delete as Queryable<R>["delete"],
         relate: checked.relate as Queryable<R>["relate"],
         auth: checked.auth as Queryable<R>["auth"],
+        run: checked.run as Queryable<R>["run"],
         api: <TPaths>(options?: ApiOptions) => apiOf<TPaths, R>(route, options),
     } satisfies Queryable<R>;
     return Object.freeze(calls);

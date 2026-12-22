@@ -41,7 +41,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
         await db.select(person);
         await db.select(person, { signal, timeout: 1000 });
         await db.create(person, { content: { name: "a" }, signal });
-        await db.query("RETURN 1", { bindings: { a: 1 } });
+        await db.query("RETURN 1", { a: 1 });
         await db.run("fn::f", [1, 2]);
         await db.run("fn::f");
         await db.relate(new Core.RecordId("a", 1), new Table("e"), new Core.RecordId("b", 2));
@@ -69,7 +69,7 @@ describe("decision 14: a method runs the core's operation of the same name", () 
         const reached: Array<Reached> = [];
         await using db = await Facade.SurrealClient.connect(fakeLayerWithAll(reached));
         const signal = new AbortController().signal;
-        await db.gql("MATCH (n) RETURN n", { signal });
+        await db.gql("MATCH (n) RETURN n", undefined, { signal });
         await db.queryAnswers("RETURN 1", { bindings: { a: 1 }, timeout: 1000 });
         await db.gqlAnswers("MATCH (n) RETURN n", { bindings: { a: 1 }, signal });
         await db.queryTraced("RETURN 1", { kinds: ["relations"] });

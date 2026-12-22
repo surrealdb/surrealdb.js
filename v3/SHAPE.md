@@ -226,7 +226,7 @@ Settled in `packages/sdk/src/Statement.ts` (decision 11, `v3/TYPES.md` technique
 | `SurrealUnsupportedVersionError` | The server's version is out of range | Only the version check | `never-sent` |
 | `SurrealConnectionUnavailableError` | Closed, or reconnecting gave up, before the call was written | No | `never-sent` |
 | `SurrealUnsupportedFeatureError` | This server's version cannot do this | No | `never-sent` |
-| `SurrealUsageError` | Includes an ended transaction and an untyped native function call on a transaction (`function-in-transaction`) | No | `never-sent` |
+| `SurrealUsageError` | Includes a call on an ended transaction, on a closed session and on another connection's handle | No | `never-sent` |
 | `SurrealEncodeError` | A value failed the strict wire check or a request decoder, or an input was refused before it was sent: a model's name or version that is not one path segment, a header `fetch` would refuse, a sign-in that names a database without its namespace, or, from an untyped caller, a query that is neither text nor a `BoundQuery`, `run` arguments that are not a list, or an `authenticate` token that is not one | No | `never-sent` |
 | `SurrealExpressionError` | An expression could not be written: `expr` was given one that says it cannot be, or that threw | No | `never-sent` |
 | `SurrealAuthResolverError` | The application's credentials provider failed | No | `never-sent` |

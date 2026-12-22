@@ -275,13 +275,13 @@ const createContent = db.create(person, { content, timeout: 10 });
 const coreCreateContent = core.create(person, { content });
 const createBare = db.create(person);
 const coreCreateBare = core.create(person);
-const queryDecoded = db.query("SELECT * FROM person", { decoder: Person });
+const queryDecoded = db.query("SELECT * FROM person", undefined, { decoder: Person });
 const coreQueryDecoded = core.query("SELECT * FROM person", { decoder: Person });
-const queryPlain = db.query(surql`SELECT * FROM ${person}`, { bindings: {} });
+const queryPlain = db.query(surql`SELECT * FROM ${person}`, {});
 const coreQueryPlain = core.query(surql`SELECT * FROM ${person}`, { bindings: {} });
-const insertPlain = db.insert(person, { content: [content] });
+const insertPlain = db.insert(person, [content]);
 const coreInsertPlain = core.insert(person, { content: [content] });
-const relatePlain = db.relate(one, new Table("likes"), one, { content });
+const relatePlain = db.relate(one, new Table("likes"), one, content);
 const coreRelatePlain = core.relate(one, new Table("likes"), one, { content });
 const runDecoded = db.run("fn::name", [], { decoder: Schema.String });
 const coreRunDecoded = core.run("fn::name", [], { decoder: Schema.String });
@@ -460,15 +460,16 @@ export const facadeTakes = [
     db.update(recordTarget, { ...updateFields[2], ...decoding, timeout: 10 }),
     db.update(recordTarget, { ...updateFields[3], ...decoding, timeout: 10 }),
     db.update(recordTarget, { ...updateFields[4], ...decoding, timeout: 10 }),
-    db.insert(person, insertOptions),
-    db.insert(person, { ...insertFields, ...decoding, timeout: 10 }),
+    // `insert`, `relate`, `query` and `gql` take their data before the options, as 2.2.2's did.
+    db.insert(person, [], insertOptions),
+    db.insert(person, [], { ...insertFields, ...decoding, timeout: 10 }),
     db.delete(recordTarget, deleteOptions),
     db.delete(recordTarget, { ...deleteFields, ...decoding, timeout: 10 }),
-    db.relate(one, edge, one, relateOptions),
-    db.relate(one, edge, one, { ...relateFields, ...decoding, timeout: 10 }),
-    db.query("RETURN 1", queryOptions),
-    db.query("RETURN 1", { ...queryFields, ...decoding, timeout: 10 }),
-    db.gql("RETURN 1", queryOptions),
+    db.relate(one, edge, one, undefined, relateOptions),
+    db.relate(one, edge, one, undefined, { ...relateFields, ...decoding, timeout: 10 }),
+    db.query("RETURN 1", undefined, queryOptions),
+    db.query("RETURN 1", undefined, { ...queryFields, ...decoding, timeout: 10 }),
+    db.gql("RETURN 1", undefined, queryOptions),
     db.queryAnswers("RETURN 1", queryOptions),
     db.queryTraced("RETURN 1", traceOptions),
     db.queryStream("RETURN 1", queryOptions),
@@ -682,11 +683,11 @@ export const clauses = [
     db.upsert(one, { merge: { name: "x" } }),
     db.upsert(one, { replace: { name: "Ada" }, decoder: Person }),
     db.update(one, { patch: [{ op: "remove", path: "/age" }] }),
-    db.insert(person, { content: [{}], ignore: true, relation: false, output: "after" }),
+    db.insert(person, [{}], { ignore: true, relation: false, output: "after" }),
     db.delete(one, { output: "before" }),
     db.delete(range, { output: "after", decoder: Schema.Array(Person) }),
-    db.relate(one, knows, one, { content: { since: 1952 }, output: "none" }),
-    db.relate(one, knows, one, { content: { since: 1952 }, output: "after", decoder: Person }),
+    db.relate(one, knows, one, { since: 1952 }, { output: "none" }),
+    db.relate(one, knows, one, { since: 1952 }, { output: "after", decoder: Person }),
     tx.select(person, { where: surql`age > ${18}`, decoder: Schema.Array(Person) }),
 ];
 
@@ -719,8 +720,7 @@ export const decodedClauses = [
         serverTimeout: new Duration("5s"),
         decoder: Person,
     }),
-    db.insert(person, {
-        content: [{}],
+    db.insert(person, [{}], {
         relation: false,
         ignore: true,
         version: when,
@@ -729,14 +729,19 @@ export const decodedClauses = [
         decoder: Schema.Array(Person),
     }),
     db.delete(one, { output: "before", serverTimeout: new Duration("5s"), decoder: Person }),
-    db.relate(one, knows, one, {
-        content: {},
-        output: "after",
-        serverTimeout: new Duration("5s"),
-        decoder: Person,
-    }),
-    db.query("RETURN $a", { bindings: { a: 1 }, decoder: Schema.Array(Schema.Number) }),
-    db.gql("MATCH (n) RETURN n", { bindings: {}, decoder: Schema.Unknown }),
+    db.relate(
+        one,
+        knows,
+        one,
+        {},
+        {
+            output: "after",
+            serverTimeout: new Duration("5s"),
+            decoder: Person,
+        },
+    ),
+    db.query("RETURN $a", { a: 1 }, { decoder: Schema.Array(Schema.Number) }),
+    db.gql("MATCH (n) RETURN n", {}, { decoder: Schema.Unknown }),
     db.queryRows("SELECT * FROM person", { bindings: {}, bufferRows: 8, decoder: Person }),
     db.live(person, {
         select: "diff",
@@ -774,7 +779,7 @@ export const textTimeout = db.select(person, { serverTimeout: "1s; REMOVE TABLE 
 export const updateVersion = db.update(one, { content: {}, version: when });
 
 // @ts-expect-error RELATE has no UNIQUE clause (D38)
-export const relateUnique = db.relate(one, knows, one, { content: {}, unique: true });
+export const relateUnique = db.relate(one, knows, one, {}, { unique: true });
 
 // @ts-expect-error a record passed as the options, not as their content, is refused
 export const recordAsOptions = db.create(person, { name: "Ada" });
