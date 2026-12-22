@@ -1,12 +1,19 @@
 // A transaction's run, from JavaScript: one SurrealQL statement sent in the transaction, as 2.2.2
 // sent it, and refused once the transaction has ended.
 import assert from "node:assert/strict";
-import { deliveryOf, Surreal, SurrealEncodeError, SurrealUsageError } from "@surrealdb/effect";
+import {
+    deliveryOf,
+    Surreal,
+    SurrealDecodeError,
+    SurrealEncodeError,
+    SurrealUsageError,
+} from "@surrealdb/effect";
 import { SurrealClient } from "@surrealdb/effect/promise";
 import { layer, TestTransport } from "@surrealdb/effect/testing";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 const { test } = await import(process.versions.bun ? "bun:test" : "node:test");
 const answered = { query: () => Effect.succeed([{ status: "OK", time: "1ms", result: 3 }]) };
@@ -25,6 +32,13 @@ const rejected = (promise) =>
         () => assert.fail("expected rejection"),
         (failure) => failure,
     );
+/** The text and the bindings of a statement a transaction sent. */
+const statementOf = (call) => {
+    assert.equal(call.method, "query");
+    assert.notEqual(call.transaction, undefined);
+    const [text, bindings = {}] = call.params;
+    return { text, bindings };
+};
 /** The statement `run` sent in the transaction: the call, with each argument a binding. */
 const sentInTransaction = (calls, text, args) => {
     const query = calls[1];
@@ -111,6 +125,77 @@ test("a transaction's run sends no statement for a name or a version that is not
                 assert.equal(failure.path, path);
             }
         });
+        assert.deepEqual(await db.runEffect(methods), ["begin", "commit"]);
+    } finally {
+        await db.close();
+    }
+});
+
+test("a transaction's run sends a call of no arguments as name(), and decodes its answer", async () => {
+    const db = await SurrealClient.connect(client());
+    try {
+        let refused;
+        await db.withTransaction(async (tx) => {
+            assert.equal(await tx.run("fn::write"), 3);
+            assert.equal(await tx.run("fn::write", [1], { decoder: Schema.Number }), 3);
+            refused = await rejected(tx.run("fn::write", [], { decoder: Schema.String }));
+        });
+        assert.ok(refused instanceof SurrealDecodeError);
+        const calls = await db.runEffect(received);
+        assert.deepEqual(
+            calls.map((call) => call.method),
+            ["begin", "query", "query", "query", "commit"],
+        );
+        assert.deepEqual(statementOf(calls[1]), { text: "fn::write()", bindings: {} });
+        assert.equal(statementOf(calls[3]).text, "fn::write()");
+    } finally {
+        await db.close();
+    }
+});
+
+test("a transaction's run refuses a version its function does not take, and writes silo's", async () => {
+    const db = await SurrealClient.connect(client());
+    try {
+        await db.withTransaction(async (tx) => {
+            const refusals = [
+                tx.run("fn::write", "1.0.0", [1]),
+                tx.run("silo::acme::score", "1.0", [1]),
+                tx.run("silo::acme::score", [1]),
+                tx.run("ml::model", [1]),
+            ];
+            for (const call of refusals) {
+                const failure = await rejected(call);
+                assert.ok(failure instanceof SurrealEncodeError);
+                assert.equal(failure.path, "version");
+            }
+            assert.equal(await tx.run("silo::acme::score", "1.2.3", [1]), 3);
+        });
+        const calls = await db.runEffect(received);
+        assert.deepEqual(
+            calls.map((call) => call.method),
+            ["begin", "query", "commit"],
+        );
+        sentInTransaction(calls, "silo::acme::score<1.2.3>", [1]);
+    } finally {
+        await db.close();
+    }
+});
+
+test("run's args schema that gives a value that is not a list is refused before sending", async () => {
+    const db = await SurrealClient.connect(client());
+    try {
+        const single = {
+            "~standard": { version: 1, vendor: "test", validate: () => ({ value: 1 }) },
+        };
+        const session = await rejected(db.run("fn::write", [1]).args(single));
+        let inTransaction;
+        await db.withTransaction(async (tx) => {
+            inTransaction = await rejected(tx.run("fn::write", [1]).args(single));
+        });
+        for (const failure of [session, inTransaction]) {
+            assert.ok(failure instanceof SurrealEncodeError);
+            assert.equal(failure.path, "args");
+        }
         assert.deepEqual(await db.runEffect(methods), ["begin", "commit"]);
     } finally {
         await db.close();

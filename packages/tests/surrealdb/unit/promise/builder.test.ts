@@ -362,6 +362,35 @@ describe("query's collect and responses", () => {
         ]);
     });
 
+    test("run's args refuses what a schema refuses later, and sends nothing when the schema throws", async () => {
+        const reached: Array<Reached> = [];
+        await using db = await Facade.SurrealClient.connect(fakeLayer(reached));
+        const failure = new Error("the schema failed");
+        const failing = (
+            validate: () => never,
+        ): StandardSchema.StandardSchemaV1<unknown, ReadonlyArray<number>> => ({
+            "~standard": { version: 1, vendor: "test", validate },
+        });
+        const later = await reason(db.run("fn::f", ["a"]).args(doubledLater));
+        expect(later).toBeInstanceOf(SurrealEncodeError);
+        expect(later).toMatchObject({ path: "args", cause: [{ message: "numbers only" }] });
+        const thrown = await reason(
+            db.run("fn::f", [1]).args(
+                failing(() => {
+                    throw failure;
+                }),
+            ),
+        );
+        // A schema that throws is a defect of the schema, as a decoder's is: the call rejects with
+        // what it threw.
+        expect(thrown).toBe(failure);
+        // type assertion: a validate whose promise rejects, which the Standard Schema type cannot name
+        const rejecting = failing(() => Promise.reject(failure) as never);
+        const rejected = await reason(db.run("fn::f", [1]).args(rejecting));
+        expect(rejected).toBe(failure);
+        expect(reached).toEqual([]);
+    });
+
     test("run's returns is its decoder", async () => {
         const reached: Array<Reached> = [];
         await using db = await Facade.SurrealClient.connect(

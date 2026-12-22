@@ -42,6 +42,19 @@ describe("decision 7: the workspace's toolchain", () => {
         expect(devDependencies.typescript).toBeDefined();
     });
 
+    test("each package that names TypeScript as a peer takes the client's range, from 5.9", () => {
+        const floor = "^5.9.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta || 7.1.1-rc";
+        expect(manifest("packages/sdk/package.json").peerDependencies?.typescript).toBe(floor);
+        const named: Array<string> = [];
+        for (const name of ["connection", "sqon", "memory", "sdk", "surrealdb", "node", "wasm"]) {
+            const range = manifest(`packages/${name}/package.json`).peerDependencies?.typescript;
+            if (range === undefined) continue;
+            named.push(name);
+            expect({ name, range }).toEqual({ name, range: floor });
+        }
+        expect(named).toEqual(["sqon", "memory", "sdk", "surrealdb"]);
+    });
+
     test("each package of the port records the Node floor", () => {
         for (const name of ["connection", "sqon", "sdk", "node", "wasm"]) {
             expect(manifest(`packages/${name}/package.json`).engines?.node).toBe(">=22.19.0");

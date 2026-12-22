@@ -247,7 +247,7 @@ file	253	packages/tests/surrealdb/unit/client/transaction-batch.test.ts	8651aff1
 file	254	packages/tests/surrealdb/unit/client/transaction-interactive.test.ts	41ec5689caf5a7b0f70b262e1de48d7be697b333c6fca87ed67a032fc3bb7b1d
 file	255	packages/tests/surrealdb/unit/client/transaction-port.test.ts	8b2de37556fc1f994a6871656c9cb3d122cff8d8e75035038ac1b97f7444d7b1
 file	256	packages/tests/surrealdb/unit/client/urls.test.ts	9e17a8cc1b016e0cbca6329b84ae6a555e193a17e31c5c306512ba8e42f5e65c
-file	257	packages/tests/surrealdb/unit/driver/manifests.test.ts	256ca0dfaf241dc91faa4c51047683b44f4421b71a4a0550bd76860ac254cf0f
+file	257	packages/tests/surrealdb/unit/driver/manifests.test.ts	566f91c28a4ffe0af3cfaad8ce5ffc2c4edaf405d0148b63e1929a7536bf5680
 file	258	packages/tests/surrealdb/unit/engines/node.test.ts	a5c08ed19e432207f4a037c9650b9bc00ec530026249c66d488c17b3adbe8539
 file	259	packages/tests/surrealdb/unit/engines/suite.ts	b327be13ca7a443a85702631e02fb38c3539a94806ffb6b2af7aab2854d320d5
 file	260	packages/tests/surrealdb/unit/engines/wasm.test.ts	8916250f0b202d4027d119a0022c4018aa90fedfb0f1b6d1a4dda5addf00bb2a
@@ -363,7 +363,7 @@ file	369	packages/wasm/src-ts/index.ts	300a6117f461d5a9399a8fb0cb2f5977416e1d367
 file	370	packages/tests/surrealdb/typecheck/records/query-type.ts	b0e51ea39223da485dbb184feb6a3e4e985419d0c36b6e5cc64ed30cc9165997
 file	371	packages/sdk/src/promise/builder.ts	8bc7cca6e5d423be529b6cabd7c19f547df8c2e817d16941173f6b90dc8f5983
 file	372	packages/sdk/src/promise/types.ts	e4c785722db1ed375d68182e3481d09c6316af55371edd9e5ffb87937c5122de
-file	373	packages/tests/surrealdb/unit/promise/builder.test.ts	a8ce75bc785a318d592761091c4863344eaf98970c20a9a5781e48e876a17ce1
+file	373	packages/tests/surrealdb/unit/promise/builder.test.ts	74aae12177a41d1f2b19ae37b06d48f25a5754ff901dbe4bc4eca8e7d473e15d
 file	374	packages/tests/surrealdb/typecheck/promise/builder.ts	7f1477eefa6869f589fd108ca13be9453d465f132fe36a5617903aba8c8fe047
 proof	["export","RpcErrorCause",""]	runtime	original	51	287b17494568e61e25d56f4aae9816ec9744d2e9360ce11b712b32628e218b92	51	336	336:47:42	cause chain > RPC error with deeply nested cause chain
 proof	["export","RpcErrorCause",""]	type	original	40	62e143dbe3e817630a5f799364a488fd9d587d8071d233daf999c1e5436c9364	40	176	176:26:12	TS2344
@@ -1294,7 +1294,7 @@ proof	["detail","QueryStats",""]	type	original	38	90106fe2d6c24ee7af1b65cd2d5a23
 proof	["detail","QueryTrace",""]	runtime	original	25	d153ceaa404a33d24c0ba692ff096e3f87a210e7bf95a0bfab0c85e0152e19cc	25	252	252:148:28	queryTraced > asks for the kinds and gives each statement's answer its trace
 proof	["detail","QueryTrace",""]	type	original	34	a0bf7660540c14a05ccfaca9a7228415eec5348f84a55416ca45fd5d08ac107f	34	193	193:14:5	TS2578
 proof	["detail","SurrealEvents",""]	runtime	original	33	7ddd84bcf7c80871b2b350c04fef94a3c748d93294c4954a07567b6f8b49e79e	33	248	248:390:35	starting in the background (decision 23) > a refused sign-in fails every later call, and nothing more is sent
-proof	["detail","package.json#exports",""]	runtime	original	14	397738e49bbbc678ba0cfc71af045c850ab4d61ff32ccd80acbeda640437923b	14	257	257:91:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
+proof	["detail","package.json#exports",""]	runtime	original	14	397738e49bbbc678ba0cfc71af045c850ab4d61ff32ccd80acbeda640437923b	14	257	257:117:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
 proof	["engine","@surrealdb/node.createNodeEngines",""]	runtime	original	13	79533e4cf86eb9522baf9d09d4652b6659654589cf5636dd28a86357225b69ff	13	258	259:69:59	NodeEngine.layer, in memory > passes the engine's own options to the engine
 proof	["engine","@surrealdb/node.engineVersion",""]	runtime	original	13	02010f3a058bda92a6aa3ab857ca5e26a5472db4cf6324bf6a377c404e31fbe2	13	258	258:41:25	NodeEngine > reports the engine this repository is tested against
 proof	["engine","@surrealdb/wasm.createWasmEngines",""]	runtime	original	369	14baccdd2bb3a8814cddf09552fbd78d9bf21c07cebe76ebb61d5374ccb6e663	369	260	259:69:59	WasmEngine.layerLocal, in memory > passes the engine's own options to the engine

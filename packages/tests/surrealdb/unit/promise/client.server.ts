@@ -332,6 +332,46 @@ describe("a call against the server", () => {
         ).toEqual([["a"], ["b"]]);
     });
 
+    test("insert without a table refuses a record that names no id, and writes nothing", async () => {
+        await using db = await connected();
+        // type assertion: a record with no id, which the types refuse, to read the server's answer
+        const unnamed = [{ name: "a" }] as unknown as ReadonlyArray<{ id: RecordId }>;
+        const refused = await reason(db.insert(unnamed));
+        expect(Facade.isSurrealError(refused) && Facade.deliveryOf(refused)).toBe("answered");
+        expect(await db.query("SELECT VALUE name FROM person")).toEqual([[]]);
+    });
+
+    test("relate with no data takes its options after it", async () => {
+        await using db = await connected();
+        const a = new RecordId("person", "a");
+        const b = new RecordId("person", "b");
+        await db.insert(person, [{ id: a }, { id: b }]);
+        const Edge = Schema.Struct({
+            in: Schema.instanceOf(RecordId),
+            out: Schema.instanceOf(RecordId),
+        });
+        const edge = await db.relate(a, new Table("knows"), b, undefined, { decoder: Edge });
+        expect([edge.in, edge.out]).toEqual([a, b]);
+        expect(await db.relate(a, new Table("knows"), b, undefined, { output: "none" })).toBe(
+            undefined,
+        );
+        expect(await db.query("RETURN count(SELECT * FROM knows)")).toEqual([2]);
+    });
+
+    test("gql takes its bindings, then its options", async () => {
+        await using db = await connected();
+        await db.query(
+            "CREATE person:alice SET name = 'Alice', age = 30; CREATE person:bob SET name = 'Bob', age = 25;",
+        );
+        const Names = Schema.Tuple([Schema.Array(Schema.Struct({ name: Schema.String }))]);
+        const [names] = await db.gql(
+            "MATCH (p:person) WHERE p.age > $min RETURN p.name AS name ORDER BY name",
+            { min: 26 },
+            { decoder: Names },
+        );
+        expect(names).toEqual([{ name: "Alice" }]);
+    });
+
     testOn(sessions)(
         "run in a transaction is a statement of the transaction, and is cancelled with it",
         async () => {
