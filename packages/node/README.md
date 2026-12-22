@@ -41,53 +41,43 @@ View the JavaScript SDK documentation [here](https://surrealdb.com/docs/sdk/java
 
 Despite the name, this package works in **Node.js**, **Bun**, and **Deno**. It is not used in browsers - use [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) for that.
 
-## Effect SDK 3.0
+## SDK 3.0
 
-Use the matching SDK, Node wrapper and one copy of Effect. The separate
-`@surrealdb/node-native` peer contains the actual database. Pin the engine
-and wrapper independently and check the version you loaded.
-
-```ts
-import { NodeEngine } from "@surrealdb/node";
-import { Effect } from "effect";
-
-const version = await Effect.runPromise(NodeEngine.version);
-const memory = NodeEngine.layer({ storage: "memory" });
-```
-
-Use `NodeEngine.layer` for a normal scoped client. For a directory that must
-be reused, removed or handed to another process, create one
-`ownedNodeStorage` per acquisition. Give it an outer scope that stays open through the wait. Build its layer once. A second independent
-build fails with `SurrealConnectError` and leaves the first receipt intact.
+Install `surrealdb`, `@surrealdb/node` and `@surrealdb/node-native`. The separate `@surrealdb/node-native` peer contains the actual database. Pin the engine and wrapper independently and check the version you loaded. `@surrealdb/node` names `effect` and `@surrealdb/effect` as peers. `surrealdb` depends on both, and npm and pnpm resolve each peer to that one copy, so a Promise program does not list them.
 
 ### Promise client
 
 ```ts
-import { ownedNodeStorage } from "@surrealdb/node";
-import { Effect, Exit, Layer, Scope } from "effect";
-import { Surreal } from "@surrealdb/effect";
-import { SurrealClient } from "@surrealdb/effect/promise";
+import { engineVersion, NodeEngine } from "@surrealdb/node";
+import { RecordId, SurrealClient } from "surrealdb";
 
-const scope = await Effect.runPromise(Scope.make());
-try {
-    const owner = await Effect.runPromise(
-        Scope.provide(ownedNodeStorage({ storage: "surrealkv://demo" }), scope),
-    );
-    const db = await SurrealClient.connect(
-        Surreal.layer().pipe(Layer.provideMerge(owner.layer)),
-    );
-    try {
-        await db.query("RETURN 42");
-    } finally {
-        await db.close();
-        await Effect.runPromise(owner.awaitReleased("5 seconds"));
-    }
-} finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-}
+console.log(engineVersion()); // the SurrealDB release the addon embeds
+
+await using db = await SurrealClient.connect({
+    engine: NodeEngine.layer({ storage: "surrealkv://demo" }),
+    namespace: "app",
+    database: "main",
+});
+await db.create(new RecordId("person", "tobie")).content({ name: "Tobie" });
+const [people] = await db.query("SELECT * FROM person");
 ```
 
+The program imports nothing from `effect`. The client has what the engine provides: live queries, sessions, interactive transactions, streamed rows, and import and export. An embedded engine has no HTTP endpoint, so `exportModel` does not compile.
+
+`db.close()`, or the end of the `await using` block, closes the engine. When no statement is still running, it waits up to five seconds for the engine to free its storage, so the next client can open the same directory. To confirm the release before you remove the directory or hand it to another process, use `ownedNodeStorage`, below. It is part of the Effect API.
+
 ### Effect program
+
+```ts
+import { NodeEngine } from "@surrealdb/node";
+import { Effect, Layer } from "effect";
+import { Surreal } from "@surrealdb/effect";
+
+const version = await Effect.runPromise(NodeEngine.version);
+const live = Surreal.layer().pipe(Layer.provideMerge(NodeEngine.layer({ storage: "memory" })));
+```
+
+Use `NodeEngine.layer` for a normal scoped client. For a directory that must be reused, removed or handed to another process, create one `ownedNodeStorage` per acquisition. Give it an outer scope that stays open through the wait. Build its layer once. A second independent build fails with `SurrealConnectError` and leaves the first receipt intact.
 
 ```ts
 import { ownedNodeStorage } from "@surrealdb/node";
@@ -105,32 +95,46 @@ const program = Effect.gen(function* () {
 const result = await Effect.runPromise(Effect.scoped(program));
 ```
 
-The two exits keep the request outcome separate from the storage outcome.
-Check both. A successful release means the native `free()` completed. Other
-processes can still compete for the directory.
+The two exits keep the request outcome separate from the storage outcome. Check both. A successful release means the native `free()` completed. Other processes can still compete for the directory.
 
-### Bounding the wait for startup
-
-A native open can take longer than a request deadline. If waiting must be
-interruptible, give `ownedNodeStorage` a second argument, a dedicated application
-scope for startup work. Keep this scope separate from the observer and the
-client. The owning application must retain it until every outstanding native
-acquisition settles.
+A program that uses the Promise client and Effect together gives the owner's layer to the client as its `engine`:
 
 ```ts
 import { ownedNodeStorage } from "@surrealdb/node";
-import { Effect, Layer, Scope } from "effect";
-import { Surreal } from "@surrealdb/effect";
-import { SurrealClient } from "@surrealdb/effect/promise";
+import { Effect, Exit, Scope } from "effect";
+import { SurrealClient } from "surrealdb";
+
+const scope = await Effect.runPromise(Scope.make());
+try {
+    const owner = await Effect.runPromise(
+        Scope.provide(ownedNodeStorage({ storage: "surrealkv://demo" }), scope),
+    );
+    const db = await SurrealClient.connect({ engine: owner.layer });
+    try {
+        await db.query("RETURN 42");
+    } finally {
+        await db.close();
+        await Effect.runPromise(owner.awaitReleased("5 seconds"));
+    }
+} finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+}
+```
+
+### Bounding the wait for startup
+
+A native open can take longer than a request deadline. If waiting must be interruptible, give `ownedNodeStorage` a second argument, a dedicated application scope for startup work. Keep this scope separate from the observer and the client. The owning application must retain it until every outstanding native acquisition settles.
+
+```ts
+import { ownedNodeStorage } from "@surrealdb/node";
+import { Effect, Scope } from "effect";
+import { SurrealClient } from "surrealdb";
 
 async function connect(startup: Scope.Scope, observer: Scope.Scope) {
     const owner = await Effect.runPromise(
         Scope.provide(ownedNodeStorage({ storage: "surrealkv://demo" }, startup), observer),
     );
-    const result = await SurrealClient.connect(
-        Surreal.layer().pipe(Layer.provideMerge(owner.layer)),
-        { timeout: 1500 },
-    ).then(
+    const result = await SurrealClient.connect({ engine: owner.layer, timeout: 1500 }).then(
         client => ({ ok: true as const, client }),
         cause => ({ ok: false as const, cause }),
     );
@@ -138,18 +142,7 @@ async function connect(startup: Scope.Scope, observer: Scope.Scope) {
 }
 ```
 
-Create both scopes at application startup. If the connection succeeds,
-close the client when its work finishes. While the native connect
-is pending, a timeout or abort ends the caller's wait. After acquisition,
-including notification setup, the ordinary shutdown budget still applies.
-A native call already in progress can still hold a file lock. The supervisor releases a late result exactly once. Wait for
-`owner.awaitReleased("5 seconds")` before reusing the directory. On
-`pending`, keep the observer and check again. Close the observer after
-handling the receipt, then close the startup scope during application
-shutdown. Closing the startup scope joins native work and can wait without
-a deadline if the addon never answers. A closed startup scope, or using the
-observer itself as the startup scope, refuses the acquisition before opening
-the store. The original one-argument form retains its original wait behavior.
+Create both scopes at application startup. If the connection succeeds, close the client when its work finishes. While the native connect is pending, a timeout or abort ends the caller's wait. After acquisition, including notification setup, the ordinary shutdown budget still applies. A native call already in progress can still hold a file lock. The supervisor releases a late result exactly once. Wait for `owner.awaitReleased("5 seconds")` before reusing the directory. On `pending`, keep the observer and check again. Close the observer after handling the receipt, then close the startup scope during application shutdown. Closing the startup scope joins native work and can wait without a deadline if the addon never answers. A closed startup scope, or using the observer itself as the startup scope, refuses the acquisition before opening the store. The original one-argument form retains its original wait behavior.
 
 ### Shutdown and storage
 
@@ -192,7 +185,7 @@ storage scheme did not enable conversion in the tested builds.
 1. Stop writers. Close every client and confirm storage release as above.
    Keep the original directory, a verified backup and the old dependency lockfile.
 2. Use the matching 3.x reader on a copy. Select each namespace and database
-   and save its export separately. On the Effect SDK's Promise client,
+   and save its export separately. On the Promise client of `surrealdb`,
    `await db.export()` returns SurrealQL text.
 3. Open a **new, empty directory** with the pinned 4.x addon. Select the same
    namespace and database, then run `await db.import(text)`. Close the client
@@ -219,7 +212,7 @@ node scripts/v3-native-recovery.mjs
 ## Requirements
 
 - ES modules (`import`) - CommonJS (`require`) is not supported
-- A compatible `surrealdb` SDK version (see `peerDependencies` in `package.json`)
+- A compatible `surrealdb` or `@surrealdb/effect` SDK version (see `peerDependencies` in `package.json`)
 - Node.js, Bun, or Deno on a supported platform (native binaries are published per OS/architecture)
 
 ## Contributing

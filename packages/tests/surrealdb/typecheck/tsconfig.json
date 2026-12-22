@@ -21,7 +21,8 @@
             "@surrealdb/effect": ["../../../sdk/src/index.ts"],
             "@surrealdb/node": ["../../../node/src-ts/index.ts"],
             "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
-            "@surrealdb/connection": ["../../../connection/src/index.ts"]
+            "@surrealdb/connection": ["../../../connection/src/index.ts"],
+            "surrealdb": ["../../../surrealdb/src/index.ts"]
         }
     },
     "include": ["**/*.ts"]

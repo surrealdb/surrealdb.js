@@ -6,6 +6,13 @@
  * const Live = Surreal.layer().pipe(Layer.provideMerge(NodeEngine.layer({ storage: "memory" })));
  * ```
  *
+ * A Promise program gives the same layer to the client of `surrealdb`, and imports nothing from
+ * `effect`:
+ *
+ * ```ts
+ * const db = await SurrealClient.connect({ engine: NodeEngine.layer({ storage: "memory" }) });
+ * ```
+ *
  * The engine opens when the layer is built. Closing the scope requests release, which can
  * finish later if the native engine is still running a call. Use ownedNodeStorage and wait
  * for its release before reusing a directory. The layer provides the transport and the four
@@ -153,9 +160,15 @@ export interface NodeEngineShape {
     readonly version: Effect.Effect<string>;
 }
 
+/**
+ * The version of SurrealDB the addon embeds, independent of this package's version. It is
+ * `NodeEngine.version` as a plain function, for a program that imports nothing from `effect`.
+ */
+export const engineVersion = (): string => SurrealNodeEngine.version();
+
 export const NodeEngine: NodeEngineShape = Object.freeze({
     layer: (options: NodeEngineOptions) => engineLayer((left) => open(options, left)),
-    version: Effect.sync(() => SurrealNodeEngine.version()),
+    version: Effect.sync(engineVersion),
 });
 
 /** A pending close may be observed again. A failed close does not prove the path is free. */

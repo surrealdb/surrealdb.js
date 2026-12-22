@@ -13,7 +13,8 @@
             "@surrealdb/effect": ["../../../sdk/dist/index.d.ts"],
             "@surrealdb/node": ["../../../node/src-ts/index.ts"],
             "@surrealdb/wasm": ["../../../wasm/src-ts/index.ts"],
-            "@surrealdb/connection": ["../../../connection/dist/connection.d.ts"]
+            "@surrealdb/connection": ["../../../connection/dist/connection.d.ts"],
+            "surrealdb": ["../../../surrealdb/src/index.ts"]
         }
     },
     "include": ["**/*.ts"]

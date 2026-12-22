@@ -11,7 +11,7 @@ file	9	packages/memory/src/components/keys.ts	8a727afe21690c01e13d021718981a3ed3
 file	10	packages/memory/src/errors.ts	3608898cf47d43c9f7cb0e9d83696303c03dfa1d23fe183d3a430d0bb5b18d68
 file	11	packages/memory/src/scope.ts	af9d8a6097e0116536a9ddddfd808c5e4560fd9245474dc4a2139d25c50028fe
 file	12	packages/memory/src/transport.ts	78c187fdad6b39eb10b09cc33f1aabb3f4dafb71000b8b9712047979f361dd35
-file	13	packages/node/src-ts/index.ts	2342962e1182c3ffdea5261fd843b633e8faca4d09420b4ecb74a8e53ba54b05
+file	13	packages/node/src-ts/index.ts	44ba26745f0b9165fd6dbe724a7da389041c80f7c3db19197593ed15193a75b8
 file	14	packages/sdk/package.json	eb43a98a51e3e8ef036a0758d1c0f883e5dd082987fab793468d806a0c5cb7dc
 file	15	packages/sdk/src/Api.ts	ae176b526c0f508b3f7f1b2899106b41b04d985623f5fb7d15a3ad9c3d8696cc
 file	16	packages/sdk/src/BoundQuery.ts	ac0a961690ee3c7e1063ec1e13e46cce273226af65a172dbc4be826c0264c64a
@@ -248,7 +248,7 @@ file	254	packages/tests/surrealdb/unit/client/transaction-interactive.test.ts	41
 file	255	packages/tests/surrealdb/unit/client/transaction-port.test.ts	8b2de37556fc1f994a6871656c9cb3d122cff8d8e75035038ac1b97f7444d7b1
 file	256	packages/tests/surrealdb/unit/client/urls.test.ts	9e17a8cc1b016e0cbca6329b84ae6a555e193a17e31c5c306512ba8e42f5e65c
 file	257	packages/tests/surrealdb/unit/driver/manifests.test.ts	566f91c28a4ffe0af3cfaad8ce5ffc2c4edaf405d0148b63e1929a7536bf5680
-file	258	packages/tests/surrealdb/unit/engines/node.test.ts	a5c08ed19e432207f4a037c9650b9bc00ec530026249c66d488c17b3adbe8539
+file	258	packages/tests/surrealdb/unit/engines/node.test.ts	9e568bc61ae55731b51007985e184bc1fed599c0d618f62417a35a7186a7ef68
 file	259	packages/tests/surrealdb/unit/engines/suite.ts	b327be13ca7a443a85702631e02fb38c3539a94806ffb6b2af7aab2854d320d5
 file	260	packages/tests/surrealdb/unit/engines/wasm.test.ts	8916250f0b202d4027d119a0022c4018aa90fedfb0f1b6d1a4dda5addf00bb2a
 file	261	packages/tests/surrealdb/unit/expr/comparisons.test.ts	abe90ceb49367347dc5c175b2c2035bd0e5134cae23f065d65a02f330d0b3e48
@@ -1296,7 +1296,7 @@ proof	["detail","QueryTrace",""]	type	original	34	a0bf7660540c14a05ccfaca9a72284
 proof	["detail","SurrealEvents",""]	runtime	original	33	7ddd84bcf7c80871b2b350c04fef94a3c748d93294c4954a07567b6f8b49e79e	33	248	248:390:35	starting in the background (decision 23) > a refused sign-in fails every later call, and nothing more is sent
 proof	["detail","package.json#exports",""]	runtime	original	14	397738e49bbbc678ba0cfc71af045c850ab4d61ff32ccd80acbeda640437923b	14	257	257:117:51	decision 7: a CommonJS program can load the 3.0 entries > each 3.0 entry has a default condition, which require of an ES module needs
 proof	["engine","@surrealdb/node.createNodeEngines",""]	runtime	original	13	79533e4cf86eb9522baf9d09d4652b6659654589cf5636dd28a86357225b69ff	13	258	259:69:59	NodeEngine.layer, in memory > passes the engine's own options to the engine
-proof	["engine","@surrealdb/node.engineVersion",""]	runtime	original	13	02010f3a058bda92a6aa3ab857ca5e26a5472db4cf6324bf6a377c404e31fbe2	13	258	258:41:25	NodeEngine > reports the engine this repository is tested against
+proof	["engine","@surrealdb/node.engineVersion",""]	runtime	original	13	02010f3a058bda92a6aa3ab857ca5e26a5472db4cf6324bf6a377c404e31fbe2	13	258	258:43:25	NodeEngine > reports the engine this repository is tested against
 proof	["engine","@surrealdb/wasm.createWasmEngines",""]	runtime	original	369	14baccdd2bb3a8814cddf09552fbd78d9bf21c07cebe76ebb61d5374ccb6e663	369	260	259:69:59	WasmEngine.layerLocal, in memory > passes the engine's own options to the engine
 proof	["engine","@surrealdb/wasm.createWasmWorkerEngines",""]	runtime	original	369	337b015b8a3734b06882d64d52932e27444ff583598a8e8cb9fa782bf21a3697	369	260	259:69:59	WasmEngine.layerWorker, in memory > passes the engine's own options to the engine
 proof	["export","QueryType",""]	runtime	stronger	32	4e07fbf8ed65dc9d76ccde0b2c6e20cb0b3a34f1f34395eb982fa3f8d9b997bc	32	241	241:52:93	the statements of a streamed query, each once it is final (ruling 6) > a statement of one value is single, and its kind is read as 2.2.2 read it

@@ -203,6 +203,8 @@ or another, chosen by a condition. Its digest was updated, and one
 assertion location moved and was found again by the unchanged text of
 its line.
 
+`engineVersion()`, the Node engine's version as a string, changed one module, `packages/node/src-ts/index.ts`, and one test, `unit/engines/node.test.ts`, which gained it and the Promise client over `NodeEngine.layer`. Their digests were updated. The entries that cite them keep their earlier evidence; those controls were not repeated. One assertion location moved and was found again by the unchanged text of its line.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

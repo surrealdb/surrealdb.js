@@ -120,10 +120,10 @@ await using db = await SurrealClient.connect(
 | `Surreal#exportModel` | Deprecated. `db.exportModel({ name, version })` and `exportModelStream` require a compatible server with SurrealML and `Capability.Endpoints`. [SurrealDB 4.0 removed SurrealML](https://surrealdb.com/docs/operate/upgrading/3x-to-4x#surrealml-is-removed). | Both forms are deprecated here too. On 4.x the SDK refuses before sending. | done |
 | `SurrealRequestScope#import`, `SurrealRequestScope#export`, `SurrealRequestScope#exportModel` | Interrupt the fiber running the operation on the client (decision 9). | Pass `signal` to the client operation. | removed |
 | `createRemoteEngines` | Removed: a transport is a layer chosen in code (decision 15) | The URL form chooses it by the scheme | removed |
-| `@surrealdb/node.createNodeEngines` | `Layer.provideMerge(Surreal.layer(config), NodeEngine.layer({ storage }))`, from `@surrealdb/node` | `SurrealClient.connect` of that layer | done |
-| `@surrealdb/node.engineVersion` | `NodeEngine.version` | `db.runEffect(NodeEngine.version)` | done |
-| `@surrealdb/wasm.createWasmEngines` | `WasmEngine.layerLocal({ storage })`, under `Surreal.layer(config)` | `SurrealClient.connect` of that layer | done |
-| `@surrealdb/wasm.createWasmWorkerEngines` | `WasmEngine.layerWorker({ storage, createWorker })`, under `Surreal.layer(config)` | `SurrealClient.connect` of that layer | done |
+| `@surrealdb/node.createNodeEngines` | `Layer.provideMerge(Surreal.layer(config), NodeEngine.layer({ storage }))`, from `@surrealdb/node` | `SurrealClient.connect({ engine: NodeEngine.layer({ storage }), namespace, database })`, with nothing from `effect` | done |
+| `@surrealdb/node.engineVersion` | `NodeEngine.version` | `engineVersion()`, as in 2.x: the version as a string | done |
+| `@surrealdb/wasm.createWasmEngines` | `WasmEngine.layerLocal({ storage })`, under `Surreal.layer(config)` | `SurrealClient.connect({ engine: WasmEngine.layerLocal({ storage }) })` | done |
+| `@surrealdb/wasm.createWasmWorkerEngines` | `WasmEngine.layerWorker({ storage, createWorker })`, under `Surreal.layer(config)` | `SurrealClient.connect({ engine: WasmEngine.layerWorker({ storage }) })` | done |
 | `@surrealdb/node.NodeEngine`, `@surrealdb/wasm.WebAssemblyEngine` | Removed: an engine is a transport layer | Removed | removed |
 
 ### Connection options

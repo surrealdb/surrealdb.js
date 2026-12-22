@@ -10,7 +10,9 @@ import {
     SurrealCallTerminatedError,
     SurrealConnectError,
     SurrealTransport,
+    Table,
 } from "@surrealdb/effect";
+import { SurrealClient } from "@surrealdb/effect/promise";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,7 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import nodePackage from "../../../../node/package.json";
 import { acquireSupervised } from "../../../../node/src-ts/acquire.ts";
-import { NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";
+import { engineVersion, NodeEngine, ownedNodeStorage } from "../../../../node/src-ts/index.ts";
 import { against, engineSuite } from "./suite.ts";
 
 engineSuite(
@@ -39,6 +41,10 @@ describe("NodeEngine", () => {
     test("reports the engine this repository is tested against", async () => {
         const version = await Effect.runPromise(NodeEngine.version);
         expect(version).toBe(nodePackage.devDependencies["@surrealdb/node-native"]);
+    });
+
+    test("engineVersion() gives the version NodeEngine.version gives, with no Effect", async () => {
+        expect(engineVersion()).toBe(await Effect.runPromise(NodeEngine.version));
     });
 
     test("frees a file-backed store when the layer closes, so it opens again with its data", async () => {
@@ -351,5 +357,48 @@ describe("NodeEngine", () => {
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }
+    });
+});
+
+describe("NodeEngine.layer under the Promise client", () => {
+    test("a closed client frees its directory, so the next client opens it with its data", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "surrealdb-promise-"));
+        try {
+            const connect = () =>
+                SurrealClient.connect({
+                    engine: NodeEngine.layer({ storage: `surrealkv://${directory}` }),
+                    namespace: "main",
+                    database: "main",
+                });
+            const first = await connect();
+            await first.create(new RecordId("kept", 1)).content({ name: "a" });
+            await first.close();
+            await using second = await connect();
+            const [names] = await second.query("SELECT VALUE name FROM kept");
+            expect(names).toEqual(["a"]);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    test("a client has the engine's capabilities: a live query, a session and a transaction", async () => {
+        await using db = await SurrealClient.connect({
+            engine: NodeEngine.layer({ storage: "memory" }),
+            namespace: "main",
+            database: "main",
+        });
+        await db.query("DEFINE TABLE seen SCHEMALESS");
+        await using live = await db.live(new Table("seen"));
+        await db.withTransaction(async (tx) => {
+            await tx.create(new RecordId("seen", 1)).content({ by: "tx" });
+        });
+        for await (const event of live) {
+            expect(event).toMatchObject({ action: "CREATE", value: { by: "tx" } });
+            break;
+        }
+        await using session = await db.newSession();
+        await session.use({ namespace: "main", database: "main" });
+        const [seen] = await session.query("SELECT VALUE by FROM seen");
+        expect(seen).toEqual(["tx"]);
     });
 });

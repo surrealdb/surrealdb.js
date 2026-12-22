@@ -31,7 +31,8 @@
             "@surrealdb/wasm": ["./packages/wasm/src-ts"],
             "@surrealdb/sqon": ["./packages/sqon/src"],
             "@surrealdb/connection": ["./packages/connection/src"],
-            "@surrealdb/memory": ["./packages/memory/src"]
+            "@surrealdb/memory": ["./packages/memory/src"],
+            "surrealdb": ["./packages/surrealdb/src"]
         }
     },
 
