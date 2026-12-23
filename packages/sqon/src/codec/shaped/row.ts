@@ -123,7 +123,18 @@ export class Row {
             if (open && Object.hasOwn(object, column.name)) {
                 refuse("a remainder key that has a column");
             }
-            object[column.name] = this.#stated(at, column, state);
+            const value = this.#stated(at, column, state);
+            if (column.name === "__proto__") {
+                // As the CBOR reader keeps it: a key, where an assignment would set the prototype
+                Object.defineProperty(object, column.name, {
+                    value,
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                });
+            } else {
+                object[column.name] = value;
+            }
         }
 
         return object;

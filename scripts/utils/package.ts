@@ -5,6 +5,7 @@ export interface Package {
     name: string;
     path: string;
     version: string;
+    dependencies?: Record<string, string>;
     peerDependencies: Record<string, string>;
     devDependencies: Record<string, string>;
 }

@@ -1,5 +1,6 @@
 import { UUID, uuidv4obj, uuidv7obj } from "uuidv7";
 import { JsonCodec } from "../codec/json/codec.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { isSharedArrayBuffer } from "../internal/shared-array-buffer.ts";
 import { hasSymbol, markSymbol, UUID_SYMBOL } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
@@ -70,6 +71,11 @@ export class Uuid extends Value {
      */
     toString(): string {
         return this._inner.toString();
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text in `u"…"`. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(`u"${this.toString()}"`, Colour.green, options);
     }
 
     /**

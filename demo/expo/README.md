@@ -3,8 +3,8 @@
 A minimal Expo app that connects to a remote SurrealDB instance over WebSocket, upserts
 records, and streams live query notifications — running on Hermes.
 
-- Connection status driven by the SDK's own `connecting` / `connected` / `reconnecting` /
-  `disconnected` / `error` events
+- Connection status read from the client's own `statusChanges()`: `connecting`, `connected`,
+  `reconnecting`, `closed`
 - A button that upserts a record
 - A scrolling log of live query notifications, newest first
 - A runtime capability panel, because some of the gaps this app papers over fail silently
@@ -12,18 +12,19 @@ records, and streams live query notifications — running on Hermes.
 
 ## Remote only, on purpose
 
-This demo talks to a **remote** SurrealDB over `ws://` using `createRemoteEngines()`. The
+This demo talks to a **remote** SurrealDB over `ws://` through the Promise client of
+`surrealdb/promise` (`SurrealClient.connect`). The
 embedded engines cannot work here: `@surrealdb/wasm` needs a WebAssembly runtime and
 `@surrealdb/node` is a native N-API addon. Neither exists on Hermes.
 
 There is also no web target, no Expo Router and no API routes. That is deliberate: any of
 them can make Metro resolve packages under the `node` export condition, which would select
-the SDK's `dist/surrealdb.server.mjs` entry and drag `node:util` into the bundle.
+a server-side module graph and drag Node built-ins into the bundle.
 
 ## Prerequisites
 
 - [Bun](https://bun.sh) — this repo's package manager
-- A SurrealDB binary, `>= 2.1.0` and `< 4.0.0` (the SDK's supported range)
+- A SurrealDB binary in the SDK's supported range
 - Xcode (iOS simulator) and/or Android Studio (Android emulator), or the Expo Go app on a
   physical device
 
@@ -92,8 +93,8 @@ with Expo Go.
 ## What to expect
 
 1. The status dot goes amber (`connecting`) then green (`connected`), and the log records
-   the server version. Namespace, database and sign-in all complete *before* `connected` is
-   published, so a green dot means the session is ready.
+   the server version. `connect` resolves only once namespace, database and sign-in are
+   applied, so the first log line means the session is ready.
 2. The log records the registered live query id.
 3. Tapping **Upsert a record** writes `demo_items:1`, `demo_items:2`, … Each write produces
    a `CREATE` notification in the log within a few milliseconds. Tapping again after a
@@ -106,7 +107,7 @@ with Expo Go.
 
 ## Troubleshooting
 
-**Status stays `connecting`, or an `UnexpectedConnectionError` appears.** Almost always the
+**Status stays `connecting`, or a `SurrealConnectError` appears.** Almost always the
 endpoint. Check, in order: is the server bound to `0.0.0.0`; are the device and host on the
 same network; does the platform default apply to you (see step 3). Verify the endpoint from
 your host first with `curl -v http://localhost:8000/health`.
@@ -127,15 +128,9 @@ integer field and things break, this is why.
 `bunx expo install expo-crypto` and reload; if you are on a custom dev client rather than
 Expo Go, rebuild it.
 
-**`atob` listed as missing.** Nothing crashes: the SDK's JWT parsing catches the failure and
-returns `null`, so access token expiry is never read and renewal is never scheduled. The
-session works and then quietly dies when the token expires. `polyfills.ts` shims it; if the
-panel still reports it missing, `installPolyfills()` is not running before first render.
-
-**An unsupported-version error for a version that looks fine.** The SDK's version check uses
-`localeCompare(..., { numeric: true })`, and Hermes' Intl support is not a browser's. Confirm
-your server version is `>= 2.1.0` and `< 4.0.0`, then pass `versionCheck: false` in the
-`connect()` options in `App.tsx` to rule the check out.
+**`atob` listed as missing.** The SDK reads access tokens and the JSON codec's bytes with
+`atob`. `polyfills.ts` shims it; if the panel still reports it missing, `installPolyfills()`
+is not running before first render.
 
 **Two connections, or duplicate notifications, after editing `App.tsx`.** Fast Refresh can
 leave the previous client connected. Press `r` in the Metro terminal to reload fully. React

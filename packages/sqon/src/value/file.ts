@@ -1,4 +1,5 @@
 import { JsonCodec } from "../codec/json/codec.ts";
+import { Colour, INSPECT, type InspectOptions, paint } from "../internal/inspect.ts";
 import { FILE_REF_SYMBOL, hasSymbol, markSymbol } from "../utils/symbols.ts";
 import { Value } from "./value.ts";
 
@@ -42,6 +43,11 @@ export class FileRef extends Value {
 
     toString(): string {
         return `${fmtInner(this._bucket, true)}:${fmtInner(this._key, false)}`;
+    }
+
+    /** The form `util.inspect` gives this value, as 2.2.2 did: its text in `f"…"`. */
+    [INSPECT](_depth: number, options: InspectOptions): string {
+        return paint(`f"${this.toString()}"`, Colour.green, options);
     }
 }
 

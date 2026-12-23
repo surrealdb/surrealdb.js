@@ -2,7 +2,11 @@ import { Tagged } from "@surrealdb/cbor";
 import { SqonError } from "../../errors.ts";
 import type { Bound, BoundExcluded, BoundIncluded } from "../../utils/range.ts";
 import { BOUND_EXCLUDED_SYMBOL, BOUND_INCLUDED_SYMBOL, hasSymbol } from "../../utils/symbols.ts";
-import { TAG_BOUND_EXCLUDED, TAG_BOUND_INCLUDED } from "./codec.ts";
+
+// The tags of a range and of its two bounds.
+export const TAG_RANGE = 49;
+export const TAG_BOUND_INCLUDED = 50;
+export const TAG_BOUND_EXCLUDED = 51;
 
 type DecodedBound = BoundIncluded<unknown> | BoundExcluded<unknown> | null;
 

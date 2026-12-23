@@ -1,0 +1,14 @@
+{
+    "$schema": "https://jsr.io/schema/config-file.v1.json",
+    "name": "@surrealdb/surrealdb",
+    "license": "Apache-2.0",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "imports": {
+        "@surrealdb/effect/promise": "npm:@surrealdb/effect@^3.0.0-alpha.15/promise"
+    },
+    "publish": {
+        "include": ["src/**/*.ts", "README.md", "LICENSE"]
+    }
+}

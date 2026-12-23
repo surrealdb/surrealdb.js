@@ -127,6 +127,8 @@ group("encode a statement's rows", () => {
             // What the SDK does when it sends a long array: read the rows into columns, measure
             // the shape they settle on against the CBOR array, and write them if it wins
             bench("shaped (whole path)", () => do_not_optimize(shaped.block(people)));
+            // What a request costs end to end, the strict wire check among it
+            bench("shaped encode", () => do_not_optimize(shaped.encode(people)));
             // The write alone, column by column, with the rows already read
             bench("shaped (columnar write)", () =>
                 do_not_optimize(collected.write((v) => cbor2.encode(v))),

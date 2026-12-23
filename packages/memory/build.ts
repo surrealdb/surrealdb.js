@@ -1,11 +1,7 @@
 import { rolldown } from "rolldown";
-import { version } from "./package.json";
 
 const bundle = await rolldown({
     input: "./src/index.ts",
-    define: {
-        "import.meta.env.VERSION": JSON.stringify(version),
-    },
 });
 
 await bundle.write({ format: "esm", file: "./dist/memory.mjs" });
@@ -15,6 +11,8 @@ const task = Bun.spawn(
     [
         "bunx",
         "dts-bundle-generator",
+        "--project",
+        "tsconfig.types.json",
         "-o",
         "./dist/memory.d.ts",
         "./src/index.ts",

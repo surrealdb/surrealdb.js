@@ -20,6 +20,25 @@
             }
         }
     },
+    "overrides": [
+        {
+            "includes": [
+                "packages/connection/**",
+                "packages/sdk/src/**",
+                "packages/node/src-ts/**",
+                "packages/wasm/src-ts/**",
+                "packages/tests/surrealdb/**"
+            ],
+            "linter": {
+                "rules": {
+                    "suspicious": {
+                        "noThenProperty": "error",
+                        "noExplicitAny": "error"
+                    }
+                }
+            }
+        }
+    ],
     "formatter": {
         "enabled": true,
         "indentWidth": 4,
@@ -34,6 +53,9 @@
             "!**/.vscode",
             "!**/.github",
             "!**/node_modules",
+            "!.worktrees",
+            "!.claude",
+            "!**/.turbo",
             "!**/dist/**",
             "!**/.expo",
             "!demo/expo/expo-env.d.ts",

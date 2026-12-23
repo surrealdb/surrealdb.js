@@ -4,8 +4,8 @@ import { getRandomBytes } from "expo-crypto";
  * Runtime shims required to run the `surrealdb` SDK on Hermes / React Native.
  *
  * Expo SDK 57 already installs `TextEncoder`, `TextDecoder`, the stream classes, a
- * spec-compliant `URL` / `URLSearchParams` (which matters - the SDK mutates `url.pathname`
- * in `parseEndpoint`), `structuredClone` and `fetch` on native. React Native itself
+ * spec-compliant `URL` / `URLSearchParams` (which matters - the SDK reads and rewrites the
+ * endpoint's path), `structuredClone` and `fetch` on native. React Native itself
  * provides `WebSocket` and `Blob`. Everything installed below is what is left over.
  *
  * Every shim is behind a `typeof` guard, so each becomes a no-op as the underlying
@@ -26,15 +26,13 @@ import { getRandomBytes } from "expo-crypto";
  * "undefined"` feature test in the bundle - and in every other library in the app - claim
  * shared memory is available. Fixed in the SDK instead, via `isSharedArrayBuffer()`.
  *
- * `CustomEvent` - the WebSocket engine used to report CBOR decode failures via
+ * `CustomEvent` - the 2.x WebSocket engine used to report CBOR decode failures via
  * `socket.dispatchEvent(new CustomEvent("error", { detail }))`. A shim here would not have
  * helped: React Native's `WebSocket` extends the `event-target-shim` `EventTarget`, which
  * rejects foreign event objects, so the round trip fails even with `CustomEvent` defined.
  * Fixed in the SDK instead, by publishing the failure on the engine's own error channel.
  *
- * `Symbol.asyncDispose` - absent on Hermes, so the computed key in the SDK's session class
- * stringifies to `"undefined"` and the class grows a method literally named `undefined`
- * instead of a disposer. Nothing throws. It is not shimmed here because a shim would have
+ * `Symbol.asyncDispose` - absent on Hermes, so `await using` on the client cannot work. It is not shimmed here because a shim would have
  * to be installed before the class body is evaluated, which means depending on bundler
  * module-evaluation order - the exact thing `index.ts` refuses to depend on. `App.tsx`
  * therefore uses an explicit `close()` and never `await using`.
@@ -98,12 +96,12 @@ export function inspectRuntimeCapabilities(): RuntimeCapability[] {
         {
             name: "URL mutation",
             available: checkUrlMutation(),
-            detail: "parseEndpoint() cannot append /rpc to the endpoint",
+            detail: "the SDK cannot append /rpc to the endpoint",
         },
         {
             name: "WebSocket",
             available: typeof globalThis.WebSocket === "function",
-            detail: "the ws:// engine has no transport",
+            detail: "the ws:// transport cannot connect",
         },
     ];
 }
@@ -172,15 +170,11 @@ function installGetRandomValues(): void {
  * installed behind a guard and then verified at runtime by
  * `inspectRuntimeCapabilities()`.
  *
- * `atob` is read by the SDK's `fastParseJwt` and by sqon's `fromBase64Url` (the
+ * `atob` is read by the SDK when it reads an access token and by sqon's base64 decode (the
  * `JsonCodec` `$bytes` decode). `btoa` is read by the same sqon module when encoding bytes
  * with the JSON codec (unused on the CBOR path, installed for symmetry).
  *
- * Demo-local band-aid. A missing `atob` does *not* crash the auth path: `fastParseJwt`
- * swallows the `ReferenceError` and returns `null`, which makes the connection controller
- * skip scheduling a token renewal. `signin()` still succeeds and the session then dies
- * quietly when the access token expires - a failure mode that is close to undiagnosable on
- * a device, which is why this shim is here even though nothing throws without it.
+ * Demo-local band-aid, and a guarded one: where the runtime has `atob`, it is used.
  */
 function installBase64(): void {
     if (typeof globalThis.atob !== "function") {
@@ -265,7 +259,7 @@ function checkDataViewBigInt(): boolean {
     }
 }
 
-/** Exercises exactly what the SDK's `parseEndpoint` does to the endpoint URL. */
+/** Exercises what the SDK does to the endpoint URL. */
 function checkUrlMutation(): boolean {
     try {
         const url = new URL("ws://127.0.0.1:8000");

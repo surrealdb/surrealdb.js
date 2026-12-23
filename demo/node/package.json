@@ -7,6 +7,6 @@
     },
     "dependencies": {
         "@surrealdb/node": "workspace:*",
-        "surrealdb": "workspace:*"
+        "@surrealdb/effect": "workspace:*"
     }
 }

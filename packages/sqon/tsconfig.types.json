@@ -1,0 +1,9 @@
+{
+    // Bundle the public library declarations without the build script's
+    // Bun globals. The workspace check still checks both sources.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "types": []
+    },
+    "include": ["src/**/*.ts"]
+}

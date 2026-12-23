@@ -59,6 +59,42 @@ export function formatDate(days: number): string {
     return `${yyyy}-${pad2(month)}-${pad2(day)}`;
 }
 
+/** The latest whole second `Date` holds, either side of 1970: 8.64e15 milliseconds */
+export const DATE_SECONDS_LIMIT = 8_640_000_000_000n;
+
+/**
+ * `seconds` since 1970 as `Date.prototype.toISOString` writes a whole second, for any count of
+ * seconds, where `Date` holds only those within `DATE_SECONDS_LIMIT` and throws a `RangeError`
+ * past them: `YYYY-MM-DDTHH:MM:SS.000Z`, with a sign and at least six digits for a year outside
+ * 0 to 9999. The era is a bigint, so the date is exact however far the moment is.
+ */
+export function formatIsoSeconds(seconds: bigint): string {
+    const day = BigInt(SECONDS_PER_DAY);
+    const floorDiv = (n: bigint, d: bigint): bigint => (n % d < 0n ? n / d - 1n : n / d);
+    const days = floorDiv(seconds, day);
+    const time = Number(seconds - days * day);
+    // Hinnant's `civil_from_days`, as `civilFromDays` above, with the era kept as a bigint
+    const z = days + 719468n;
+    const era = floorDiv(z, 146097n);
+    const doe = Number(z - era * 146097n);
+    const yoe = Math.floor(
+        (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+    );
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    const dd = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const mm = mp < 10 ? mp + 3 : mp - 9;
+    const year = BigInt(yoe) + era * 400n + (mm <= 2 ? 1n : 0n);
+    const yyyy =
+        year >= 0n && year <= 9999n
+            ? String(year).padStart(4, "0")
+            : `${year < 0n ? "-" : "+"}${String(year < 0n ? -year : year).padStart(6, "0")}`;
+    const hh = pad2(Math.floor(time / 3600));
+    const mi = pad2(Math.floor(time / 60) % 60);
+    const ss = pad2(time % 60);
+    return `${yyyy}-${pad2(mm)}-${pad2(dd)}T${hh}:${mi}:${ss}.000Z`;
+}
+
 /**
  * The days of a `YYYY-MM-DD` date, which may carry a sign and more year digits.
  */
@@ -80,6 +116,65 @@ export function parseDate(text: string): number {
         throw new InvalidDateError(`Date out of range: ${JSON.stringify(text)}`);
     }
     return days;
+}
+
+/**
+ * A datetime as the server reads one in `d"..."`, checked against SurrealDB 3.3.4:
+ *
+ * ```text
+ * datetime = year "-" MM "-" DD [ ( "T" | "t" | " " ) HH ":" MM ":" SS [ "." 1*9DIGIT ] zone ]
+ * year     = [ "+" | "-" ] 4*7DIGIT
+ * zone     = "Z" | "z" | ( "+" | "-" ) HH ":" MM
+ * ```
+ *
+ * Hours run to 23, minutes and seconds to 59, the hours of an offset to 23. A date alone is
+ * midnight UTC. A time with no zone is refused, as the server refuses it, rather than read in
+ * the machine's own zone. The server's range of years is not applied here: the wire check refuses
+ * a datetime outside it, however it was made.
+ */
+const DATETIME_TEXT =
+    /^([+-]?)(\d{4,7})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:([Zz])|([+-])(\d{2}):(\d{2})))?$/;
+
+/**
+ * The seconds since 1970 and the nanoseconds after them of a datetime's text, or `undefined`
+ * when the text is not a datetime: a form the server does not read, or fields that name no
+ * moment, such as `2023-02-29` or `24:00:00`.
+ */
+export function parseDateTime(text: string): readonly [bigint, bigint] | undefined {
+    const match = DATETIME_TEXT.exec(text);
+    if (!match) return undefined;
+    const [, sign, digits, mm, dd, hh, mi, ss, fraction, utc, offsetSign, oh, om] = match;
+
+    const year = sign === "-" ? -Number(digits) : Number(digits);
+    const month = Number(mm);
+    const day = Number(dd);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+
+    // A day past its month's end would roll into the next month: it names no date
+    const days = daysFromCivil(year, month, day);
+    const [y, m, d] = civilFromDays(days);
+    if (y !== year || m !== month || d !== day) return undefined;
+
+    // A date alone: the time and the zone are both absent, which the pattern ensures together
+    if (hh === undefined) return [BigInt(days) * BigInt(SECONDS_PER_DAY), 0n];
+
+    const hours = Number(hh);
+    const minutes = Number(mi);
+    const seconds = Number(ss);
+    if (hours > 23 || minutes > 59 || seconds > 59) return undefined;
+
+    let offset = 0;
+    if (utc === undefined) {
+        const offsetHours = Number(oh);
+        const offsetMinutes = Number(om);
+        if (offsetHours > 23 || offsetMinutes > 59) return undefined;
+        offset = (offsetSign === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60;
+    }
+
+    const whole =
+        BigInt(days) * BigInt(SECONDS_PER_DAY) +
+        BigInt((hours * 60 + minutes) * 60 + seconds - offset);
+    return [whole, fraction === undefined ? 0n : BigInt(fraction.padEnd(9, "0"))];
 }
 
 /**
