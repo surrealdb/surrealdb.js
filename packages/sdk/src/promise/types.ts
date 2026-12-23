@@ -286,10 +286,14 @@ type CarriedType<W> = W extends Table<string, infer X>
         : never;
 
 /**
- * `W` when no part of it names a table that carries a type, and `never` otherwise. A typed target
- * takes the forms that read its type, so its data is checked against that type there.
+ * The type a call's data is checked against: `T` when the call gives one, and otherwise the type
+ * the target's table carries, or `unknown` for a table that carries none.
  */
-type Untyped<W> = [CarriedType<W>] extends [never] ? W : never;
+type DataType<T, W> = unknown extends T
+    ? [CarriedType<W>] extends [never]
+        ? unknown
+        : CarriedType<W>
+    : T;
 
 /**
  * A record's fields as 2.2.2 took them: any object without a type, and with one, the fields of
@@ -369,8 +373,8 @@ type Exact<O, Options> = Options &
  * whose `where` may also be an expression (`Conditioned`), and `Plain` the core's own options.
  * Its failures name `SurrealExpressionError` when its options may give `where` an expression. A
  * call given `T` infers no type for its options: the forms after the first that take a `T` are
- * those of a call whose `where` is an expression. A target whose table carries a type takes only
- * the forms that read it, so data that does not fit that type is refused.
+ * those of a call whose `where` is an expression. Every form checks the data against the type of
+ * the call or of the target's table, so data that does not fit is refused by each.
  */
 export interface Write<S, What, Fields, Options, Plain extends Options = Options> {
     <D extends AnyDecoder, const O extends object = object>(
@@ -384,38 +388,38 @@ export interface Write<S, What, Fields, Options, Plain extends Options = Options
     ): SurrealPromise<Decoded<D>, CallFailure | SurrealDecodeError | ExpressionFailure<O>>;
     <T = unknown, const O extends Options & CallOptions = Plain & CallOptions>(
         what: OneRecord<T>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        options?: DataOf<NoInfer<T>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<Typed<T, RecordResult<T>>, CallFailure | ExpressionFailure<O>>;
     <T = unknown, const O extends Options & CallOptions = Plain & CallOptions>(
         what: ManyOf<What, T>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        options?: DataOf<NoInfer<T>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<Typed<T, Array<RecordResult<T>>>, CallFailure | ExpressionFailure<O>>;
     <
         T = unknown,
         const O extends Options & CallOptions = Plain & CallOptions,
         W extends What = What,
     >(
-        what: W & Untyped<W>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        what: W,
+        options?: DataOf<NoInfer<DataType<T, W>>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<
         Typed<T, RecordResult<T> | Array<RecordResult<T>>>,
         CallFailure | ExpressionFailure<O>
     >;
     <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: OneRecord<T>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        options?: DataOf<NoInfer<T>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<Typed<T, RecordResult<T>>, CallFailure | ExpressionFailure<O>>;
     <T = unknown, const O extends Options & CallOptions = Options & CallOptions>(
         what: ManyOf<What, T>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        options?: DataOf<NoInfer<T>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<Typed<T, Array<RecordResult<T>>>, CallFailure | ExpressionFailure<O>>;
     <
         T = unknown,
         const O extends Options & CallOptions = Options & CallOptions,
         W extends What = What,
     >(
-        what: W & Untyped<W>,
-        options?: WithoutDecoder & Exact<O, Options> & DataOf<NoInfer<T>>,
+        what: W,
+        options?: DataOf<NoInfer<DataType<T, W>>> & WithoutDecoder & Exact<O, Options>,
     ): SurrealPromise<
         Typed<T, RecordResult<T> | Array<RecordResult<T>>>,
         CallFailure | ExpressionFailure<O>

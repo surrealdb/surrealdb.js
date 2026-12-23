@@ -361,7 +361,7 @@ file	367	packages/tests/surrealdb/unit/values/vectors.test.ts	ae8b56982a2d4aa07f
 file	368	packages/tests/surrealdb/unit/values/wire.test.ts	740d2c627329b2301038d600c8e9855e8d71d95fc5b8631d9032d102d1058fe3
 file	369	packages/wasm/src-ts/index.ts	300a6117f461d5a9399a8fb0cb2f5977416e1d36798c16d28f8a1f982af06e7e
 file	370	packages/tests/surrealdb/typecheck/records/query-type.ts	b0e51ea39223da485dbb184feb6a3e4e985419d0c36b6e5cc64ed30cc9165997
-file	372	packages/sdk/src/promise/types.ts	8ed78c24e138071ffd76669550356db0738555f7e0ad109d6b3cce340cc71254
+file	372	packages/sdk/src/promise/types.ts	f2ca602ce424c6abe4862d01ebcef477786d28bd236c522f1c17cf681e7c3103
 file	373	packages/tests/surrealdb/unit/promise/calls.test.ts	86ee5d3447b7cc8ef4a8eded05e0bd6d6f8deb7ac63a416f2ce4558c6e9ff976
 file	374	packages/tests/surrealdb/typecheck/promise/calls.ts	706056504932f18870339fef8dcb54ec857ac7ad0f0c5d5b013c2d105d63ab80
 proof	["export","RpcErrorCause",""]	runtime	original	51	287b17494568e61e25d56f4aae9816ec9744d2e9360ce11b712b32628e218b92	51	336	336:47:42	cause chain > RPC error with deeply nested cause chain
@@ -1301,7 +1301,7 @@ proof	["engine","@surrealdb/wasm.createWasmWorkerEngines",""]	runtime	original	3
 proof	["export","QueryType",""]	runtime	stronger	32	4e07fbf8ed65dc9d76ccde0b2c6e20cb0b3a34f1f34395eb982fa3f8d9b997bc	32	241	241:52:93	the statements of a streamed query, each once it is final (ruling 6) > a statement of one value is single, and its kind is read as 2.2.2 read it
 proof	["export","QueryType",""]	type	stronger	32	b0066b3c77632d27c60a8674c2ad543c81bff6e66ebc5df5cb710cba583965b0	32	370	370:4:14	TS2322
 proof	["member","RunPromise#args",""]	runtime	original	56	845c0cf8001e7aa6860d465a1c4f8242ff06910b6b8cdcdc3e667780fd74af42	56	373	373:322:25	run > run's encoder sends what the schema gives, and refuses before sending
-proof	["member","RunPromise#args",""]	type	original	372	f6385a1e0b57f89d1b1fcb72be9994e8cd01582a33a66bcb551a6db1ec6db00e	372	374	374:259:1	TS2578
+proof	["member","RunPromise#args",""]	type	original	372	3d999118ad161191f8df17414c70886089476676eed513097979d41520a72492	372	374	374:259:1	TS2578
 proof	["member","CreatePromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
 proof	["member","DeletePromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
 proof	["member","InsertPromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
@@ -1311,5 +1311,5 @@ proof	["member","RunPromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a
 proof	["member","SelectPromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
 proof	["member","UpdatePromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
 proof	["member","UpsertPromise#signal",""]	runtime	original	56	acc3b2e8e605edf0729a43b98e6ed0119a6b384bf05ea35b3ffbefb7df8a13c6	56	373	373:269:62	signal and requestTimeout > signal abandons the call with the signal's reason
-proof	["export","RecordResult",""]	type	original	372	57a4b7b4addf9cc57ac20c7df5d3026d8ed942192a845e0c98e950fb4a0bd794	372	374	374:160:9	TS2344
-proof	["export","Values",""]	type	original	372	495c28964721fcd6bb5f1ca612935181eb2124f2b0d280dd5c7024fdca73b0c0	372	374	374:137:40	TS2769
+proof	["export","RecordResult",""]	type	original	372	a7114c525bd7cd5a56d2ed15cfea182735f91841990758825526298b41bf50b5	372	374	374:160:9	TS2344
+proof	["export","Values",""]	type	original	372	701b153f6d51d49143375bb976414dcb507425a802780997463ecb374237c503	372	374	374:137:40	TS2769
