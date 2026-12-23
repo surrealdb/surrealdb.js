@@ -138,6 +138,22 @@ export const conflictsReported: ServerGate = {
 export const serverFlags: ReadonlyArray<string> =
     !serverBefore("3.2.0") && serverBefore("4.0.0") ? ["--allow-experimental=gql"] : [];
 
+/** The RPC method `gql`, served from SurrealDB 3.2.0 with the flags of `serverFlags`. */
+export const gqlMethod: ServerGate = {
+    from: "3.2.0",
+    reason: 'the server has no RPC method `gql`, and answers "Method not found"',
+};
+
+/**
+ * `RELATE ONLY` with `RETURN NONE`, which `relate` of one edge sends for `output: "none"`. 2.2.7,
+ * 2.3.7, 2.7.0 and 3.0.0 refuse it, "Expected a single result output when using the ONLY
+ * keyword"; 3.3.4, 3.3.5, 4.0.0 and 4.0.1 answer nothing.
+ */
+export const relateReturnsNone: ServerDefect = {
+    versions: ["2.2.7", "2.3.7", "2.7.0", "3.0.0"],
+    reason: 'the server refuses RELATE ONLY with RETURN NONE, "Expected a single result output when using the ONLY keyword"',
+};
+
 /** An error of the server with a kind of its own: 2.x servers give a message and no kind. */
 export const structuredErrors: ServerGate = {
     from: "3.0.0",

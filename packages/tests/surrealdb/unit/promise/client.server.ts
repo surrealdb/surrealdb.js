@@ -34,12 +34,20 @@ import { Effect, Redacted, Schedule, Schema } from "effect";
 import * as Facade from "../../../../sdk/src/promise/index.ts";
 import { type Server, start } from "../../integration/client/server.ts";
 import { startHookLimit } from "../../integration/limits.ts";
-import { sessions, streaming, structuredErrors, testOn } from "../../integration/server-version.ts";
+import {
+    gqlMethod,
+    relateReturnsNone,
+    serverFlags,
+    sessions,
+    streaming,
+    structuredErrors,
+    testOn,
+} from "../../integration/server-version.ts";
 import { reason } from "./support.ts";
 
 let server: Server;
 beforeAll(async () => {
-    server = await start();
+    server = await start(serverFlags);
 }, startHookLimit);
 afterAll(async () => {
     await server.stop();
@@ -352,13 +360,21 @@ describe("a call against the server", () => {
         });
         const edge = await db.relate(a, new Table("knows"), b, undefined, { decoder: Edge });
         expect([edge.in, edge.out]).toEqual([a, b]);
+        expect(await db.query("RETURN count(SELECT * FROM knows)")).toEqual([1]);
+    });
+
+    testOn(relateReturnsNone)("relate with no data and output none answers nothing", async () => {
+        await using db = await connected();
+        const a = new RecordId("person", "a");
+        const b = new RecordId("person", "b");
+        await db.insert(person, [{ id: a }, { id: b }]);
         expect(await db.relate(a, new Table("knows"), b, undefined, { output: "none" })).toBe(
             undefined,
         );
-        expect(await db.query("RETURN count(SELECT * FROM knows)")).toEqual([2]);
+        expect(await db.query("RETURN count(SELECT * FROM knows)")).toEqual([1]);
     });
 
-    test("gql takes its bindings, then its options", async () => {
+    testOn(gqlMethod)("gql takes its bindings, then its options", async () => {
         await using db = await connected();
         await db.query(
             "CREATE person:alice SET name = 'Alice', age = 30; CREATE person:bob SET name = 'Bob', age = 25;",
