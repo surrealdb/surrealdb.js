@@ -7,12 +7,15 @@ What the code looks like when the port is done. `v3/DECISIONS.md` gives the reas
 | Path | Package | Version | Depends on |
 | --- | --- | --- | --- |
 | `packages/sqon` | `@surrealdb/sqon` | next minor | `@surrealdb/cbor`, `uuidv7` |
-| `packages/connection` | `@surrealdb/connection` | `0.1.0` | `@surrealdb/sqon` |
-| `packages/sdk` | `surrealdb` | `3.0.0-alpha.N` | builds the two above into its bundle, as 2.2.2 does with sqon; peer `effect ^4.1.7` |
-| `packages/node` | `@surrealdb/node` | next major | peers `surrealdb ^3.0.0-0`, `effect`, the native package |
+| `packages/connection` | `@surrealdb/connection` | `0.1.0` | peer `@surrealdb/sqon` at the workspace's version: its declarations import sqon's types, and its caller passes sqon's module in |
+| `packages/sdk` | `@surrealdb/effect` | `3.0.0-alpha.N` | `@surrealdb/cbor`, `uuidv7`; builds the two above into its bundle, as 2.2.2 does with sqon; peer `effect ^4.1.7` |
+| `packages/surrealdb` | `surrealdb` | `3.0.0-alpha.N` | `@surrealdb/effect` and `effect`; it re-exports `@surrealdb/effect/promise` and holds no code |
+| `packages/node` | `@surrealdb/node` | next major | peers `@surrealdb/effect ^3.0.0-0`, `effect`, the native package |
 | `packages/wasm` | `@surrealdb/wasm` | next major | the same |
 | `packages/memory` | `@surrealdb/memory` | unchanged | unchanged |
 | `packages/tests` | private | | the workspace |
+
+Each package that names TypeScript as a peer marks it optional in `peerDependenciesMeta`, so npm and pnpm, which install a required peer, do not install TypeScript into a JavaScript project.
 
 ## Directories
 
@@ -33,7 +36,7 @@ packages/connection/src/
   server-errors.ts    the server's error read into one of its ten kinds, with that kind's details
 
 packages/sdk/src/
-  index.ts            the `surrealdb` entry
+  index.ts            the `@surrealdb/effect` entry
   Surreal.ts          the service, its layers and configuration, and `Surreal.withSession`, a session as the service
   Session.ts          sessions, sign-in, restore
   Query.ts            query, queryRows and the record operations
@@ -72,15 +75,18 @@ packages/sdk/src/
     WebSocket.ts      socket adapter, machine driver, supervisor, reconnect
     Http.ts           one fetch per call
   internal/           helpers that are not exported
-  schema/index.ts     the `surrealdb/schema` entry: brands.ts, none.ts and values.ts
-  promise/index.ts    the `surrealdb/promise` entry
+  schema/index.ts     the `@surrealdb/effect/schema` entry: brands.ts, none.ts and values.ts
+  promise/index.ts    the `@surrealdb/effect/promise` entry, which `surrealdb` re-exports
     client.ts         `SurrealClient`, the core's client run by one `ManagedRuntime`
     run.ts            how a call runs and settles its Promise from its exit
     iterate.ts        a stream of the client as an async iterable
     types.ts          the facade's public types
     api.ts            the custom API endpoints in the facade
-  testing/index.ts    the `surrealdb/testing` entry: a scripted transport and fault injection
+  testing/index.ts    the `@surrealdb/effect/testing` entry: a scripted transport and fault injection
     TestTransport.ts  the scripted transport, `TestTransport`, with no network
+
+packages/surrealdb/src/
+  index.ts            the `surrealdb` entry: `export * from "@surrealdb/effect/promise"`
 
 packages/node/src-ts/, packages/wasm/src-ts/     the engine transport layers
 packages/tests/surrealdb/
@@ -90,21 +96,21 @@ packages/tests/surrealdb/
   fault/  integration/  conformance/
 ```
 
-The package has four entries: `.`, `./schema`, `./promise` and `./testing`. Before the switch the 3.0 client had temporary exports of its own beside the 2.x entry, and each carried its own copy of the sqon classes; the switch removed them, and the core re-exports the sqon value types, so one copy is left.
+`@surrealdb/effect` has four entries: `.`, `./schema`, `./promise` and `./testing`. Before the switch the 3.0 client had temporary exports of its own beside the 2.x entry, and each carried its own copy of the sqon classes; the switch removed them, and the core re-exports the sqon value types, so one copy is left.
 
-The core entry is built alone. Every other entry imports the core by the package's own name, `surrealdb`, never by a relative path. The build keeps that import as an import in the code and in the declarations, so each class, service key and sealed key exists once. An entry also does not import `@surrealdb/sqon` or `@surrealdb/connection`: both are built into the core, and the entry takes what it needs of them from the core. `bun run v3:imports` checks the source, including imports of types, and the build refuses a bundle that holds a module from outside the entry's own directory.
+The core entry is built alone. Every other entry imports the core by the package's own name, `@surrealdb/effect`, never by a relative path. The build keeps that import as an import in the code and in the declarations, so each class, service key and sealed key exists once. An entry also does not import `@surrealdb/sqon` or `@surrealdb/connection`: both are built into the core, and the entry takes what it needs of them from the core. `bun run v3:imports` checks the source, including imports of types, and the build refuses a bundle that holds a module from outside the entry's own directory.
 
 ## Entry points
 
 | Import | Holds |
 | --- | --- |
-| `surrealdb` | `Surreal`, `SurrealTransport`, `WebSocketTransport`, `HttpTransport`, `Capability`, `Auth`, the brands with their constructors (`Namespace`, `Database`, `AccessName`, `AccessToken`, `RefreshToken`, `LiveQueryId`), the sealed ids as types (`SessionId`, `TransactionId`), `WebSocketUrl`, `HttpUrl` and their guards, the errors and their unions, `delivery`, `deliveryOf`, `isSurrealError` with `AnySurrealError`, `isTransactionConflict`, `timeoutOf`, `surql`, `BoundQuery`, `Statement` with `statement`, `ok` and `err`, `Transport` with `connection` and the shapes of each capability, the types `Queryable`, `Transaction`, `TransactionHandle`, `TransactionOptions`, `ConnectionId`, `Subscribable`, `StatusView` and `RenewalFailure`; `expr` and the expression types, `LIVE_ACTIONS`, `mergeBindings` and `queryParams`, the prefixes `s`, `d`, `r` and `u`, the helper types `Version`, `VersionInfo`, `Nullable`, `DataStream` and `FetchOptions`, `serverFeatures`, and the types of the clauses, the custom API, the SQL dialects, the trace and the transfers; and the value types re-exported from `@surrealdb/sqon` |
-| `surrealdb/schema` | Effect Schema codecs for the SurrealDB value types, and `NoneAsAbsent` |
-| `surrealdb/promise` | `SurrealClient` and the same errors |
-| `surrealdb/testing` | `TestTransport` and the fault-injection controls |
+| `@surrealdb/effect` | `Surreal`, `SurrealTransport`, `WebSocketTransport`, `HttpTransport`, `Capability`, `Auth`, the brands with their constructors (`Namespace`, `Database`, `AccessName`, `AccessToken`, `RefreshToken`, `LiveQueryId`), the sealed ids as types (`SessionId`, `TransactionId`), `WebSocketUrl`, `HttpUrl` and their guards, the errors and their unions, `delivery`, `deliveryOf`, `isSurrealError` with `AnySurrealError`, `isTransactionConflict`, `timeoutOf`, `surql`, `BoundQuery`, `Statement` with `statement`, `ok` and `err`, `Transport` with `connection` and the shapes of each capability, the types `Queryable`, `Transaction`, `TransactionHandle`, `TransactionOptions`, `ConnectionId`, `Subscribable`, `StatusView` and `RenewalFailure`; `expr` and the expression types, `LIVE_ACTIONS`, `mergeBindings` and `queryParams`, the prefixes `s`, `d`, `r` and `u`, the helper types `Version`, `VersionInfo`, `Nullable`, `DataStream` and `FetchOptions`, `serverFeatures`, and the types of the clauses, the custom API, the SQL dialects, the trace and the transfers; and the value types re-exported from `@surrealdb/sqon` |
+| `@surrealdb/effect/schema` | Effect Schema codecs for the SurrealDB value types, and `NoneAsAbsent` |
+| `@surrealdb/effect/promise`, and `surrealdb`, which re-exports it | `SurrealClient` and its types, `Secret` with `reveal`, `AccessToken` and `RefreshToken`, the errors, the values of the data model, `surql` and the expression helpers |
+| `@surrealdb/effect/testing` | `TestTransport` and the fault-injection controls |
 | `@surrealdb/node`, `@surrealdb/wasm` | `NodeEngine.layer`, `WasmEngine.layerLocal`, `WasmEngine.layerWorker` |
 
-The examples in `packages/tests/surrealdb/typecheck/target` use these names against the built package. Importing `surrealdb` must not load any of Effect's schema modules; that is what the `./schema` entry is for. So the client imports each Effect module by its own path, never the `effect` barrel, and imports `effect/Brand` and `effect/Schema` as types only. One import is exempt: `decoder.ts` loads `effect/SchemaParser` by a dynamic import when it is first given an Effect Schema, which cannot decode without it (decision 10). `bun run v3:imports` checks all of this.
+The examples in `packages/tests/surrealdb/typecheck/target` use these names against the built package. Importing `@surrealdb/effect` must not load any of Effect's schema modules; that is what the `./schema` entry is for. So the client imports each Effect module by its own path, never the `effect` barrel, and imports `effect/Brand` and `effect/Schema` as types only. One import is exempt: `decoder.ts` loads `effect/SchemaParser` by a dynamic import when it is first given an Effect Schema, which cannot decode without it (decision 10). `bun run v3:imports` checks all of this.
 
 ## The machine's contract
 
@@ -245,7 +251,7 @@ Settled in `packages/sdk/src/Statement.ts` (decision 11, `v3/TYPES.md` technique
 
 The last column is the `delivery` table in `errors.ts`. The compiler rejects the table unless it has one entry for every tag. `deliveryOf(error)` returns `never-sent`, `outcome-unknown` or `answered`, and decides a timeout by its `sent` field. A call that was never sent is always safe to send again.
 
-`deliveryOf` takes one of the client's errors and nothing else. Code that holds a failure as `unknown`, as a library does that wraps the client's failure in an error of its own, narrows it with `isSurrealError(value)` and then asks: `isSurrealError(cause) ? deliveryOf(cause) : undefined`. The guard is true for an instance of a class the entry exports and false for a look-alike object with a `_tag`, and `surrealdb/promise` exports the same function. A value that is not the client's has no delivery (decision 32).
+`deliveryOf` takes one of the client's errors and nothing else. Code that holds a failure as `unknown`, as a library does that wraps the client's failure in an error of its own, narrows it with `isSurrealError(value)` and then asks: `isSurrealError(cause) ? deliveryOf(cause) : undefined`. The guard is true for an instance of a class the entry exports and false for a look-alike object with a `_tag`, and `@surrealdb/effect/promise`, which `surrealdb` re-exports, has the same function. A value that is not the client's has no delivery (decision 32).
 
 `StartupFailure` is what building the client's layer can fail with. It is `SurrealConnectError`, `SurrealUnsupportedVersionError`, `SurrealAuthenticationError` or `SurrealAuthResolverError`. A failure after the socket has opened, such as selecting the namespace or setting a variable, is a `SurrealConnectError` whose `cause` is the call's failure: the server was reached, and the client did not connect (`Surreal.ts`, `startupOf`). `typecheck/client/errors.ts` holds the union with equality (`startup`).
 
@@ -274,11 +280,11 @@ A consumer using pnpm pins a commit:
 ```yaml
 # pnpm-workspace.yaml
 overrides:
-  surrealdb: 'github:benpsnyder/surrealdb.js#<commit>&path:/packages/sdk'
+  '@surrealdb/effect': 'github:surrealdb/surrealdb.js#<commit>&path:/packages/sdk'
 allowBuilds:
-  'surrealdb@https://codeload.github.com/benpsnyder/surrealdb.js/tar.gz/<commit>#path:/packages/sdk': true
+  '@surrealdb/effect@https://codeload.github.com/surrealdb/surrealdb.js/tar.gz/<commit>#path:/packages/sdk': true
 ```
 
-`effect` is the consumer's own dependency. A consumer that imports `@surrealdb/sqon`, `@surrealdb/node` or `@surrealdb/wasm` directly adds each the same way.
+`effect` is the consumer's own dependency. `surrealdb` names `@surrealdb/effect` as `workspace:^`, which only a publish resolves, so it cannot be installed from git; a Promise program installs `@surrealdb/effect` and imports `@surrealdb/effect/promise`. A consumer that imports `@surrealdb/sqon`, `@surrealdb/node` or `@surrealdb/wasm` directly adds each the same way.
 
-pnpm prepares a git dependency by installing it and running its `prepare` script. It finds `bun.lock` and runs `bun install` in the package's directory, with the repository around it, so `bun run v3:link` was measured with Bun on the path. A consumer that installs from git with Bun itself sets `SURREALDB_PREPARE=1`: the script cannot tell that install from Bun's install of this workspace, where it builds nothing. `scripts/prepare.ts` builds every published package whose `dist` is missing, once, and does nothing in Bun's own install of the workspace, where `bun run build` is a step of its own. `surrealdb` has no dependency on another package of the workspace: sqon is built in, so it is a development dependency, and pnpm's default `blockExoticSubdeps` has nothing to block.
+pnpm prepares a git dependency by installing it and running its `prepare` script. It finds `bun.lock` and runs `bun install` in the package's directory, with the repository around it, so `bun run v3:link` was measured with Bun on the path. A consumer that installs from git with Bun itself sets `SURREALDB_PREPARE=1`: the script cannot tell that install from Bun's install of this workspace, where it builds nothing. `scripts/prepare.ts` builds every published package whose `dist` is missing, once, and does nothing in Bun's own install of the workspace, where `bun run build` is a step of its own. `@surrealdb/effect` has no dependency on another package of the workspace: sqon and the connection are built in, so they are development dependencies, and pnpm's default `blockExoticSubdeps` has nothing to block.

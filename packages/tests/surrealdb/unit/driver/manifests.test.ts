@@ -10,12 +10,14 @@ const root = resolve(import.meta.dir, "../../../../..");
 const text = (path: string): string => readFileSync(resolve(root, path), "utf8");
 
 interface Manifest {
+    readonly version?: string;
     readonly packageManager?: string;
     readonly engines?: { readonly node?: string };
     readonly dependencies?: Readonly<Record<string, string>>;
     readonly devDependencies?: Readonly<Record<string, string>>;
     readonly scripts?: Readonly<Record<string, string>>;
     readonly peerDependencies?: Readonly<Record<string, string>>;
+    readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
     readonly exports?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 // A manifest is JSON that this repository wrote. Its fields are read as optional, so the type
@@ -42,15 +44,24 @@ describe("decision 7: the workspace's toolchain", () => {
         expect(devDependencies.typescript).toBeDefined();
     });
 
-    test("each package that names TypeScript as a peer takes the client's range, from 5.9", () => {
+    test("each package that names TypeScript as a peer takes the client's range, from 5.9, as an optional peer", () => {
+        // Optional, so that npm and pnpm, which install a required peer, do not install
+        // TypeScript into a JavaScript project. A TypeScript project still has its version checked.
         const floor = "^5.9.0 || ^6.0.0 || ^7.0.0 || 7.1.0-beta || 7.1.1-rc";
         expect(manifest("packages/sdk/package.json").peerDependencies?.typescript).toBe(floor);
         const named: Array<string> = [];
         for (const name of ["connection", "sqon", "memory", "sdk", "surrealdb", "node", "wasm"]) {
-            const range = manifest(`packages/${name}/package.json`).peerDependencies?.typescript;
+            const { peerDependencies = {}, peerDependenciesMeta = {} } = manifest(
+                `packages/${name}/package.json`,
+            );
+            const range = peerDependencies.typescript;
             if (range === undefined) continue;
             named.push(name);
             expect({ name, range }).toEqual({ name, range: floor });
+            expect({ name, optional: peerDependenciesMeta.typescript?.optional }).toEqual({
+                name,
+                optional: true,
+            });
         }
         expect(named).toEqual(["sqon", "memory", "sdk", "surrealdb"]);
     });
@@ -237,6 +248,16 @@ describe("decision 3: every package installs from git", () => {
         const sdk = manifest("packages/sdk/package.json");
         expect(sdk.dependencies?.["@surrealdb/sqon"]).toBeUndefined();
         expect(sdk.devDependencies?.["@surrealdb/sqon"]).toBe("workspace:^");
+    });
+
+    test("the connection names sqon as a peer, at the version of sqon in this workspace", () => {
+        // Its declarations import sqon's types, and its caller passes sqon's module in, so a
+        // program that uses the connection on its own installs sqon beside it.
+        const connection = manifest("packages/connection/package.json");
+        const sqon = manifest("packages/sqon/package.json");
+        expect(connection.peerDependencies?.["@surrealdb/sqon"]).toBe(`^${sqon.version}`);
+        expect(connection.dependencies?.["@surrealdb/sqon"]).toBeUndefined();
+        expect(connection.devDependencies?.["@surrealdb/sqon"]).toBe("workspace:^");
     });
 });
 

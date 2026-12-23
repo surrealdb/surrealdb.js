@@ -16,6 +16,9 @@
     "devDependencies": {
         "@surrealdb/sqon": "workspace:^"
     },
+    "peerDependencies": {
+        "@surrealdb/sqon": "^0.4.2"
+    },
     "engines": {
         "node": ">=22.19.0"
     },
