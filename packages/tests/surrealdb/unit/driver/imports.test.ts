@@ -181,7 +181,7 @@ export * as Other from "./Other.ts"
         // The normal workspace stays on the exact minimum. A second CI job
         // installs the explicit candidate without changing the manifest or lock.
         expect(effect.version).toBe(
-            process.env.SDK_EFFECT_CANDIDATE === "4.2.1" ? "4.2.1" : "4.1.7",
+            process.env.SDK_EFFECT_CANDIDATE === "4.2.2" ? "4.2.2" : "4.1.7",
         );
         const tagsFor = (specifier: string) => {
             const file = effect.fileOf(specifier);

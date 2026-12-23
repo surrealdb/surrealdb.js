@@ -240,7 +240,7 @@ An opt-in HTTP service enforces a per-query encoded byte limit.
 | --- | --- |
 | 1 | Regenerate the Bun 1.4.5 lock with the hoisted workspace layout. Run `bun ci`, `qc`, all six builds, `qts`, `qts:unbuilt`, `qts:expo` and the CI type project. `validate:versions` now checks matching wrapper releases again. |
 | 2 | `v3:target` checks the positive and negative programs against the built package. |
-| 3 | `v3:imports` and `v3:rules` check the floor. A separate CI job installs Effect 4.2.1 without saving it and repeats the gates. |
+| 3 | `v3:imports` and `v3:rules` check the floor. A separate CI job installs Effect 4.2.2 without saving it and repeats the gates. |
 | 4 | `v3:types` and `v3:types:built` cover all four entries. The SDK build also compares actual and declared runtime values in both directions. See [TRACE.md](TRACE.md). |
 | 5 | `v3:unit`, including the machine properties, startup races, telemetry, wrong connection controls and malformed input. The standalone CBOR limitation is documented in [the client guide](../packages/sdk/README.md#exact-cbor-strings). |
 | 6 | Run `test` on the workflow server matrix and `test:node` and `test:wasm` against their own engines. Review every exclusion against the actual capability. |

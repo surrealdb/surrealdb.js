@@ -33,10 +33,10 @@ jobs:
         run: bun run qc
 
   effect-candidate:
-    name: Effect compatibility (4.2.1)
+    name: Effect compatibility (4.2.2)
     runs-on: ubuntu-latest
     env:
-      SDK_EFFECT_CANDIDATE: "4.2.1"
+      SDK_EFFECT_CANDIDATE: "4.2.2"
     steps:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
