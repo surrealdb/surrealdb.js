@@ -397,17 +397,17 @@ describe("a call against the server", () => {
         },
     );
 
-    test("run checks its arguments before sending, and its answer by the schema of returns", async () => {
+    test("run checks its arguments before sending by its encoder, and its answer by its decoder", async () => {
         await using db = await connected();
         await db.query("DEFINE FUNCTION fn::twice($n: number) { RETURN $n * 2; }");
         const numbers = Schema.toStandardSchemaV1(Schema.Tuple([Schema.Number]));
         const number = Schema.toStandardSchemaV1(Schema.Number);
-        expect(await db.run("fn::twice", [2]).args(numbers).returns(number)).toBe(4);
-        expect(await reason(db.run("fn::twice", ["a"]).args(numbers))).toBeInstanceOf(
+        expect(await db.run("fn::twice", [2], { encoder: numbers, decoder: number })).toBe(4);
+        expect(await reason(db.run("fn::twice", ["a"], { encoder: numbers }))).toBeInstanceOf(
             SurrealEncodeError,
         );
         const text = Schema.toStandardSchemaV1(Schema.String);
-        expect(await reason(db.run("fn::twice", [2]).returns(text))).toBeInstanceOf(
+        expect(await reason(db.run("fn::twice", [2], { decoder: text }))).toBeInstanceOf(
             SurrealDecodeError,
         );
     });

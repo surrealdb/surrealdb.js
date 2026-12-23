@@ -371,7 +371,7 @@ describe("NodeEngine.layer under the Promise client", () => {
                     database: "main",
                 });
             const first = await connect();
-            await first.create(new RecordId("kept", 1)).content({ name: "a" });
+            await first.create(new RecordId("kept", 1), { content: { name: "a" } });
             await first.close();
             await using second = await connect();
             const [names] = await second.query("SELECT VALUE name FROM kept");
@@ -390,7 +390,7 @@ describe("NodeEngine.layer under the Promise client", () => {
         await db.query("DEFINE TABLE seen SCHEMALESS");
         await using live = await db.live(new Table("seen"));
         await db.withTransaction(async (tx) => {
-            await tx.create(new RecordId("seen", 1)).content({ by: "tx" });
+            await tx.create(new RecordId("seen", 1), { content: { by: "tx" } });
         });
         for await (const event of live) {
             expect(event).toMatchObject({ action: "CREATE", value: { by: "tx" } });

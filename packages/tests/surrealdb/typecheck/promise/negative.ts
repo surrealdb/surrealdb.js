@@ -151,7 +151,7 @@ db.query("RETURN $name", { name: "a" });
 db.query("RETURN $timeout", { timeout: 1 });
 db.query("RETURN 1", loose);
 db.query("RETURN $a", { a: 1 }, { signal: AbortSignal.abort() });
-db.create<Named>(new RecordId("person", 1)).content({ name: "a", age: 1 });
+db.create<Named>(new RecordId("person", 1), { content: { name: "a", age: 1 } });
 // @ts-expect-error `insert` names its table or takes records, and a table is not a record
 db.insert(person);
 // @ts-expect-error a record `insert` puts in no table must name its own id
@@ -159,9 +159,9 @@ db.insert({ name: "a" });
 // @ts-expect-error typed data whose field is of another type than its type's
 db.insert<Named>(person, { name: 1 });
 // @ts-expect-error the content of a typed create whose field is of another type than its type's
-db.create<Named>(new RecordId("person", 1)).content({ name: 1 });
+db.create<Named>(new RecordId("person", 1), { content: { name: 1 } });
 // @ts-expect-error the merge of a typed update whose field is of another type than its type's
-db.update<Named>(new RecordId("person", 1)).merge({ name: 1 });
+db.update<Named>(new RecordId("person", 1), { merge: { name: 1 } });
 // @ts-expect-error bindings are an object of names
 db.query("RETURN 1", "not bindings");
 // @ts-expect-error an option `insert` does not have
@@ -186,15 +186,14 @@ export const relateUniqueIsData = () =>
 // ---- `run`: 2.2.2's version as the argument after the name, and its checks of the answer.
 
 db.run("ml::model", "1.0.0", [1]);
-db.run("fn::sum", [1, 2]).returns(Schema.toStandardSchemaV1(Person));
-// @ts-expect-error `returns` takes a Standard Schema, as 2.2.2's did: the option `decoder` takes the others
-db.run("fn::sum", [1, 2]).returns(Person);
+db.run("fn::sum", [1, 2], { decoder: Schema.toStandardSchemaV1(Person) });
+db.run("fn::sum", [1, 2], { encoder: Schema.toStandardSchemaV1(Schema.Tuple([Schema.Number])) });
 // @ts-expect-error a version is text
 db.run("ml::model", 1, [1]);
-// @ts-expect-error a call with a decoder has no `returns`: the decoder checks the answer
-db.run("fn::sum", [1, 2], { decoder: Person }).returns(Schema.toStandardSchemaV1(Person));
-// @ts-expect-error after `json` the answer is JSON values, which a schema would type wrongly
-db.run("fn::sum", [1, 2]).json().returns(Schema.toStandardSchemaV1(Person));
+// @ts-expect-error an encoder gives the arguments, and so is a schema of a list
+db.run("fn::sum", [1, 2], { encoder: Schema.toStandardSchemaV1(Schema.Number) });
+// @ts-expect-error `returns` and `args` are 2.2.2's names: the options are `decoder` and `encoder`
+db.run("fn::sum", [1, 2], { returns: Schema.toStandardSchemaV1(Person) });
 // @ts-expect-error a version is given once, as the argument or as the option
 db.run("ml::model", "1.0.0", [1], { functionVersion: "1.0.0" });
 
@@ -238,5 +237,5 @@ export const awaitedFirst = async (): Promise<BoundQuery> =>
 export const spread = (strings: TemplateStringsArray): BoundQuery => surql(strings, ...values);
 // @ts-expect-error a Promise is awaited before it is a binding of surql
 surql`SELECT * FROM person WHERE id = ${db.select(person)}`;
-// @ts-expect-error a builder is a Promise too
-surql`SELECT * FROM person WHERE id = ${db.select(person).limit(1)}`;
+// @ts-expect-error a call given options is a Promise too
+surql`SELECT * FROM person WHERE id = ${db.select(person, { limit: 1 })}`;

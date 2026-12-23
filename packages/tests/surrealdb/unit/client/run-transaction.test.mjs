@@ -181,16 +181,16 @@ test("a transaction's run refuses a version its function does not take, and writ
     }
 });
 
-test("run's args schema that gives a value that is not a list is refused before sending", async () => {
+test("run's encoder that gives a value that is not a list is refused before sending", async () => {
     const db = await SurrealClient.connect(client());
     try {
         const single = {
             "~standard": { version: 1, vendor: "test", validate: () => ({ value: 1 }) },
         };
-        const session = await rejected(db.run("fn::write", [1]).args(single));
+        const session = await rejected(db.run("fn::write", [1], { encoder: single }));
         let inTransaction;
         await db.withTransaction(async (tx) => {
-            inTransaction = await rejected(tx.run("fn::write", [1]).args(single));
+            inTransaction = await rejected(tx.run("fn::write", [1], { encoder: single }));
         });
         for (const failure of [session, inTransaction]) {
             assert.ok(failure instanceof SurrealEncodeError);

@@ -118,25 +118,25 @@ export async function main() {
     // @ts-expect-error a record is written by one of content, merge, replace or patch, not two
     await db.update(stringId, { merge: { age: 31 }, content: { name: "Tobie", age: 31 } });
 
-    // ---- Builders: 2.x's chains, sent when awaited. Each method is an option of the call.
-    const page = await db
-        .select(table, { decoder: Schema.Array(Person) })
-        .fields("name", "age")
-        .where(surql`age > ${25}`)
-        .start(10)
-        .limit(10)
-        .timeout(new Duration("5s"));
-    const merged = await db
-        .update(stringId, { decoder: Person })
-        .merge({ age: 31 })
-        .output("after");
-    const [second] = await db.query("RETURN 1; RETURN 2").collect(1);
-    const chained: Types.Equals<
+    // ---- 2.x's chain methods are the options of the call, which is sent when it is made.
+    const page = await db.select(table, {
+        decoder: Schema.Array(Person),
+        fields: ["name", "age"],
+        where: surql`age > ${25}`,
+        start: 10,
+        limit: 10,
+        serverTimeout: new Duration("5s"),
+    });
+    const merged = await db.update(stringId, {
+        decoder: Person,
+        merge: { age: 31 },
+        output: "after",
+    });
+    const [, second] = await db.query("RETURN 1; RETURN 2");
+    const optioned: Types.Equals<
         [typeof page, typeof merged, typeof second],
         [ReadonlyArray<Person>, Person, unknown]
     > = true;
-    // @ts-expect-error a record is written by one of content, merge, replace or patch, not two
-    await db.update(stringId).merge({ age: 31 }).content({ name: "Tobie", age: 31 });
 
     // ---- Queries: the bindings after the text, as 2.x took them, then the options, the decoder
     // among them; the answer is one per statement.
@@ -236,7 +236,7 @@ export async function main() {
         if (!(thrown instanceof SurrealNotFoundError)) throw thrown;
     }
 
-    return [decodedCrud, decodedQuery, chained, transactionAnswers] as const;
+    return [decodedCrud, decodedQuery, optioned, transactionAnswers] as const;
 }
 
 // ---- Typed tables: the types of `Table`, `RecordId` and `RecordIdRange` are 2.x's.

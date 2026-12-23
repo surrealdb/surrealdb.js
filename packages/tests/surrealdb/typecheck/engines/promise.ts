@@ -37,7 +37,7 @@ const failures: Equals<Failures<typeof connecting>, SurrealConnectError | Startu
 
 export const node = async (): Promise<void> => {
     await using db = await connecting;
-    await db.create(new RecordId("person", 1)).content({ name: "a" });
+    await db.create(new RecordId("person", 1), { content: { name: "a" } });
     await db.query("RETURN 1");
     await db.live(new RecordId("person", 1));
     await db.withTransaction(async (tx) => tx.query("RETURN 1"));

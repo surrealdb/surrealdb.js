@@ -108,7 +108,7 @@ export async function main() {
         { name: "Tobie" },
     );
     void count;
-    for await (const row of db.query("SELECT * FROM person").rows<Person>()) {
+    for await (const row of db.queryRows<Person>("SELECT * FROM person")) {
         row.name;
     }
 

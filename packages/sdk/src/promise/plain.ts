@@ -353,8 +353,9 @@ export interface PromiseTransactionOptions {
 
 /**
  * Makes a `BoundQuery` of an expression, as the core's `expr` does, and gives it at once, as
- * 2.2.2's `expr` did: `surql` splices it into a query whole, and a builder's `where` takes it. An
+ * 2.2.2's `expr` did: `surql` splices it into a query whole, and the option `where` takes it. An
  * expression that cannot be written throws `SurrealExpressionError`, before anything is sent. The
+ * option `where` also takes the expression itself, and writes it when the call is made. The
  * `surrealdb` package exports it as `expr`.
  *
  * ```ts

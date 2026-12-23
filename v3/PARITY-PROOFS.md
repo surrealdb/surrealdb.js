@@ -120,21 +120,40 @@ retain their earlier evidence. The [session tests](../packages/tests/surrealdb/u
 also cover cancellation before reconnect and cleanup of an attachment
 answered after cancellation.
 
-## Promise facade builders
+## Promise facade calls
 
-The facade's builders complete 22 rows that were removals: `json` and
-`signal` of the nine builders, `then`, `catch` and `finally` of
-`DispatchedPromise`, and its `Symbol.toStringTag`. Their 34 witnesses, 22
-runtime and 12 type, cover six controlled changes to
-`packages/sdk/src/promise/builder.ts` and `packages/sdk/src/promise/types.ts`:
-`json` left unset, the `json` type left as the answer's own, `signal`
-dropped, the call started again on each `then`, a builder typed as no
-Promise, and a tag of its own. Each cited check passed, failed at the
-recorded assertion or diagnostic under its change, and passed again after
-the original bytes were restored, which their digests confirm. The changes
-were made in the working tree, not a disposable export. The nine `json`
-rows and the nine `signal` rows each share one change, because every
-builder inherits the one method.
+The facade's calls take 2.2.2's chain methods as their options and return a
+native `Promise`, sent when the call is made. Twelve witnesses cover four
+controlled changes, each made in the working tree. Each cited check passed,
+failed at the recorded assertion or diagnostic under its change, and passed
+again after the original bytes were restored, which their digests confirm.
+
+- `signal` of the nine 2.2.2 builders that had it: `part` in
+  `packages/sdk/src/promise/client.ts` keeps no signal, which fails "signal
+  abandons the call with the signal's reason" in `unit/promise/calls.test.ts`
+  at its assertion of the signal's reason. The nine rows share the one
+  change, because every call passes its options through `part`.
+- `RunPromise#args`, at run time: `checkedArguments` in `client.ts` sends the
+  arguments without asking the schema, which fails "run's encoder sends what
+  the schema gives, and refuses before sending" at its `SurrealEncodeError`
+  assertion. In the types: `RunEncoder` in `packages/sdk/src/promise/types.ts`
+  takes a schema of any value, which fails the `@ts-expect-error` of
+  `typecheck/promise/calls.ts` for an encoder of one number with TS2578.
+- `typecheck/check.ts`, the ported type checks: `signal` left out of the
+  facade's `CallOptions` in `packages/sdk/src/promise/run.ts`, which refuses
+  the query of its cancellation section with TS2769.
+
+The `json` rows of the nine builders and the `then`, `catch`, `finally` and
+`Symbol.toStringTag` rows of `DispatchedPromise` are removals and have no
+witness: 2.2.2's JSON form is `jsonify` of the answer, and a facade call is a
+native `Promise`.
+
+Seven indexed files changed with these calls: `promise/client.ts`,
+`promise/run.ts`, `promise/types.ts`, `typecheck/check.ts`,
+`unit/engines/node.test.ts`, and the two tests of the facade's calls,
+`unit/promise/calls.test.ts` and `typecheck/promise/calls.ts`. Their digests
+were updated. The six other entries that cite them, five runtime and one
+type, keep their earlier evidence; those controls were not repeated.
 
 Four indexed files changed with the builders and the `surql` guard:
 `BoundQuery.ts`, `index.ts`, `promise/client.ts` and `typecheck/check.ts`.
@@ -146,7 +165,7 @@ earlier evidence; those controls were not repeated.
 The facade's own forms of 2.2.2 complete two rows that were removals:
 `RecordResult`, the answer of a call given its record type, and `Values`,
 the fields that positional data takes. Each has one type witness in
-`typecheck/promise/builder.ts`, for one controlled change to
+`typecheck/promise/calls.ts`, for one controlled change to
 `packages/sdk/src/promise/types.ts`: `RecordResult` left without the `id` it
 adds, which fails at the `givenFields` assertion with TS2344, and `Values`
 made the whole record type, which refuses the partial record of
@@ -164,17 +183,8 @@ and each was found again by the unchanged text of its line.
 
 ## The facade's data, `insert` without a table and `run`
 
-`RunPromise#args` was a removal and is complete with the facade's
-`args(schema)`. It has two controls. The runtime control makes
-`checkedArguments` in `packages/sdk/src/promise/client.ts` send the
-arguments without asking the schema, which fails "run's args sends what
-the schema gives, and refuses before sending" in
-`unit/promise/builder.test.ts` at its `SurrealEncodeError` assertion. The
-type control makes `args` in `packages/sdk/src/promise/types.ts` leave the
-builder's chain as it was, so that a second `args` compiles, which fails
-the `@ts-expect-error` of `typecheck/promise/builder.ts` with TS2578. Each
-check passed, failed at that assertion under its change, and passed again
-after the original bytes were restored, which their digests confirm.
+`RunPromise#args` was a removal and is complete with the facade's option
+`encoder`; its witnesses are those of [Promise facade calls](#promise-facade-calls).
 
 Seventeen indexed files changed with these forms: four modules of the
 core, three of the facade, and ten tests. Their digests were updated. The

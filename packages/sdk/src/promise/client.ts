@@ -13,18 +13,18 @@
 
 import {
     Auth,
-    type BoundQuery,
+    BoundQuery,
     type Capability,
     type Connection,
     type Tokens as CoreTokens,
     type Transport as CoreTransport,
     type Database,
     type ExportOptions,
+    type ExprLike,
     type HttpConfig,
     type HttpUrl,
     type ImportInput,
     type ImportOptions,
-    jsonify,
     type LayerConfig,
     type LiveHandle,
     type MlExportOptions,
@@ -55,19 +55,6 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scope from "effect/Scope";
 import type * as StandardSchema from "effect/StandardSchema";
 import * as Stream from "effect/Stream";
-import {
-    type Builder,
-    type Chained,
-    CreateBuilder,
-    InsertBuilder,
-    QueryBuilder,
-    RunBuilder,
-    SelectBuilder,
-    type Start,
-    UpdateBuilder,
-    unchained,
-    WriteBuilder,
-} from "./builder.ts";
 import { ended, iterate, Loop, type SurrealIterable } from "./iterate.ts";
 import {
     type AccessTokenInput,
@@ -306,9 +293,10 @@ const optionsOf = (value: unknown): (CallOptions & object) | undefined =>
     typeof value === "object" && value !== null ? value : undefined;
 
 /**
- * `run`'s arguments checked by the schema its chain gave, before anything is sent: what the
- * schema gives is what is sent, and arguments it refuses fail the call with `SurrealEncodeError`.
- * A schema whose validation throws is a defect of the schema, as a decoder's is.
+ * `run`'s arguments checked by the schema its option `encoder` gave, before anything is sent: what
+ * the schema gives is what is sent, and arguments it refuses fail the call with
+ * `SurrealEncodeError`. A schema whose validation throws is a defect of the schema, as a
+ * decoder's is.
  */
 const checkedArguments = (
     schema: StandardSchema.StandardSchemaV1<unknown, unknown> | undefined,
@@ -332,14 +320,31 @@ const checkedArguments = (
                   ),
           );
 
-/** The options a builder's chain laid over those its call was given. */
-const withChain = (
-    options: (CallOptions & object) | undefined,
-    chained: Chained,
-): (CallOptions & object) | undefined =>
-    Reflect.ownKeys(chained.options).length === 0
-        ? options
-        : overlay(options ?? {}, chained.options);
+/**
+ * The call `send` makes from the options, with their condition as the core takes it. A
+ * `BoundQuery` given as `where` is sent as it is. An expression is written first, as `expr`
+ * writes it, so one that cannot be written fails the call with `SurrealExpressionError` and
+ * nothing is sent. `undefined`, `null` and `false` are no condition (2.2.2's `where`): the core
+ * is sent options without the key.
+ */
+const conditioned = (
+    rest: object | undefined,
+    send: (rest: object | undefined) => AnyEffect,
+): AnyEffect => {
+    if (rest === undefined || !Reflect.has(rest, "where")) {
+        return Effect.suspend(() => send(rest));
+    }
+    const where: unknown = Reflect.get(rest, "where");
+    if (where instanceof BoundQuery) {
+        return Effect.suspend(() => send(rest));
+    }
+    if (where === undefined || where === null || where === false) {
+        return Effect.suspend(() => send(overlay(rest, { where: undefined })));
+    }
+    // type assertion: a `where` that is no query and not nothing is an expression, as the facade's types say; anything else fails to be written
+    const expression = where as ExprLike;
+    return Effect.flatMap(written(expression), (bound) => send(overlay(rest, { where: bound })));
+};
 
 /** The facade's tokens for what a sign-in or a refresh answered: the core's tokens. */
 const givenTokens = (tokens: unknown): Tokens => tokensFrom(tokens as CoreTokens); // type assertion: `signin`, `signup` and `refresh` answer with the core's `Tokens`
@@ -384,51 +389,24 @@ class QueryableFacade {
         options?: CallOptions & object,
         answer: (value: unknown) => unknown = (value) => value,
     ): SurrealPromise<unknown, SurrealError> {
-        const { call: own, rest } = part(options);
         const target = this.target;
-        return this.runner.run(
-            provided(
-                Effect.map(
-                    Effect.suspend(() => call<AnyEffect>(target, name, positional, rest)),
-                    answer,
-                ),
-            ),
-            own,
+        return this.by(
+            (rest) => Effect.map(call<AnyEffect>(target, name, positional, rest), answer),
+            options,
         );
     }
 
     /**
-     * Starts one operation with what a builder's chain added: its options laid over the caller's,
-     * a condition written from its expression before anything is sent, and the answer made of
-     * JSON values when it asked for them.
+     * Runs the call `send` makes from the options, with their condition written first
+     * (`conditioned`). The call starts here, when the method is called: awaiting the Promise
+     * does not send it again.
      */
-    protected chained(
-        name: string,
-        positional: ReadonlyArray<unknown>,
+    protected by(
+        send: (rest: object | undefined) => AnyEffect,
         options?: CallOptions & object,
-    ): Start {
-        const target = this.target;
-        return this.chainedBy((rest) => call<AnyEffect>(target, name, positional, rest), options);
-    }
-
-    /** As `chained`, with the call made by `send` from the options and what the chain added. */
-    protected chainedBy(
-        send: (rest: object | undefined, chained: Chained) => AnyEffect,
-        options?: CallOptions & object,
-    ): Start {
-        const runner = this.runner;
-        return (chained: Chained) => {
-            const { call: own, rest } = part(withChain(options, chained));
-            const sent = (where?: BoundQuery) =>
-                send(where === undefined ? rest : overlay(rest ?? {}, { where }), chained);
-            const answered = chained.expression
-                ? Effect.flatMap(written(chained.expression), sent)
-                : Effect.suspend(() => sent());
-            return runner.run(
-                provided(chained.json ? Effect.map(answered, jsonify) : answered),
-                own,
-            );
-        };
+    ): SurrealPromise<unknown, SurrealError> {
+        const { call: own, rest } = part(options);
+        return this.runner.run(provided(conditioned(rest, send)), own);
     }
 
     /** Opens one operation that answers with a Stream. */
@@ -452,20 +430,8 @@ class QueryableFacade {
         options?: CallOptions,
     ): SurrealPromise<unknown, SurrealError> => this.one("execute", [statement, ...args], options);
 
-    readonly query = (
-        query: unknown,
-        bindings?: unknown,
-        third?: CallOptions & object,
-    ): Builder => {
-        const options = withData(third, "bindings", bindings);
-        const results = this.chained("query", [query], options);
-        const answers = this.chained("queryAnswers", [query], options);
-        return new QueryBuilder(
-            (chained) => (chained.answers ? answers(chained) : results(chained)),
-            unchained,
-            (name, chained) => this.many(name, [query], withChain(options, chained)),
-        );
-    };
+    readonly query = (query: unknown, bindings?: unknown, third?: CallOptions & object) =>
+        this.one("query", [query], withData(third, "bindings", bindings));
     readonly queryRows = (query: unknown, options?: CallOptions & object) =>
         this.many("queryRows", [query], options);
     readonly gql = (query: unknown, bindings?: unknown, third?: CallOptions & object) =>
@@ -482,62 +448,57 @@ class QueryableFacade {
     readonly queryStatements = (query: unknown, options?: CallOptions & object) =>
         this.many("queryStatements", [query], options);
     readonly auth = (options?: CallOptions & object) => this.one("auth", [], options);
-    readonly select = (what: unknown, options?: CallOptions & object): Builder =>
-        new SelectBuilder(this.chained("select", [what], options), unchained);
-    readonly create = (what: unknown, options?: CallOptions & object): Builder =>
-        new CreateBuilder(this.chained("create", [what], options), unchained);
-    readonly upsert = (what: unknown, options?: CallOptions & object): Builder =>
-        new UpdateBuilder(this.chained("upsert", [what], options), unchained);
-    readonly update = (what: unknown, options?: CallOptions & object): Builder =>
-        new UpdateBuilder(this.chained("update", [what], options), unchained);
+    readonly select = (what: unknown, options?: CallOptions & object) =>
+        this.one("select", [what], options);
+    readonly create = (what: unknown, options?: CallOptions & object) =>
+        this.one("create", [what], options);
+    readonly upsert = (what: unknown, options?: CallOptions & object) =>
+        this.one("upsert", [what], options);
+    readonly update = (what: unknown, options?: CallOptions & object) =>
+        this.one("update", [what], options);
     /** `insert(table, data, options)`, or `insert(data, options)` without a table. */
-    readonly insert = (first: unknown, second?: unknown, third?: CallOptions & object): Builder =>
-        new InsertBuilder(
-            first instanceof Table
-                ? this.chained("insert", [first], overlay(third ?? {}, { content: second ?? [] }))
-                : this.chained("insert", [], overlay(optionsOf(second) ?? {}, { content: first })),
-            unchained,
-        );
-    readonly delete = (what: unknown, options?: CallOptions & object): Builder =>
-        new WriteBuilder(this.chained("delete", [what], options), unchained);
+    readonly insert = (first: unknown, second?: unknown, third?: CallOptions & object) =>
+        first instanceof Table
+            ? this.one("insert", [first], overlay(third ?? {}, { content: second ?? [] }))
+            : this.one("insert", [], overlay(optionsOf(second) ?? {}, { content: first }));
+    readonly delete = (what: unknown, options?: CallOptions & object) =>
+        this.one("delete", [what], options);
     readonly relate = (
         from: unknown,
         edge: unknown,
         to: unknown,
         fourth?: unknown,
         fifth?: CallOptions & object,
-    ): Builder =>
-        new WriteBuilder(
-            this.chained("relate", [from, edge, to], withData(fifth, "content", fourth)),
-            unchained,
-        );
+    ) => this.one("relate", [from, edge, to], withData(fifth, "content", fourth));
     /**
      * `run(name, args, options)`, or 2.2.2's `run(name, version, args, options)`, whose version is
      * the option `functionVersion`. A session's core sends the server's `run`, a transaction's a
-     * statement. The arguments are checked by the chain's schema first, when it gave one.
+     * statement. The option `encoder` checks the arguments first, when it is given; the core is not
+     * given it.
      */
-    readonly run = (name: string, second?: unknown, third?: unknown, fourth?: unknown): Builder => {
+    readonly run = (name: string, second?: unknown, third?: unknown, fourth?: unknown) => {
         const versioned = typeof second === "string";
         const args = versioned ? third : second;
         const given = optionsOf(versioned ? fourth : third);
-        const options = versioned ? overlay(given ?? {}, { functionVersion: second }) : given;
+        const encoder = given === undefined ? undefined : Reflect.get(given, "encoder");
+        const unencoded = given === undefined ? undefined : overlay(given, { encoder: undefined });
+        const options = versioned
+            ? overlay(unencoded ?? {}, { functionVersion: second })
+            : unencoded;
         const target = this.target;
-        return new RunBuilder(
-            this.chainedBy(
-                (rest, chained) =>
-                    Effect.flatMap(checkedArguments(chained.arguments, args), (checked) =>
-                        call<AnyEffect>(
-                            target,
-                            "run",
-                            rest === undefined && checked === undefined
-                                ? [name]
-                                : [name, checked === undefined ? [] : checked],
-                            rest,
-                        ),
+        return this.by(
+            (rest) =>
+                Effect.flatMap(checkedArguments(encoder, args), (checked) =>
+                    call<AnyEffect>(
+                        target,
+                        "run",
+                        rest === undefined && checked === undefined
+                            ? [name]
+                            : [name, checked === undefined ? [] : checked],
+                        rest,
                     ),
-                options,
-            ),
-            unchained,
+                ),
+            options,
         );
     };
     readonly api = (options?: object) =>

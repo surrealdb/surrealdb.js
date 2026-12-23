@@ -47,8 +47,8 @@ export interface CallOptions {
      */
     readonly timeout?: Duration.Input | undefined;
     /**
-     * Replaces the client's `requestTimeout` for this call, as 2.2.2's `requestTimeout()` of a
-     * builder did: a longer limit, or `"none"` to wait without one. It is the core's
+     * Replaces the client's `requestTimeout` for this call, as 2.2.2's `requestTimeout()` did: a
+     * longer limit, or `"none"` to wait without one, which 2.2.2 wrote as `0`. It is the core's
      * `Surreal.withRequestTimeout`, so a call that runs out of it fails with
      * `SurrealTimeoutError` and says whether it was sent. `timeout` still shortens.
      */
