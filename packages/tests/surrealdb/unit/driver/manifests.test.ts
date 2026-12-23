@@ -261,6 +261,69 @@ describe("decision 3: every package installs from git", () => {
     });
 });
 
+describe("the release publishes both client packages", () => {
+    /** A workflow's jobs and steps, parsed, as far as the tests below read them. */
+    interface Steps {
+        readonly jobs: Readonly<
+            Record<
+                string,
+                {
+                    readonly steps: ReadonlyArray<{
+                        readonly run?: string;
+                        readonly "working-directory"?: string;
+                    }>;
+                }
+            >
+        >;
+    }
+    // A workflow is YAML that this repository wrote, so the type assertion only names what the
+    // tests read.
+    const workflow = (name: string) =>
+        Bun.YAML.parse(text(`.github/workflows/${name}.yml`)) as Steps;
+    const runs = (steps: Steps["jobs"][string]["steps"] = []) =>
+        steps.flatMap((step) => (step.run ?? "").split("\n").map((line) => line.trim()));
+    const jsrIn = (steps: Steps["jobs"][string]["steps"] = []) =>
+        steps
+            .filter((step) => (step.run ?? "").startsWith("bunx jsr@"))
+            .map((step) => step["working-directory"]);
+
+    test("the Check workflow checks the versions and dry-runs both packages on npm and JSR", () => {
+        const { jobs } = workflow("check");
+        const lines = Object.values(jobs).flatMap((job) => runs(job.steps));
+        for (const command of [
+            "bun run validate:versions",
+            "bun run deploy:sdk --dry-run",
+            "bun run deploy:surrealdb --dry-run",
+        ]) {
+            expect({ command, found: lines.includes(command) }).toEqual({ command, found: true });
+        }
+        expect(jsrIn(jobs.jsr?.steps)).toEqual(["packages/sdk", "packages/surrealdb"]);
+    });
+
+    test("Publish SDK publishes surrealdb after @surrealdb/effect, on npm and on JSR", () => {
+        const { jobs } = workflow("publish-sdk");
+        const order = (commands: ReadonlyArray<string>, name: string) =>
+            commands.findIndex((line) => line.startsWith(`bun run ${name}`));
+        const dry = runs(jobs["dry-run-publish"]?.steps);
+        expect(order(dry, "deploy:sdk --dry-run")).toBeGreaterThanOrEqual(0);
+        expect(order(dry, "deploy:surrealdb --dry-run")).toBeGreaterThan(
+            order(dry, "deploy:sdk --dry-run"),
+        );
+        const published = runs(jobs.publish?.steps);
+        const surrealdb = order(published, "deploy:surrealdb");
+        expect(order(published, "deploy:sdk")).toBeGreaterThanOrEqual(0);
+        expect(surrealdb).toBeGreaterThan(order(published, "deploy:sdk"));
+        // surrealdb waits until the registry has the client of its own version.
+        expect(
+            published
+                .slice(0, surrealdb)
+                .some((line) => line.includes('npm view "@surrealdb/effect@$version" version')),
+        ).toBe(true);
+        expect(jsrIn(jobs["dry-run-jsr"]?.steps)).toEqual(["packages/sdk", "packages/surrealdb"]);
+        expect(jsrIn(jobs["publish-jsr"]?.steps)).toEqual(["packages/sdk", "packages/surrealdb"]);
+    });
+});
+
 describe("decision 2: the job that runs v3:parity has the history it reads", () => {
     test("its checkout fetches every commit", () => {
         const job = Bun.YAML.parse(text(".github/workflows/check.yml")) as {

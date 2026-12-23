@@ -247,7 +247,7 @@ file	253	packages/tests/surrealdb/unit/client/transaction-batch.test.ts	8651aff1
 file	254	packages/tests/surrealdb/unit/client/transaction-interactive.test.ts	41ec5689caf5a7b0f70b262e1de48d7be697b333c6fca87ed67a032fc3bb7b1d
 file	255	packages/tests/surrealdb/unit/client/transaction-port.test.ts	8b2de37556fc1f994a6871656c9cb3d122cff8d8e75035038ac1b97f7444d7b1
 file	256	packages/tests/surrealdb/unit/client/urls.test.ts	9e17a8cc1b016e0cbca6329b84ae6a555e193a17e31c5c306512ba8e42f5e65c
-file	257	packages/tests/surrealdb/unit/driver/manifests.test.ts	efb37781cf1c42aacee897c17b4db2a08d7c17aa382be4b660c8e244c5a5c189
+file	257	packages/tests/surrealdb/unit/driver/manifests.test.ts	3bcb44ce5466fc79354841421bb565b5c99cc71d5415cc849a8573bee049723e
 file	258	packages/tests/surrealdb/unit/engines/node.test.ts	79dc209a64a7373a9437fc4ccd485a414a15e708012ccc1420e11119b889e271
 file	259	packages/tests/surrealdb/unit/engines/suite.ts	b327be13ca7a443a85702631e02fb38c3539a94806ffb6b2af7aab2854d320d5
 file	260	packages/tests/surrealdb/unit/engines/wasm.test.ts	8916250f0b202d4027d119a0022c4018aa90fedfb0f1b6d1a4dda5addf00bb2a

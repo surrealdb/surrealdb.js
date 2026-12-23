@@ -28,6 +28,7 @@
         "bench": "turbo bench",
         "bench:sqon": "turbo bench --filter=@surrealdb/sqon",
         "deploy:sdk": "turbo deploy --filter @surrealdb/effect --",
+        "deploy:surrealdb": "turbo deploy --filter surrealdb --",
         "deploy:sqon": "turbo deploy --filter @surrealdb/sqon --",
         "deploy:surreal": "turbo deploy --filter '@surrealdb/node' --filter '@surrealdb/wasm' --",
         "validate:versions": "bun run scripts/validate-versions.ts",
