@@ -19,7 +19,8 @@
     "scripts": {
         "build": "bun run build.ts",
         "generate": "bun run generate.ts",
-        "deploy": "bun run ../../scripts/publish.ts"
+        "deploy": "bun run ../../scripts/publish.ts",
+        "prepare": "bun ../../scripts/prepare.ts"
     },
     "devDependencies": {
         "@types/bun": "^1.2.21",

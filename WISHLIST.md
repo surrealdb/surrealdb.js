@@ -1,42 +1,51 @@
-# Wishlist for the next major version
+# How the 3.0 proposal handles the 2.x wishlist
 
-Changes that would be nice to have in the next major release of the `surrealdb` package. Each one
-changes a default, or removes a behaviour, that a 2.x minor release cannot change without breaking
-someone. They are recorded here so they are considered together when the next major is planned.
+The [upstream wishlist](https://github.com/surrealdb/surrealdb.js/blob/4f587c5d6eee7ca05d1d6a156ed3ae98229c7614/WISHLIST.md)
+asks for three safer defaults. This fork already uses all three. The
+[design decisions](v3/DECISIONS.md) describe the proposal for this branch.
 
-Nothing here is decided. Each entry says what to change, why, and what exists in 2.x today.
+## Reconnect without repeating a write
 
-## Do not resend a written call after a reconnect
+In 2.x, set `reconnect.resendPending` to `false` to prevent a reconnect
+from applying a write twice or spending a single-use refresh token again
+([#752](https://github.com/surrealdb/surrealdb.js/issues/752)).
 
-**Change:** make `reconnect.resendPending` default to `false`.
+In 3.0, a WebSocket call written before the socket drops fails with
+`SurrealCallTerminatedError`. Its outcome is unknown. Calls still waiting
+to be written can proceed after session restoration. See
+[the transport tests](packages/tests/surrealdb/unit/transport/fault.test.ts)
+and [the delivery guide](MIGRATING.md#errors).
 
-**Why:** when a WebSocket drops and reconnects, 2.x sends every call that was still waiting for an
-answer again, including calls the server may already have received. A write can be applied twice,
-and a single use refresh token can be spent twice, which then invalidates a healthy session
-([#752](https://github.com/surrealdb/surrealdb.js/issues/752)). Failing such a call with a
-`CallTerminatedError` whose `sent` is `true` lets the caller decide whether it is safe to repeat.
+## Include the connection wait in the request timeout
 
-**Today:** opt in with `connect(url, { reconnect: { resendPending: false } })`. Calls queued while
-disconnected, and never written, are still sent once the connection is back.
+In 2.x, set `requestTimeoutIncludesWait` to `true` to bound the time spent
+waiting for a connection ([#753](https://github.com/surrealdb/surrealdb.js/issues/753)).
 
-## Count the wait for a connection towards `requestTimeout`
+In 3.0, the wait consumes the same deadline as the request. A
+`SurrealTimeoutError` with `sent: false` means the call expired before
+dispatch. [The timeout tests](packages/tests/surrealdb/unit/transport/fault.test.ts)
+cover expiry on both sides of the write.
 
-**Change:** make `requestTimeoutIncludesWait` default to `true`, or fold it into what
-`requestTimeout` means.
+## Bound live notifications
 
-**Why:** a query made while the client is reconnecting waits for as long as reconnecting takes,
-whatever its `requestTimeout`, so the option does not bound what a caller actually waits for
-([#753](https://github.com/surrealdb/surrealdb.js/issues/753)).
+The 2.x setting `.buffer(1024, "error")` corresponds to the 3.0 default.
+A slow reader receives the buffered events before the stream fails with
+`SurrealLiveClosedError` and reason `"overflow"`. For the 2.x
+`"drop-oldest"` policy, pass `buffer: { capacity: 1024, strategy: "sliding" }`.
 
-**Today:** opt in with `connect(url, { requestTimeout, requestTimeoutIncludesWait: true })`.
+A managed query with `restart: true` emits a `GAP` after it registers
+again. Use that event to refresh any data that might have changed during
+the disconnect. A query attached by ID with `liveOf` never restarts.
+See the [buffer tests](packages/tests/surrealdb/unit/client/live-defects.test.ts)
+and [restart tests](packages/tests/surrealdb/unit/client/live-gap.test.ts).
 
-## Bound the notifications a live subscription holds
+## Recognize failures and operations
 
-**Change:** give live subscriptions a default buffer, for example `.buffer(1024, "error")`, instead
-of holding every notification a slow reader has not read.
+The 2.x guards recognize shared symbols across SDK copies. This branch
+uses one core instance for both the Effect and Promise entries.
+`isSurrealError` checks class identity. Narrow by `_tag` to handle a
+specific member of `ServerFailure`. A foreign error or a look-alike
+object cannot establish delivery. See the [guard tests](packages/tests/surrealdb/unit/client/errors.test.ts).
 
-**Why:** a reader which falls behind holds an unbounded queue in memory, and nothing tells it that it
-fell behind. Failing with a `LiveOverflowError` makes the loss visible.
-
-**Today:** opt in per subscription with `db.live(table).buffer(capacity, "error")` or
-`.buffer(capacity, "drop-oldest")`.
+For tracing, read `db.operation.name` on the [operation span](packages/sdk/src/telemetry.ts).
+The 2.x builder's `operation` field has no builder counterpart in 3.0.

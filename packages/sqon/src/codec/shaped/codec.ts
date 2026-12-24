@@ -64,6 +64,7 @@ export interface ShapedCodecOptions extends Omit<CborCodecOptions, "version"> {
 export class ShapedCodec extends CborCodec {
     #threshold: number;
     #nativeDates: boolean;
+    #preserveIntegralFloats: boolean;
     #visitor: ((value: unknown) => unknown) | undefined;
     #visits: boolean;
 
@@ -71,6 +72,7 @@ export class ShapedCodec extends CborCodec {
         super({ ...options, version: 2 });
         this.#threshold = options.blockThreshold ?? BLOCK_THRESHOLD;
         this.#nativeDates = options.useNativeDates === true;
+        this.#preserveIntegralFloats = options.preserveIntegralFloats === true;
         this.#visitor = options.valueDecodeVisitor;
 
         // A visitor is applied by the CBOR encoder as it walks the values. A block writes its
@@ -102,12 +104,15 @@ export class ShapedCodec extends CborCodec {
     rows(block: ShapedBlock, scope: BlockReader): unknown[] {
         return scope.read(block, this.dynamic, {
             nativeDates: this.#nativeDates,
+            preserveIntegralFloats: this.#preserveIntegralFloats,
             visit: this.#visitor,
         });
     }
 
     override encode<T>(data: T): Uint8Array {
-        return super.encode(this.#shapeRows(data));
+        // The rows are shaped inside the guard too: a block refuses what its columns cannot
+        // carry by handing it to the CBOR encoder, and a cycle overflows the walk below
+        return this.guard(data, () => super.encode(this.#shapeRows(data)));
     }
 
     /**
@@ -126,7 +131,9 @@ export class ShapedCodec extends CborCodec {
         if (
             typeof value === "object" &&
             value !== null &&
-            Object.getPrototypeOf(value) === Object.prototype
+            Object.getPrototypeOf(value) === Object.prototype &&
+            // A clone would drop a symbol key: left as it is, the strict wire check refuses it
+            Object.getOwnPropertySymbols(value).length === 0
         ) {
             // Own enumerable keys only, as the CBOR encoder takes, so that the clone carries
             // the fields that encoder would have written and nothing off the prototype chain

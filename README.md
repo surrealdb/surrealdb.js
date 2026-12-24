@@ -7,6 +7,8 @@
 <h1 align="center">SurrealDB JavaScript SDK</h1><br/>
 <p align="center">Connect to remote and embedded SurrealDB instances</p>
 
+> This is 3.0, an Effect-native port of the SDK, built on a contributor's fork. It is a proposal: SurrealDB has not reviewed or released it. See [`MIGRATING.md`](./MIGRATING.md) for the way from 2.x.
+
 <br>
 
 <p align="center">
@@ -53,28 +55,73 @@ View the SDK documentation [here](https://surrealdb.com/docs/sdk/javascript).
 
 ## Packages
 
-This monorepo publishes several npm packages. Most applications only need **`surrealdb`** - install engine or utility packages when your use case requires them.
+The registry links identify the upstream packages. Use the fork refs below to run these examples. Install engine and utility packages only as needed.
 
 | Package | npm | Description | Readme |
 | --- | --- | --- | --- |
 | **`surrealdb`** | [`surrealdb`](https://www.npmjs.com/package/surrealdb) | Official database client - connect, query, live subscriptions, sessions | [Read more](./packages/sdk/README.md) |
+| **`@surrealdb/connection`** | not published on its own | The connection machine the client runs; bundled into `surrealdb` | |
 | **`@surrealdb/sqon`** | [`@surrealdb/sqon`](https://www.npmjs.com/package/@surrealdb/sqon) | Value types, CBOR/JSON codecs, and core utilities (re-exported by `surrealdb`) | [Read more](./packages/sqon/README.md) |
 | **`@surrealdb/wasm`** | [`@surrealdb/wasm`](https://www.npmjs.com/package/@surrealdb/wasm) | Embedded SurrealDB engine for browsers (`mem://`, `indxdb://`) | [Read more](./packages/wasm/README.md) |
 | **`@surrealdb/node`** | [`@surrealdb/node`](https://www.npmjs.com/package/@surrealdb/node) | Embedded SurrealDB engine for Node.js, Bun, and Deno | [Read more](./packages/node/README.md) |
 | **`@surrealdb/memory`** | [`@surrealdb/memory`](https://www.npmjs.com/package/@surrealdb/memory) | Typed HTTP client for the Agent Memory API | [Read more](./packages/memory/README.md) |
 
+### Building the source
+
+Use Bun 1.4.5 for this workspace. The version 3 lockfile pins the matcher
+used by Expo fingerprinting. The override belongs to the demo build.
+The built client keeps its original runtime dependencies. The
+[mapper fixture](packages/tests/surrealdb/mapper) checks statements
+from SurrealKit rc.11.
+
 ### Quick start
 
+This fork distributes the alpha as a Git package. Install one copy of
+the SDK and its peers. For the alpha.15 release, use the built package.
+
 ```sh
-bun add surrealdb
+bun add surrealdb@github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15 effect@4.1.7 typescript@7.0.2
 ```
+
+For pnpm or Bun, the package.json dependency for `surrealdb` is
+`"github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15"`. The
+`v3-effect-alpha.15` tag instead holds the entire source workspace.
+Reusing a Promise `queryRows` iterable starts another query. Keep the
+first result if you need to inspect it twice. For authentication
+failures, `serverError` on a mapped `SurrealAuthenticationError` gives
+access to the original typed refusal when present.
+
+The client has two ways in, which run the same client.
+
+**The Effect API** (`surrealdb`): every operation returns an `Effect` or a `Stream`, and the client is a service you get by providing a layer.
 
 ```ts
+import * as Effect from "effect/Effect";
 import { Surreal } from "surrealdb";
 
-const db = new Surreal();
-await db.connect("wss://my-instance.aws-euw1.surreal.cloud");
+const program = Effect.gen(function* () {
+    const db = yield* Surreal;
+    return yield* db.query("RETURN 1");
+});
+
+await Effect.runPromise(
+    program.pipe(Effect.provide(Surreal.layerWebSocket("wss://my-instance.aws-euw1.surreal.cloud/rpc"))),
+);
 ```
+
+`Surreal.layerConfig` builds the same layer from Effect `Config`: the address, the namespace, the database and a system user, its password read with `Config.Redacted`, the transport chosen by the address's scheme.
+
+**The Promise facade** (`surrealdb/promise`): the same operations as Promises and async iterables. A rejection is the same tagged error the core fails with.
+
+```ts
+import { SurrealClient } from "surrealdb/promise";
+
+const db = await SurrealClient.connect("wss://my-instance.aws-euw1.surreal.cloud/rpc");
+console.log(await db.query("RETURN 1"));
+await db.close();
+```
+
+The package has four entries: `surrealdb`, `surrealdb/schema` (Effect Schema decoders), `surrealdb/promise` and `surrealdb/testing` (a test transport).
 
 For installation options, connection setup, query examples, live queries, embedded engines, and TypeScript notes, see the [**`surrealdb` package readme**](./packages/sdk/README.md).
 
@@ -86,8 +133,9 @@ For installation options, connection setup, query examples, live queries, embedd
 // package.json
 {
     "dependencies": {
-        "surrealdb": "^2.2.2",
-        "@surrealdb/node": "^3.2.0",
+        "surrealdb": "github:benpsnyder/surrealdb.js#surrealdb-3.0.0-alpha.15",
+        "effect": "4.1.7",
+        "@surrealdb/node": "github:benpsnyder/surrealdb.js#surrealdb-node-4.2.0",
         // Pin exactly for reproducible builds, or use a range to follow new releases
         "@surrealdb/node-native": "4.0.0"
     }
@@ -183,9 +231,13 @@ VS Code's built-in language service uses the legacy workspace SDK. Run `bun run 
 
 ### Run tests
 
-`bun run test` - WebSocket protocol
+`bun run test` - the 3.0 integration suite against a local `surreal` binary, over WebSocket, HTTP and both embedded engines
 
-`SURREAL_DEFAULT_PROTOCOL=http bun test` - HTTP protocol
+`bun run test:node`, `bun run test:wasm` - the tests of each embedded engine's layer, against the built engine, with no server
+
+`bun run v3:unit` - the tests that need no server
+
+`bun run test:conformance` - SurrealDB's protocol conformance scenarios
 
 ### PRs
 
@@ -200,11 +252,13 @@ For local development the [Bun extension](https://marketplace.visualstudio.com/i
 - `./biome.json` - code quality settings
 - `./scripts` - build and publish scripts
 - `./packages/sdk` - JavaScript SDK (`surrealdb` on npm)
+- `./packages/connection` - the connection machine the SDK bundles
 - `./packages/sqon` - SQON value types and codecs
 - `./packages/node` - embedded Node.js engine
 - `./packages/wasm` - embedded WebAssembly engine
 - `./packages/memory` - Agent Memory HTTP client
 - `./packages/tests` - test suite (`surrealdb/` for the SDK, `memory/` for Agent Memory)
+- `./v3` - the design of 3.0: its decisions, shape, and ledgers
 - `./demo/wasm` - WebAssembly demo
 - `./demo/node` - Node.js demo
 - `./demo/expo` - Expo / React Native demo

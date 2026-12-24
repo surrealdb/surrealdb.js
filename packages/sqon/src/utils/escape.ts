@@ -1,9 +1,8 @@
-import { isValidIdPart } from "../internal/validation.ts";
+import { InvalidRecordIdError } from "../errors.ts";
+import { isRecordIdNumber, isValidIdPart } from "../internal/validation.ts";
 import { Range, type RecordIdValue, Uuid } from "../value/index.ts";
 import type { Bound } from "./range.ts";
-import { toSurrealqlString } from "./to-surql-string.ts";
-
-const MAX_i64 = 9223372036854775807n;
+import { keyComponent, toSurrealqlString } from "./to-surql-string.ts";
 
 /**
  * Set of reserved keywords in SurrealQL that cannot be used as bare identifiers.
@@ -101,16 +100,65 @@ export function escapeIdent(str: string): string {
 }
 
 /**
+ * Surround an ident with delimiters, escaping the backslashes and delimiters inside it.
+ *
+ * Every supported SurrealDB version reads `\\` and `` \` `` inside a backtick ident, but
+ * escapes inside `⟨⟩` differ: 2.1.0 to 2.1.3 read none, later 2.x versions read `\⟩`, and
+ * 3.x rejects `\⟩`. An ident containing `\` or `⟩` is therefore surrounded with backticks.
+ *
+ * @param str - The ident to surround
+ * @returns Surrounded ident
+ */
+function delimitIdent(str: string): string {
+    if (!str.includes("\\") && !str.includes("⟩")) {
+        return `⟨${str}⟩`;
+    }
+
+    return `\`${str.replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\``;
+}
+
+/**
+ * Write a number as a record id key: an integer of `i64`, in digits, as the server reads it.
+ *
+ * No other number has a key's text. The server reads digits past `i64` as a string key, so they
+ * would name a different record, and it refuses a fraction, `NaN` and the infinities; a number
+ * of 1e21 or more would be written in exponent form, which it reads as an expression.
+ *
+ * @param num - The number to write
+ * @returns The number's digits
+ * @throws {InvalidRecordIdError} When the number is not an integer of `i64`
+ */
+export function escapeNumber(num: number | bigint): string {
+    if (!isRecordIdNumber(num)) {
+        throw new InvalidRecordIdError(
+            `${num} cannot be a record id key: a number key is an integer from -2^63 to 2^63-1`,
+        );
+    }
+    return BigInt(num).toString();
+}
+
+/**
+ * A key that 2.x servers misread inside `r"…"`: one lower-case `d`, `s`, `u` or `r`, alone or
+ * after a run of digits and underscores that begins with a digit. SurrealDB 2.2.7, 2.3.7 and
+ * 2.7.0 lex the text of `r"t:1d"` with the rest of the query, and take the letter and the closing
+ * quote for the prefix of a datetime, a string, a UUID or a record id: `r"t:d"` and `r"t:1d"` are
+ * refused, and `r"t:1s"` reads as `t:1`. `toSurqlString` writes a record id as `r"…"`, so such a
+ * key stays delimited. Bare, outside a string, every supported version reads it as the string key.
+ */
+const MISREAD_IN_R_STRING = /^(?:[0-9][0-9_]*)?[dsur]$/;
+
+/**
  * Escape a string record id key, the part after the `:`.
  *
  * A key follows the server's `EscapeRidKey` rule, which is looser than the table name rule in
  * {@link escapeIdent}. A key may start with a digit or be a reserved keyword: the server reads
- * `t:8pkgf59qqokxbqjtured`, `t:1e10`, `t:8d` and `t:select` as string keys, and shows them bare.
- * About a quarter of the ids the server generates start with a digit.
+ * `t:8pkgf59qqokxbqjtured`, `t:1e10` and `t:select` as string keys, and shows them bare. About a
+ * quarter of the ids the server generates start with a digit.
  *
  * A key is delimited only when it is empty, has a character outside `[A-Za-z0-9_]`, has only
  * digits and underscores (`123` reads as a number), or is exactly `NaN` or `Infinity` (these read
- * as float constants).
+ * as float constants); and, beyond the server's rule, when it is one of the keys of
+ * {@link MISREAD_IN_R_STRING}, which 2.x servers misread inside `r"…"`.
  *
  * @param str - The key to escape
  * @returns Optionally escaped key
@@ -131,45 +179,18 @@ function escapeRidKey(str: string): string {
         }
     }
 
-    return hasLetter ? str : delimitIdent(str);
+    return hasLetter && !MISREAD_IN_R_STRING.test(str) ? str : delimitIdent(str);
 }
 
 /**
- * Surround an ident with delimiters, escaping the backslashes and delimiters inside it.
- *
- * Every supported SurrealDB version reads `\\` and `` \` `` inside a backtick ident, but
- * escapes inside `⟨⟩` differ: 2.1.0 to 2.1.3 read none, later 2.x versions read `\⟩`, and
- * 3.x rejects `\⟩`. An ident containing `\` or `⟩` is therefore surrounded with backticks.
- *
- * @param str - The ident to surround
- * @returns Surrounded ident
- */
-function delimitIdent(str: string): string {
-    if (!str.includes("\\") && !str.includes("⟩")) {
-        return `⟨${str}⟩`;
-    }
-
-    return `\`${str.replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\``;
-}
-
-/**
- * Escape a number to be used as a valid SurrealQL ident
- *
- * @param num - The number to escape
- * @returns Optionally escaped number
- */
-export function escapeNumber(num: number | bigint): string {
-    return num <= MAX_i64 ? num.toString() : `⟨${num}⟩`;
-}
-
-/**
- * Escape a record id value part
+ * Escape a record id value part, by the server's rule for a record id key
  *
  * A string key follows the server's record id key rule, not the table name rule of
  * {@link escapeIdent}, so `8pkgf59qqokxbqjtured` and `select` stay bare and `_1` is delimited.
  *
  * @param id The record id value part
  * @returns The escaped record id value part
+ * @throws {InvalidRecordIdError} When the part is a number that cannot be a key
  */
 export function escapeIdPart(id: RecordIdValue): string {
     return id instanceof Uuid
@@ -178,7 +199,7 @@ export function escapeIdPart(id: RecordIdValue): string {
           ? escapeRidKey(id)
           : typeof id === "bigint" || typeof id === "number"
             ? escapeNumber(id)
-            : toSurrealqlString(id);
+            : keyComponent(id);
 }
 
 /**

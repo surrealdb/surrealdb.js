@@ -1,9 +1,12 @@
+import { isPlainObject } from "../internal/validation.ts";
+import { checkFloat, floatValue } from "../value/float.ts";
 import {
     BigDecimal,
     DateTime,
     Decimal,
     Duration,
     FileRef,
+    Float,
     Future,
     Geometry,
     Interval,
@@ -26,20 +29,41 @@ import {
  * @returns Stringified SurrealQL representation
  */
 export function toSurqlString(input: unknown): string {
+    return write(input, toSurqlString);
+}
+
+/** The record key parser reads a nested native record as table:key, not as an r-string. */
+export function keyComponent(input: unknown): string {
+    return input instanceof RecordId ? input.toString() : write(input, keyComponent);
+}
+
+function write(input: unknown, component: (value: unknown) => string): string {
     if (typeof input === "string") return `s${JSON.stringify(input)}`;
     if (input === null) return "NULL";
     if (input === undefined) return "NONE";
 
     if (typeof input === "object") {
+        checkFloat(input);
         if (input instanceof Uuid) return `u${JSON.stringify(input.toString())}`;
         if (input instanceof Date || input instanceof DateTime)
             return `d${JSON.stringify(input.toISOString())}`;
-        if (input instanceof RecordId || input instanceof StringRecordId)
-            return `r${JSON.stringify(input.toString())}`;
+        if (input instanceof RecordId) {
+            // A compound key already quotes its values. An enclosing r-string on 2.x
+            // misreads those quotes, so write the native record literal directly.
+            const key = input.id;
+            const text = input.toString();
+            return Array.isArray(key) || isPlainObject(key) ? text : `r${JSON.stringify(text)}`;
+        }
+        if (input instanceof StringRecordId) return `r${JSON.stringify(input.toString())}`;
         if (input instanceof FileRef) return `f${JSON.stringify(input.toString())}`;
 
         if (input instanceof Geometry) return toSurqlString(input.toJSON());
 
+        if (input instanceof Float) {
+            const value = floatValue(input);
+            if (Object.is(value, -0)) return "-0f";
+            return Number.isFinite(value) ? `${value}f` : String(value);
+        }
         if (input instanceof Decimal) return `${input.toJSON()}dec`;
         if (input instanceof BigDecimal) return `${input.toString()}bigdec`;
 
@@ -69,11 +93,12 @@ export function toSurqlString(input: unknown): string {
         }
 
         switch (Object.getPrototypeOf(input)) {
+            case null:
             case Object.prototype: {
                 let output = "{ ";
                 const entries = Object.entries(input as object);
                 for (const [i, [k, v]] of entries.entries()) {
-                    output += `${JSON.stringify(k)}: ${toSurqlString(v)}`;
+                    output += `${JSON.stringify(k)}: ${component(v)}`;
                     if (i < entries.length - 1) output += ", ";
                 }
                 output += " }";
@@ -83,18 +108,18 @@ export function toSurqlString(input: unknown): string {
                 let output = "{ ";
                 const entries = Array.from((input as Map<unknown, unknown>).entries());
                 for (const [i, [k, v]] of entries.entries()) {
-                    output += `${JSON.stringify(k)}: ${toSurqlString(v)}`;
+                    output += `${JSON.stringify(k)}: ${component(v)}`;
                     if (i < entries.length - 1) output += ", ";
                 }
                 output += " }";
                 return output;
             }
             case Array.prototype: {
-                const array = (input as unknown[]).map(toSurqlString);
+                const array = (input as unknown[]).map(component);
                 return `[ ${array.join(", ")} ]`;
             }
             case Set.prototype: {
-                const set = [...(input as [])].map(toSurqlString);
+                const set = [...(input as [])].map(component);
                 return `[ ${set.join(", ")} ]`;
             }
         }

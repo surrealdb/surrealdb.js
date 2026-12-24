@@ -10,6 +10,8 @@ const task = Bun.spawn(
     [
         "bunx",
         "dts-bundle-generator",
+        "--project",
+        "tsconfig.types.json",
         "-o",
         "./dist/sqon.d.ts",
         "./src/index.ts",

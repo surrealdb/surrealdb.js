@@ -1,0 +1,33 @@
+{
+    "name": "@surrealdb/connection",
+    "version": "0.1.0",
+    "type": "module",
+    "license": "Apache-2.0",
+    "description": "One WebSocket connection to SurrealDB as a synchronous state machine.",
+    "homepage": "https://github.com/surrealdb/surrealdb.js",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/surrealdb/surrealdb.js.git"
+    },
+    "scripts": {
+        "build": "bun run build.ts",
+        "prepare": "bun ../../scripts/prepare.ts"
+    },
+    "devDependencies": {
+        "@surrealdb/sqon": "workspace:^"
+    },
+    "engines": {
+        "node": ">=22.19.0"
+    },
+    "types": "./dist/connection.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/connection.d.ts",
+            "default": "./dist/connection.mjs"
+        }
+    },
+    "files": [
+        "dist",
+        "LICENSE"
+    ]
+}

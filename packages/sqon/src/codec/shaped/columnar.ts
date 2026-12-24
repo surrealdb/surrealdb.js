@@ -1,8 +1,10 @@
 import type { DateTime } from "../../value/datetime.ts";
 import type { Duration } from "../../value/duration.ts";
+import { floatValue } from "../../value/float.ts";
 import type { RecordId } from "../../value/record-id.ts";
 import type { SizedNumber } from "../../value/sized.ts";
 import { Uuid } from "../../value/uuid.ts";
+import { isWellFormed } from "../wire.ts";
 import {
     MAX_COLUMNS,
     MAX_DEPTH,
@@ -201,6 +203,10 @@ function observeNode(
     if (depth >= MAX_DEPTH) return false;
 
     for (const name of Object.keys(object)) {
+        // A shape names its keys raw: one the wire cannot carry sends the rows as CBOR, where
+        // the strict wire check refuses it with the path to it
+        if (!isWellFormed(name)) return false;
+
         let column = node.byName[name];
 
         if (column === undefined) {
@@ -469,7 +475,7 @@ function writeColumn(
         case Kind.Float:
             for (let i = 0; i < n; i++) {
                 if (states[i] === STATE_VALUE) {
-                    view.setFloat64(i * stride + base, values[i] as number, true);
+                    view.setFloat64(i * stride + base, floatValue(values[i]), true);
                 }
             }
             return;

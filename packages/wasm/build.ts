@@ -3,44 +3,33 @@
  *
  * There is nothing to compile here: the module is published separately as
  * `@surrealdb/wasm-native`, built from the engine it embeds in the SurrealDB
- * repository. This package is the `SurrealEngine` implementation that wraps it,
- * so the build is two bundles — the engine and the Web Worker agent — and a
- * declaration file.
+ * repository. This package is the engine's transport layers that wrap it, so the
+ * build is two bundles, the entry and the Web Worker script beside it, where the
+ * entry looks for it, and a declaration file. ES modules only.
+ *
+ * `surrealdb` and `effect` are peers and stay external, so the application has one copy of each.
+ * The value classes and the codec come from `surrealdb`, never from `@surrealdb/sqon`, so that a
+ * value the engine decodes is the class `surrealdb` exports: the build refuses a bundle that holds
+ * a module of sqon (`../node/bundle-guard.ts`, decision 4). The worker script reaches neither
+ * `surrealdb` nor `effect`, and passes the engine's bytes through without decoding them.
  */
 
-import { rolldown } from "rolldown";
+import { writeEngineBundle } from "../node/bundle-guard.ts";
 
-console.log("🔨 Generating the package bundle");
+console.log("🔨 Generating the package bundles");
 
-// Both stay external: `surrealdb` is a peer dependency, and the module resolves
-// its own WebAssembly beside its loader.
-const external = ["surrealdb", "@surrealdb/wasm-native"];
+await writeEngineBundle(
+    "./src-ts/index.ts",
+    ["surrealdb", "@surrealdb/wasm-native", /^effect(\/|$)/],
+    { format: "esm", file: "./dist/index.mjs" },
+);
 
-const bundle = await rolldown({
-    input: "./src-ts/index.ts",
-    external,
-});
-
-// ESModule only (we require top level await)
-await bundle.write({
-    format: "esm",
-    file: "./dist/surrealdb-wasm.mjs",
-});
-
-// Generate the worker script
-const worker = await rolldown({
-    input: "./src-ts/worker/worker-agent.ts",
-    external,
-});
-
-// ESModule only (we require top level await)
-await worker.write({
+await writeEngineBundle("./src-ts/worker/worker-agent.ts", ["@surrealdb/wasm-native"], {
     format: "esm",
     file: "./dist/worker-agent.mjs",
 });
 
-// TS Declaration
-const task = Bun.spawn(
+const types = Bun.spawn(
     [
         "bunx",
         "dts-bundle-generator",
@@ -51,16 +40,10 @@ const task = Bun.spawn(
         "--export-referenced-types",
         "false",
         "-o",
-        "./dist/surrealdb-wasm.d.ts",
+        "./dist/index.d.ts",
         "./src-ts/index.ts",
     ],
-    {
-        stdout: "inherit",
-        stderr: "inherit",
-        async onExit(_, exitCode) {
-            if (exitCode !== 0) process.exit(exitCode);
-        },
-    },
+    { stdout: "inherit", stderr: "inherit" },
 );
 
-await task.exited;
+if ((await types.exited) !== 0) process.exit(1);

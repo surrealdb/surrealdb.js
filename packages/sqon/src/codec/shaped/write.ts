@@ -1,6 +1,7 @@
 import type { DateTime } from "../../value/datetime.ts";
 import type { Decimal } from "../../value/decimal.ts";
 import type { Duration } from "../../value/duration.ts";
+import { floatValue } from "../../value/float.ts";
 import type { RecordId } from "../../value/record-id.ts";
 import type { SizedNumber } from "../../value/sized.ts";
 import { Uuid } from "../../value/uuid.ts";
@@ -195,7 +196,7 @@ export function writeFixed(
             view.setBigInt64(at, BigInt(value as number | bigint), true);
             return;
         case Kind.Float:
-            view.setFloat64(at, value as number, true);
+            view.setFloat64(at, floatValue(value), true);
             return;
         case Kind.I8:
             view.setInt8(at, sized(value));
