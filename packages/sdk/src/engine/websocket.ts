@@ -112,6 +112,10 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
     #calls = new Map<string, Call<unknown>>();
     #streams = new Map<string, Stream>();
     #live = new LiveDispatcher();
+    /** Whether the sessions were restored, and so whether the connection was ever usable */
+    #restored = false;
+    /** Whether `close` already reported the disconnect, ahead of the socket closing */
+    #released = false;
     #pinger: Interval | undefined;
     #pongTimeout: Timeout | undefined;
     #active = false;
@@ -147,6 +151,8 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
 
     open(state: ConnectionState): void {
         this.#terminated = false;
+        this.#restored = false;
+        this.#released = false;
         this._state = state;
 
         const { reconnect } = state;
@@ -158,6 +164,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                 const onConnected = () => {
                     opened = true;
                     this.#active = true;
+                    this.#restored = false;
                     // Whether streaming is served is a property of the server, and a reconnect
                     // can land on a different one, so each socket is asked again. What the driver
                     // was configured to do is a separate matter, read when a query is made.
@@ -223,6 +230,9 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                     this.terminateWritten();
                 }
 
+                // By now another engine may have taken the place of this one
+                if (this.#released) break;
+
                 // Check if we should continue to iterate and reconnect
                 if (this.#terminated || !reconnect.enabled || !reconnect.allowed) {
                     // Propagate reconnect exhaustion
@@ -281,6 +291,14 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
         // process.
         this.terminatePending();
 
+        // Nobody could use the connection yet, so whoever waits for it to come up is told now,
+        // rather than once the server has answered the close, which can take a while
+        if (!this.#restored) {
+            this.#released = true;
+            this.#publisher.publish("disconnected");
+            return;
+        }
+
         if (socketState === WebSocketImpl.OPEN || socketState === WebSocketImpl.CLOSING) {
             await this.#publisher.subscribeFirst("disconnected");
         } else {
@@ -294,6 +312,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
 
     ready(version?: string): void {
         this._version = version;
+        this.#restored = true;
 
         // A server known to predate streaming would only be asked, and refuse, on the first query
         // of every connection. Only a version which is known to be older skips the question; one
