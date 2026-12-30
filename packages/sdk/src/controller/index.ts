@@ -164,7 +164,7 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
         this.#status = "connecting";
         this.#lastConnectionError = undefined;
 
-        await this.disconnect();
+        await this.#engine?.close();
 
         // Connect was called again synchronously. In this situation, we skip the
         // connection logic and return early.
@@ -211,10 +211,30 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
             };
         }
 
-        this.#engine.subscribe("connected", () => this.#onConnected());
-        this.#engine.subscribe("disconnected", () => this.#onDisconnected());
-        this.#engine.subscribe("reconnecting", () => this.#onReconnecting());
-        this.#engine.subscribe("error", (error) => this.#onEngineError(error));
+        // An engine can still publish after it was closed, when its socket finishes closing, by
+        // which time another engine may have taken its place
+        const whenCurrent =
+            <A extends unknown[]>(listener: (...args: A) => void) =>
+            (...args: A) => {
+                if (this.#engine === engine) listener(...args);
+            };
+
+        engine.subscribe(
+            "connected",
+            whenCurrent(() => this.#onConnected()),
+        );
+        engine.subscribe(
+            "disconnected",
+            whenCurrent(() => this.#onDisconnected()),
+        );
+        engine.subscribe(
+            "reconnecting",
+            whenCurrent(() => this.#onReconnecting()),
+        );
+        engine.subscribe(
+            "error",
+            whenCurrent((error: Error) => this.#onEngineError(error)),
+        );
 
         this.#status = "connecting";
         this.#eventPublisher.publish("connecting");
@@ -227,6 +247,8 @@ export class ConnectionController implements SurrealProtocol, EventPublisher<Con
 
     public async disconnect(): Promise<true> {
         if (this.#engine) {
+            // Requests are refused from here on, while the socket can take a while to close
+            this.#status = "disconnected";
             await this.#engine.close();
         }
 

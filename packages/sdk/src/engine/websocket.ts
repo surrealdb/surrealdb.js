@@ -116,6 +116,8 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
     #pongTimeout: Timeout | undefined;
     #active = false;
     #terminated = false;
+    /** Settles once the socket of a terminated engine has closed */
+    #closing: Promise<unknown> | undefined;
     #streaming = true;
 
     /** Whether to offer plain cbor alone, as the WebSocket implementation would not open a socket offering more */
@@ -260,7 +262,11 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
     }
 
     async close(): Promise<void> {
-        if (this.#terminated) return;
+        if (this.#terminated) {
+            await this.#closing;
+            return;
+        }
+
         const WebSocketImpl = this._context.options.websocketImpl ?? globalThis.WebSocket;
         const socketState = this.#socket?.readyState;
 
@@ -282,7 +288,8 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
         this.terminatePending();
 
         if (socketState === WebSocketImpl.OPEN || socketState === WebSocketImpl.CLOSING) {
-            await this.#publisher.subscribeFirst("disconnected");
+            this.#closing = this.#publisher.subscribeFirst("disconnected");
+            await this.#closing;
         } else {
             this.#publisher.publish("disconnected");
         }
