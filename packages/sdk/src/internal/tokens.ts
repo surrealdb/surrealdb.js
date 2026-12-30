@@ -6,7 +6,11 @@ export function fastParseJwt(token: string) {
             return null;
         }
 
-        return JSON.parse(atob(parts[1]));
+        // The payload is base64url encoded UTF-8, while atob only reads standard base64
+        const binary = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+        const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+
+        return JSON.parse(new TextDecoder().decode(bytes));
     } catch {
         return null;
     }
