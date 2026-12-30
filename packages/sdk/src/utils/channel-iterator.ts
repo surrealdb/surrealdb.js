@@ -138,6 +138,16 @@ export class ChannelIterator<T> implements AsyncIterable<T>, AsyncIterator<T> {
         this.#end();
     }
 
+    /** How many values are held for a reader which has not read them yet */
+    get held(): number {
+        return this.#queue.length;
+    }
+
+    /** Drops the values held, which a reader which has fallen behind will not read */
+    discard(): void {
+        this.#queue = [];
+    }
+
     /** Lifts the bound on the values held, keeping those held already */
     unbound(): void {
         this.#options = { ...this.#options, capacity: undefined };
