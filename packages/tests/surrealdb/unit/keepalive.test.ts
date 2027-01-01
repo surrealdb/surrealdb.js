@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ConnectionState, DriverOptions } from "surrealdb";
 import { WebSocketEngine } from "surrealdb";
 import { FakeClock } from "./__helpers__/fake-clock";
-import { MockSocket, mockContext, mockState } from "./__helpers__/mock-socket";
+import { MockSocket, mockContext, mockState, nextConnected } from "./__helpers__/mock-socket";
 
 const START = new Date("2030-01-01T00:00:00Z");
 
@@ -33,6 +33,7 @@ describe("WebSocket keepalive ping-pong", () => {
     async function openConnectedEngine(
         driverOptions: Partial<DriverOptions> = {},
         stateOptions: Partial<ConnectionState> = {},
+        reconnect: Parameters<typeof mockState>[0] = false,
     ): Promise<{ engine: WebSocketEngine; socket: MockSocket }> {
         const context = mockContext({ streaming: false, ...driverOptions });
         const opened = new WebSocketEngine(context);
@@ -45,7 +46,7 @@ describe("WebSocket keepalive ping-pong", () => {
             });
         });
 
-        opened.open(mockState(false, stateOptions));
+        opened.open(mockState(reconnect, stateOptions));
 
         // Advance to run open microtask
         await flush();
@@ -111,6 +112,54 @@ describe("WebSocket keepalive ping-pong", () => {
 
         // Pong timed out, so socket must have been closed
         expect(socket.readyState).toBe(MockSocket.CLOSED);
+    });
+
+    test("reconnects when a pong timeout leaves the socket in CLOSING", async () => {
+        const { engine: opened, socket } = await openConnectedEngine(
+            {},
+            { pingInterval: 1_000, pongTimeout: 250 },
+            { retryDelay: 1, retryDelayMax: 1 },
+        );
+        const reconnected = nextConnected(opened);
+        MockSocket.handler = () => {};
+        MockSocket.stallsClose = true;
+
+        try {
+            await advance(1_000);
+            expect(socket.requestsFor("ping")).toHaveLength(1);
+
+            await advance(250);
+            await advance(2);
+            await reconnected;
+
+            expect(socket.readyState).toBe(MockSocket.CLOSING);
+            expect(MockSocket.sockets).toHaveLength(2);
+        } finally {
+            MockSocket.stallsClose = false;
+        }
+    });
+
+    test("reconnects when the socket enters CLOSING without a close event", async () => {
+        const { engine: opened, socket } = await openConnectedEngine(
+            {},
+            { pingInterval: 1_000 },
+            { retryDelay: 1, retryDelayMax: 1 },
+        );
+        const reconnected = nextConnected(opened);
+        MockSocket.stallsClose = true;
+
+        try {
+            socket.close();
+            expect(socket.readyState).toBe(MockSocket.CLOSING);
+
+            await advance(1_000);
+            await advance(2);
+            await reconnected;
+
+            expect(MockSocket.sockets).toHaveLength(2);
+        } finally {
+            MockSocket.stallsClose = false;
+        }
     });
 
     test("does not send another ping while still awaiting a pong", async () => {
