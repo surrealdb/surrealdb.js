@@ -808,6 +808,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
 
             // Store connection errors
             let caughtError: Error | null = null;
+            let settled = false;
 
             // Listen for server protocol pings if supported by the socket implementation
             const onServerPing = () => {
@@ -839,8 +840,40 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                 }
             };
 
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+
+                if (this.#socket === socket) {
+                    clearInterval(this.#pinger);
+                    this.#pinger = undefined;
+                    clearPongTimeout();
+                }
+
+                if (
+                    "removeEventListener" in socket &&
+                    typeof pingSocket.removeEventListener === "function"
+                ) {
+                    try {
+                        pingSocket.removeEventListener("ping", onServerPing);
+                    } catch {
+                        // ignore
+                    }
+                } else if ("off" in socket && typeof pingSocket.off === "function") {
+                    try {
+                        pingSocket.off("ping", onServerPing);
+                    } catch {
+                        // ignore
+                    }
+                }
+
+                socket.removeEventListener("close", finish);
+                resolve(caughtError);
+            };
+
             // Wait for the connection to open
             socket.addEventListener("open", () => {
+                if (settled) return;
                 try {
                     onConnected();
 
@@ -856,6 +889,10 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                     const sendPing = () => {
                         const WebSocketImpl =
                             this._context.options.websocketImpl ?? globalThis.WebSocket;
+                        if (socket.readyState === WebSocketImpl.CLOSING) {
+                            finish();
+                            return;
+                        }
                         if (socket.readyState !== WebSocketImpl.OPEN) {
                             return;
                         }
@@ -873,6 +910,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
                             } catch {
                                 // ignore
                             }
+                            finish();
                         }, pongTimeout);
 
                         this.send({ method: "ping" })
@@ -904,6 +942,7 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
 
             // Handle any errors
             socket.addEventListener("error", (e) => {
+                if (settled || this.#socket !== socket) return;
                 const error = new UnexpectedConnectionError(
                     "detail" in e && e.detail
                         ? e.detail
@@ -918,31 +957,11 @@ export class WebSocketEngine extends RpcEngine implements SurrealEngine {
             });
 
             // Handle connection closure
-            socket.addEventListener("close", () => {
-                clearInterval(this.#pinger);
-                this.#pinger = undefined;
-                clearPongTimeout();
-                if (
-                    "removeEventListener" in socket &&
-                    typeof pingSocket.removeEventListener === "function"
-                ) {
-                    try {
-                        pingSocket.removeEventListener("ping", onServerPing);
-                    } catch {
-                        // ignore
-                    }
-                } else if ("off" in socket && typeof pingSocket.off === "function") {
-                    try {
-                        pingSocket.off("ping", onServerPing);
-                    } catch {
-                        // ignore
-                    }
-                }
-                resolve(caughtError);
-            });
+            socket.addEventListener("close", finish);
 
             // Handle any messages
             socket.addEventListener("message", ({ data }) => {
+                if (settled || this.#socket !== socket) return;
                 try {
                     const buffer = this.parseBuffer(data);
                     const decoded = wrapSqonError(() =>

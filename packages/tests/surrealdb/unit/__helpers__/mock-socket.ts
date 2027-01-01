@@ -52,12 +52,16 @@ export class MockSocket {
      */
     static knows: string[] | undefined;
 
+    /** Leave sockets in CLOSING without delivering a close event. */
+    static stallsClose = false;
+
     static reset(): void {
         MockSocket.sockets = [];
         MockSocket.handler = undefined;
         MockSocket.picks = "cbor";
         MockSocket.refusesLists = false;
         MockSocket.knows = undefined;
+        MockSocket.stallsClose = false;
     }
 
     /** The socket most recently opened. */
@@ -127,6 +131,8 @@ export class MockSocket {
 
     close(): void {
         if (this.readyState === MockSocket.CLOSED) return;
+        this.readyState = MockSocket.CLOSING;
+        if (MockSocket.stallsClose) return;
         this.readyState = MockSocket.CLOSED;
         this.#emit("close", {});
     }
