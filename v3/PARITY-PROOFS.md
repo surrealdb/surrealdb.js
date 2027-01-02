@@ -120,6 +120,14 @@ retain their earlier evidence. The [session tests](../packages/tests/surrealdb/u
 also cover cancellation before reconnect and cleanup of an attachment
 answered after cancellation.
 
+## Exact wire values
+
+The CBOR, shaped and equality changes affect seven indexed files. The 21
+runtime witnesses in those files passed, detected 20 distinct controlled
+changes at the cited assertions and passed again after byte-for-byte
+restoration. Fourteen assertion locations moved. The other 915 entries
+retain their earlier evidence.
+
 ## Reading the index
 
 The file uses literal tabs. The header gives the format version and historical audit revision. A `file` record gives a local number, a package-relative path and the SHA-256 of its bytes during measurement. Multiple versions of one file can appear when a proof was strengthened.

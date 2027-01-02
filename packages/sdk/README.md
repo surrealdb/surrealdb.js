@@ -226,6 +226,17 @@ Use the public `CborCodec` for SDK values. From the built workspace, run
 `--standalone` to run the exact checks on the external dependency alone.
 The standalone probe fails on that version. Repeat it when the pin changes.
 
+CBOR and shaped text preserve a leading U+FEFF, including in field names and
+string record keys. Decode text as UTF-8 before comparing keys only if you
+are handling raw bytes yourself.
+
+### Integer boundaries
+
+CBOR and shaped integers below `Number.MIN_SAFE_INTEGER` decode as `bigint`.
+In particular, −2⁵³ now decodes as `-9007199254740992n`. Earlier builds could
+read both that value and its predecessor as the same number. Positive 2⁵³
+still decodes as a number. Keep larger keys as bigints throughout comparisons.
+
 ## Transactions
 
 ```ts

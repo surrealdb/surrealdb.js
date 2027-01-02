@@ -27,6 +27,7 @@ import {
     Uuid,
     WireValueError,
 } from "@surrealdb/sqon";
+import fc from "fast-check";
 import { bytesOf, fields, instance, items } from "../narrow.ts";
 
 const codec = new CborCodec({});
@@ -38,6 +39,39 @@ function roundTrip<T>(value: T): unknown {
 describe("CborCodec", () => {
     // RFC 8949 appendix A, also #746. A partial match misses trailing writer capacity.
     for (const version of [1, 2] as const) {
+        test(`CBOR ${version} preserves leading U+FEFF in keys, values and chunks`, () => {
+            const reader = new CborCodec({ version });
+            const value = { key: "\uFEFF", "\uFEFFkey": ["\uFEFF\uFEFFtext", { note: "\uFEFFa" }] };
+            expect(reader.decode<unknown>(reader.encode(value))).toEqual(value);
+            const chunk = [0x63, 0xef, 0xbb, 0xbf];
+            expect(reader.decode<unknown>(Uint8Array.of(0x7f, ...chunk, ...chunk, 0xff))).toBe(
+                "\uFEFF\uFEFF",
+            );
+            expect(() => reader.decode(Uint8Array.of(0x61, 0xff))).toThrow();
+        });
+
+        test(`CBOR ${version} keeps adjacent signed integers distinct`, () => {
+            const reader = new CborCodec({ version });
+            const edge = 2n ** 53n;
+            const values = [-edge - 1n, -edge, -edge + 1n, edge, edge + 1n];
+            expect(reader.decode<unknown>(reader.encode(values))).toEqual([
+                -edge - 1n,
+                -edge,
+                Number.MIN_SAFE_INTEGER,
+                2 ** 53,
+                edge + 1n,
+            ]);
+            fc.assert(
+                fc.property(fc.bigInt({ min: -(2n ** 63n), max: 2n ** 63n - 1n }), (value) => {
+                    const read = reader.decode<unknown>(reader.encode(value));
+                    return (
+                        (typeof read === "number" || typeof read === "bigint") &&
+                        BigInt(read) === value
+                    );
+                }),
+            );
+        });
+
         test(`CBOR ${version} joins exactly the bytes and text of indefinite strings`, () => {
             const reader = new CborCodec({ version });
             const bytes = reader.decode(new Uint8Array([95, 66, 1, 2, 67, 3, 4, 5, 255]));

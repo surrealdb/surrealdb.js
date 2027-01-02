@@ -62,7 +62,7 @@ file	60	packages/sdk/src/transport/Http.ts	4aa3d0b0213950bcfd86c2c3037256378001b
 file	61	packages/sdk/src/transport/Transport.ts	78d95c59afcf95797f868bf3b5699ee248f6ee3d8f6bf498a04dc25cce74d454
 file	62	packages/sdk/src/transport/WebSocket.ts	7417b262edd16c0e2b50ee41282a197ceeb5aba3ad4bd0ff5337398873bd8247
 file	63	packages/sqon/src/codec/cbor/codec.ts	8f25d3ed70254c0bfff45bd539fc606cd29e307538fe174361fb98d630017ba6
-file	64	packages/sqon/src/codec/cbor/decode.ts	1ec65894216d031aacf8bdeac492d9146c093e791a2e54768640543b2fa13884
+file	64	packages/sqon/src/codec/cbor/decode.ts	01ea91796d7c798b4e1af9f95c4dbfc46f901fbc84d442c0ded161a78e6ec3dc
 file	65	packages/sqon/src/codec/flatbuffer/codec.ts	d25e7c9ce3aaaf087b392160423489381fc236310ec232fe5299b303dd4919e5
 file	66	packages/sqon/src/codec/json/codec.ts	432881f85bb12760a308f7fe5acad822c70b2736956a14c02fefcdd6b76c6398
 file	67	packages/sqon/src/codec/json/visitor.test.ts	7897f242aa17c33ff8a62ff03d132fa97ecc20bdf49b2fc3eb76956db93e3d75
@@ -72,7 +72,7 @@ file	70	packages/sqon/src/codec/shaped/columnar.ts	4300c35132c86281ffa9ff55913d9
 file	71	packages/sqon/src/codec/shaped/constants.ts	e2cb7838f49f3e349401935a2da5410122872bf62a590bca7d5fac1f10f9fa64
 file	72	packages/sqon/src/codec/shaped/derive.ts	1ad9a5f3b50457d357ecc8df99727fe8ee542b27c60a48b110295e3e4591426c
 file	73	packages/sqon/src/codec/shaped/kinds-of.ts	c6fe519f04520b2d2f57a7e45e61effe607362d96ca546d42679b1edb7970c5d
-file	74	packages/sqon/src/codec/shaped/reader.ts	21f9b79326581a41998fc9116ec5020472f20da80b5d016491e09ee8e4546aca
+file	74	packages/sqon/src/codec/shaped/reader.ts	7b244fb8f8ca41dc7b1c911d7deaf4980524a842276a1376bb48b4d78a4827a3
 file	75	packages/sqon/src/codec/shaped/row.ts	a436c2aaa82dd2dc79324973142d8f5222bc30f13367de6a0bd242721af311a5
 file	76	packages/sqon/src/codec/shaped/shape.ts	4702d78f484e175f0ad8cb2e8b8e4d4608ff2c153600b3412dc6c7b8435e82df
 file	77	packages/sqon/src/codec/shaped/values.ts	9e01ec9052c54edc024e7a48f2482b8516ffd77887e4b614b2214005df43296b
@@ -85,7 +85,7 @@ file	83	packages/sqon/src/internal/range.ts	bae61656cefa2063a3bc1a53c7eda93f344f
 file	84	packages/sqon/src/internal/validation.ts	d2313fbf3dff5d82479399dc7a36232a579535eb9bcbbef7891b9776a24a2bae
 file	85	packages/sqon/src/types/codec.ts	cdcc3067b7e4a054b1a2b532c768629d980daf26e29060d28c3d359ed39a3391
 file	86	packages/sqon/src/types/internal.ts	09268c0f9c86420e8041d09dabebd0a530da26f9e6156e5c92a78fa717f9b16e
-file	87	packages/sqon/src/utils/equals.ts	d5310e1f22c34367eab327690eee8c6cc0587b2959ec323539c696605479c17d
+file	87	packages/sqon/src/utils/equals.ts	c5c3fc6faf92468b169b2e99f81423db2fb88bd2f24d579dc83e1a196036e4ce
 file	88	packages/sqon/src/utils/escape.ts	45a41147930feb6b4321eb93aa19fca741bc65930c6310c192e5854e1cc9440b
 file	89	packages/sqon/src/utils/jsonify.ts	2aa7d92d15a92dbc0b2e90d58d83bf0553b2b4b09a201b7b1501c856f2685d36
 file	90	packages/sqon/src/utils/range.ts	797cbc25159154496e9ae1ef3f3fd17a558ca2e65efc9acc7b83694510304ae1
@@ -337,13 +337,13 @@ file	343	packages/tests/surrealdb/unit/values/decimal.test.ts	ea1626e0275c40854c
 file	344	packages/tests/surrealdb/unit/values/duration.test.ts	c984c5865916cc416a0e5269e81a47ba727e4a6674360206f20f24a1499a1ec6
 file	345	packages/tests/surrealdb/unit/values/range-text.test.ts	0bf6872664f2cc0b620bbbb72a86a5b21648ca7e20ef1973025837640a7e0b94
 file	346	packages/tests/surrealdb/unit/values/record-id-text.test.ts	05a5e6724e201e01dacf744d8a6a1b8bdfb5376787a5fbdc0eb1420564513028
-file	347	packages/tests/surrealdb/unit/values/sqon/codecs/cbor.test.ts	7b3f2dbe9304d6af5d6ba50c644945fb9a73100e9b3b36a6757d2634b9a806a9
+file	347	packages/tests/surrealdb/unit/values/sqon/codecs/cbor.test.ts	ee1c494f1d98280b5f3cafbd8b4cb5a65ad9e0df0380f70ac543274a8936a7ad
 file	348	packages/tests/surrealdb/unit/values/sqon/codecs/json.test.ts	f059166e447fbd75ecf45ee93e1990107088e85cfde36f68bcc3763db3922020
-file	349	packages/tests/surrealdb/unit/values/sqon/codecs/shaped-columnar.test.ts	8a4af9a2c176914bc539624d01cf50e2995d6d17698b6e11e2dce668d266b792
-file	350	packages/tests/surrealdb/unit/values/sqon/codecs/shaped-write.test.ts	a00dfdb9c32725ae509c1dc41975de7de567168a7be7f5db29c69f7c4d15460f
+file	349	packages/tests/surrealdb/unit/values/sqon/codecs/shaped-columnar.test.ts	914a9c1917fa452f075cb1cbb433b6dbe957d574038bd3f712ca5285074a921b
+file	350	packages/tests/surrealdb/unit/values/sqon/codecs/shaped-write.test.ts	73fd0e9a3314dedf9d340eaeba6505aa1756f0898c944e245f4e77ff9424446c
 file	351	packages/tests/surrealdb/unit/values/sqon/codecs/shaped.test.ts	b63b13742f0cec4a27f19acf6710371cda26c831f654782f1fe7baf4e13a4301
 file	352	packages/tests/surrealdb/unit/values/sqon/errors.test.ts	efcad865cb9da811c2b3ef8ab58eec1cfb49236d47ecc71c09642a1029b4e63d
-file	353	packages/tests/surrealdb/unit/values/sqon/utilities/equals.test.ts	d1b49b73b79a034dec626f39ec48d590fc9024622be860adb7987f3610076aaf
+file	353	packages/tests/surrealdb/unit/values/sqon/utilities/equals.test.ts	01099a9808e021e7c5fefa0f57415bffee2fbf594c6571c9bf2e51736fa895f8
 file	354	packages/tests/surrealdb/unit/values/sqon/utilities/escape.test.ts	0644e7a5fbfa40fc3b8e17787b472a68ae5a4a1401a4cdf4084a943b5f8ef668
 file	355	packages/tests/surrealdb/unit/values/sqon/utilities/jsonify.test.ts	a05d187040c4bc136d4cf1fad2a8c566518214a82eab81ac332d277bc4b96f63
 file	356	packages/tests/surrealdb/unit/values/sqon/utilities/to-surql-string.test.ts	aea72e4727bd83cb73d6cf7f5836013d3aed5ac538fcab6f2c3ba139fc2ce715
@@ -379,7 +379,7 @@ proof	["export","InvalidTableError",""]	runtime	original	82	1c53d1d981f14f8dd211
 proof	["export","InvalidTableError",""]	type	original	41	999637356ba9f882b0bbd5e610d5f434a8b09feeeb3123438d5f76cdb0b69639	41	180	180:21:35	TS2344
 proof	["export","TextParseError",""]	runtime	original	82	1b157ab071c6bd9881ba5f522a1617c9fd8f57180c4cd0ba712d426f93e4acd1	82	80	80:692:54	whitespace & errors > error carries a character offset
 proof	["export","TextParseError",""]	type	original	41	aecdb3b3549ad782c52e23779f68a17ae11f04e4bd79179ea5beee3bb4de4496	41	180	180:21:35	TS2344
-proof	["export","ShapedFrameError",""]	runtime	original	74	b7184c1030cb5b4e4813eba21155828ea77cd54f629e64273d45a18f17840942	74	366	366:219:11	a block on the wire > a block of a version other than SHAPED_VERSION is refused
+proof	["export","ShapedFrameError",""]	runtime	original	74	5fa4664a6ae23a3bfe20cc687722d9582a71c883cdf7d2c765213be095fca31a	74	366	366:219:11	a block on the wire > a block of a version other than SHAPED_VERSION is refused
 proof	["export","ShapedFrameError",""]	type	original	41	abf93d015dfa168c72447574a4ec247a702f670b7a8b3af60934808f99838ee8	41	180	180:21:35	TS2344
 proof	["export","InvalidRegexError",""]	runtime	original	104	de0ef84aa3cb1ba954572d7a72113b351a302a0c1f2cc1cdddcfa6271cf86c83	104	366	366:82:36	Regex > is made from the text of its pattern, or another regex, and nothing else
 proof	["export","InvalidRegexError",""]	type	original	41	74da08cdae82b8e8d966dcfa6490607786dd847a0bfebc6fe5d6518c1b34aa29	41	180	180:21:35	TS2344
@@ -387,7 +387,7 @@ proof	["export","UnsupportedValueError",""]	runtime	original	63	e3eaef45aa910ed4
 proof	["export","UnsupportedValueError",""]	type	original	41	d486e0370d3721d25cbaa2642dcf6db1ae19deb303f432e5e39c111d32472bca	41	180	180:21:35	TS2344
 proof	["export","CodecOptions",""]	type	original	85	83dbdebd8bffde0916d75b4d072441cfc4c4d0e8594325a4c4b51f5b637f8dee	85	202	202:170:9	TS2344
 proof	["export","ValueCodec",""]	type	original	85	0e45801ef8cf38bb3b0a341daf92342c8935bd8821ff3f0e6f9e8ccdb78f6797	85	202	202:227:11	TS2344
-proof	["export","equals",""]	runtime	original	87	77e67015ad5383e64baf00c85aa7875710a2fc06767cf8c3ed24624e4cd1942d	87	276	276:11:50	equals tells apart > dates, regexes, value classes and objects that differ
+proof	["export","equals",""]	runtime	original	87	f1b6dda240558fe41fa3c3d93e93bfb8affe4440e0886999714c39525331afcc	87	276	276:11:50	equals tells apart > dates, regexes, value classes and objects that differ
 proof	["export","equals",""]	type	original	41	46528b28d2e0f324d1cbf32bb9ef5e0d845d734d613f7cc1b93fe72880856e07	41	180	180:21:35	TS2344
 proof	["export","escapeIdent",""]	runtime	original	88	f64a03af6262e1c993b74bcc4ee8a9dc969a981dee21f88fe902739541ba4d6a	88	354	354:21:33	escape functions > empty ident
 proof	["export","escapeIdent",""]	type	original	41	cdc1db690eefe56590c80e774882da490da244fc3084bdc7bcb03f5b9828a509	41	180	180:21:35	TS2344
@@ -462,7 +462,7 @@ proof	["export","TimestampTuple",""]	type	original	108	712ab0388578aead2ddbf4c26
 proof	["export","Uuid",""]	runtime	original	109	5fef51bf37388ed19ad330ba3bdd8734f93f5d8b90e726dadfa20e99342ea16f	109	237	237:192:25	cbor.yaml as cbor > record-id-uuid-key
 proof	["export","Value",""]	runtime	original	110	15442540b09009a6fb8ef1e87f0db5a3d101f8e9d371aa833a1d55e06acf1354	110	361	361:103:44	sized numbers > keep their kinds through the experimental JSON encoding
 proof	["export","Value",""]	type	original	41	f2ae9dde84fb4a1f4369ec7949521c5dd5e5b5b568fda63f0c096d1252d90254	41	180	180:21:35	TS2344
-proof	["export","CborCodec",""]	runtime	original	64	4a2cc1d45a58e4222a52f40a7d528f848d94df34e304c0edd1d12f78e2c8aa12	64	274	274:32:52	CborCodec#decode refuses what the protocol does not allow > a simple value the protocol does not name
+proof	["export","CborCodec",""]	runtime	original	64	709e4968ce19ec220fcd32acfee188024e7624aa709ad10a94084f59cdca4c01	64	274	274:32:52	CborCodec#decode refuses what the protocol does not allow > a simple value the protocol does not name
 proof	["export","CborCodec",""]	type	original	41	f63cddb02b7faa4ffcbe5a9357fde72af46938d0059244feec740a4026f16af0	41	180	180:21:35	TS2344
 proof	["export","CborCodecOptions",""]	runtime	original	63	c3c200fd49f76f31a1af7c694893775b269f0ca1ab17cd8ab2cef5767fc7a998	63	364	364:170:43	cbor.2 > writes and reads a date
 proof	["export","CborCodecOptions",""]	type	original	63	abd1d4496e09ede4f3097814c76055a6f77ae51e432d4a0dc2505757b79d024f	63	202	202:180:9	TS2344
@@ -480,9 +480,9 @@ proof	["export","BLOCK_THRESHOLD",""]	runtime	original	69	cf922f7b4ce1b2e5df8656
 proof	["export","BLOCK_THRESHOLD",""]	type	original	41	21164f508b01836deb8ff75deb9a49a1f2548d8523b08a244a5ab63899406762	41	180	180:21:35	TS2344
 proof	["export","ShapedCodec",""]	runtime	original	69	82e953630da44038b536722671c5f5580909880273ae203f6e370faaf3999dfe	69	368	368:285:49	decision 26: the strict wire check > a row of a block is refused at its path, as it would be in an array
 proof	["export","ShapedCodec",""]	type	original	41	aa8d653eda9138dbba615a4f1cf055edb47af1e67cbd77a3ec4b8874395d6d5e	41	180	180:21:35	TS2344
-proof	["export","ShapedCodecOptions",""]	runtime	original	69	287015fe98e160139d7bdc1dcfebd987971236ca63f775c5b02f5d4ea82e3964	69	349	349:490:34	what a block must not change about a value > useNativeDates is honoured by a datetime column, as it is by the CBOR path
+proof	["export","ShapedCodecOptions",""]	runtime	original	69	46cde7a686677e7e95b532fdaf7efb70929d3f853c2365cf721b8f91552605ce	69	349	349:498:34	what a block must not change about a value > useNativeDates is honoured by a datetime column, as it is by the CBOR path
 proof	["export","ShapedCodecOptions",""]	type	original	69	1a2f38e224a80bfdc8af5d9a39bb6611ed4b5caabc1cb71d3efa006c26032fdd	69	202	202:192:9	TS2344
-proof	["export","Columns",""]	runtime	original	70	ade6e762d6ee594fdaed6dcd12761e45b2ae32f48a9b48aba6e81bc94044c4a8	70	349	349:156:44	the same bytes as the row writer > a nested object becomes a node, not one CBOR item
+proof	["export","Columns",""]	runtime	original	70	1356f573c1dd7ef5673e0d023620332c992e8528a77bbaec607ba9a4ce4ac4c8	70	349	349:156:44	the same bytes as the row writer > a nested object becomes a node, not one CBOR item
 proof	["export","Columns",""]	type	original	41	009eaa5f09dd86c68e78ebf572da5e803a6e6e30794cd702983456c306c967a7	41	180	180:21:35	TS2344
 proof	["export","MAX_COLUMNS",""]	runtime	original	71	1714c4f77509f34aad622618ed879399d8a1a8af18639a460f09d9729fe16c56	71	285	285:46:12	the shaped format's constants > each has the value 2.2.2 gave it
 proof	["export","MAX_COLUMNS",""]	type	original	41	373dae61166064594017309d1db4cd450cca09b160e94d99d9c29ceb1a25b135	41	180	180:21:35	TS2344
@@ -492,7 +492,7 @@ proof	["export","MAX_FIXED",""]	runtime	original	71	e47cf354044f7d765f287edb4ea6
 proof	["export","MAX_FIXED",""]	type	original	41	c98b91e6000047aec9458bbdc2f44b2a28cb224ab855d42bfac1d9dacdab6d7c	41	180	180:21:35	TS2344
 proof	["export","MAX_SHAPES",""]	runtime	original	71	b61bb2e536a344b159700a92962666d74a25055c16472a06e2f5f1563fecddc2	71	285	285:46:12	the shaped format's constants > each has the value 2.2.2 gave it
 proof	["export","MAX_SHAPES",""]	type	original	41	767c7754f173ff66830b40eb8b81bf38751ee2f396a35890586dae2d8b307748	41	180	180:21:35	TS2344
-proof	["export","MAY_BE_ABSENT",""]	runtime	original	75	61c41b80b8fd1d2826dc89452cc9f1afa58af086126189729c41dfef8aff74b1	75	349	349:134:57	the same bytes as the row writer > null, NONE and absent together
+proof	["export","MAY_BE_ABSENT",""]	runtime	original	75	71cb89e46aa23ffbce09917d85a113fac132ee18d023898b2449b9fcbf97259e	75	349	349:132:57	the same bytes as the row writer > null, NONE and absent together
 proof	["export","MAY_BE_ABSENT",""]	type	original	41	0e5d918f8e76ea5703bbcaceca3ac95e601d13f5f1b4acea482f3eb993b1ed0b	41	180	180:21:35	TS2344
 proof	["export","MAY_BE_NULL",""]	runtime	original	75	ef032d7a5850a1a04e9101a9e267d2a0b17ed44bf73df6233c831b8453549caf	75	351	351:283:41	presence > a one-bit column clear is NULL when it may be null, and absent when it may be absent
 proof	["export","MAY_BE_NULL",""]	type	original	41	49cfc7ca9bde9ccc51e468386fdc70bede76a874ff1aaf53a0743f3069402d73	41	180	180:21:35	TS2344
@@ -502,22 +502,22 @@ proof	["export","SHAPED_TAG",""]	runtime	original	69	d96320b3e87093ac8e3aa5ceca7
 proof	["export","SHAPED_TAG",""]	type	original	41	e7c87d63b7ed1b7e533f46dc0a30770a0a5ab15a541aa62648b02538c52d7b86	41	180	180:21:35	TS2344
 proof	["export","SHAPED_VERSION",""]	runtime	original	70	ac47b848a2f63326e9749372030ea911de2418067325c1a127925b0c2237b52c	70	366	366:208:26	a block on the wire > is CBOR tag SHAPED_TAG (57) around bytes that start with SHAPED_VERSION (1)
 proof	["export","SHAPED_VERSION",""]	type	original	41	ba62970c0329fb0b71e69327a591cde5b8ebc8ec5bffed3dd75fcf95e61260fa	41	180	180:21:35	TS2344
-proof	["export","deriveShape",""]	runtime	original	72	1d8774e3fe3ac012e4229da4aced533aa1947601613a9bdb4ab512429b24a8c3	72	350	350:134:42	a roundtrip through a derived shape > a key which only later rows hold is optional, not required
+proof	["export","deriveShape",""]	runtime	original	72	1d8774e3fe3ac012e4229da4aced533aa1947601613a9bdb4ab512429b24a8c3	72	350	350:130:42	a roundtrip through a derived shape > a key which only later rows hold is optional, not required
 proof	["export","deriveShape",""]	type	original	41	6f6e4ff7475cb91848daf992f9ff64b2630311eaacee0d49218e2e2d9ab98e5d	41	180	180:21:35	TS2344
 proof	["export","Kind",""]	runtime	original	73	c1697cea3be852fa7978b4156558db0d9d33505e01ae44462e8bce66db30ad73	73	366	366:112:75	kindOf > names the kind a column of each value would hold
 proof	["export","Kind",""]	type	original	41	efd9d4246a3e218940764b6893a6848b5548a0fffb3bbc5bcf27185a71bf1c5d	41	180	180:21:35	TS2344
 proof	["export","kindOf",""]	runtime	original	73	40bd8e58acd6f0f6a6b4bab590d2b05f802d9fea9cc99142ed46e520c5e3ba20	73	285	285:74:75	kindOf > names the kind of each value class, and of bytes, arrays and objects
 proof	["export","kindOf",""]	type	original	41	3142a27b678facaff3dca095efa3e771a7a6c6848d345305eb3336e5264039b1	41	180	180:21:35	TS2344
-proof	["export","ByteReader",""]	runtime	original	74	12b28430d280768513939904a2761fc1a079823b309a62f25792dbb321e489a3	74	349	349:192:28	the same bytes as the row writer > record keys of every kind
+proof	["export","ByteReader",""]	runtime	original	74	099c700df8b241739be1db11fa36160490eb51a03dc3ea8f382f013793354b49	74	349	349:192:28	the same bytes as the row writer > record keys of every kind
 proof	["export","ByteReader",""]	type	original	41	2f5b8b08a4f38e6349cecb75f73ce73f26ab098e267cbed197f9653845a9f4e9	41	180	180:21:35	TS2344
-proof	["export","Slices",""]	runtime	original	74	363275eadf1f455cc638778daef02d4a986b6a90ced5bbb8714d70531238a1cd	74	349	349:168:68	the same bytes as the row writer > arrays of one element kind
+proof	["export","Slices",""]	runtime	original	74	c321c6a8aa96a712b34fc40719e45e69d2a8d49d8ca28ae6ef3de86c21182e58	74	349	349:168:68	the same bytes as the row writer > arrays of one element kind
 proof	["export","Slices",""]	type	original	41	0af2d8c2cd44410f00de951cf36045330e4421c36d0c0c3583fc123d85073eb9	41	180	180:21:35	TS2344
 proof	["export","Column",""]	type	original	76	a20cc0d030110cdddd0ab732c51f3a5a3301d35b9e197bc5cae22b96ed4ed1c9	76	202	202:269:9	TS2344
 proof	["export","Shape",""]	runtime	original	76	5a88e6d3c764504b0a0ca01ed028e246313f3e16261ea2bc78e0f3f439636fac	76	366	366:172:62	the limits of a shape > a fixed region of MAX_FIXED (1048576) bytes is read; one byte more is refused
 proof	["export","Shape",""]	type	original	41	ad7bd30868ee57a056836ab2942acbb0b2dc921b30a2e125e72b45af1e6e2382	41	180	180:21:35	TS2344
 proof	["export","DynamicDecoder",""]	type	original	77	000edc280b034b5f64d915684b799a36c82787d767a2168d62b6a9e497b1df80	77	202	202:266:11	TS2344
 proof	["export","DynamicEncoder",""]	type	original	78	4fb633bf9b9589777454228f7e0bef564b7910626eea98c1986ae791d68d95b5	78	202	202:267:11	TS2344
-proof	["export","writeBlock",""]	runtime	original	78	59ec4442ded50b118d5bdb8d6716067f36a3c0a7aea19b342dcca8799731916d	78	350	350:263:38	a roundtrip through a derived shape > many rows keep their order and their values
+proof	["export","writeBlock",""]	runtime	original	78	52175f45c3ef9540b6a2fc0a1f2bccb56dc269ab431296a50e19dbd73a663fe0	78	350	350:259:38	a roundtrip through a derived shape > many rows keep their order and their values
 proof	["export","writeBlock",""]	type	original	41	a862bc9d32cf30b0783e9c32d0da61bae4f57f0acf25d5d5ef59e76c6ea3ff8d	41	180	180:21:35	TS2344
 proof	["export","writeRow",""]	runtime	original	78	c725af7d21ba9c94d409d839a5d001e09b948db9a5912cbba421260aa056f2ed	78	366	366:152:24	writeRow and decodeRow > write one row in its shape and read it back, with the bytes it took
 proof	["export","writeRow",""]	type	original	41	3fc5d5732a84387ed93caf102d8615576181ccb6d20e73f80c7c474be16cf11a	41	180	180:21:35	TS2344
@@ -1042,19 +1042,19 @@ proof	["option","CodecOptions.valueDecodeVisitor",""]	runtime	original	66	dc166a
 proof	["option","CodecOptions.valueDecodeVisitor",""]	type	original	85	6aed62facd5f25cfce229e56de2ed085b047864bea43c73883644b94f393d7a7	85	202	202:185:11	TS2344
 proof	["option","CborCodecOptions.version",""]	runtime	original	63	fc02e50622782a2b5ff9d2a15aa657cfd29449a2bfe599d756508e7297cc533d	63	364	364:170:43	cbor.2 > writes and reads a date
 proof	["option","CborCodecOptions.version",""]	type	original	63	675b543f95dab7af2c11b6bd21c0883bac2af960a520dc1c5b9e0c7cd79b67c1	63	202	202:183:11	TS2344
-proof	["option","CborCodecOptions.useNativeDates",""]	runtime	original	63	3e27ccd991d2d36fbca127f95f60861de45508d41ed0d75df29a0147e4afb6b7	63	347	347:113:28	CborCodec > DateTime > useNativeDates option
+proof	["option","CborCodecOptions.useNativeDates",""]	runtime	original	63	8bbdc5acb3acc02a79a0f688b3f9b0a9e6e2312512625d826f9bfd400d4ced6f	63	347	347:147:28	CborCodec > DateTime > useNativeDates option
 proof	["option","CborCodecOptions.useNativeDates",""]	type	stronger	63	cd015db3c01df9d1dd7bbb2316f574fade80e5607c403d7bea43291009f0e7a9	63	202	202:186:11	TS2344
-proof	["option","CborCodecOptions.valueEncodeVisitor",""]	runtime	original	63	ce622541822a86aa125e2abbbb2e31a0f82dfd80c8ed825222bb446d43d3d29a	63	347	347:394:69	CborCodec > visitors > valueEncodeVisitor
+proof	["option","CborCodecOptions.valueEncodeVisitor",""]	runtime	original	63	59c7f1d1719c807dd6fc1fe2b8fd921efe20f526488dc693e8f93cdfdf9b74d8	63	347	347:428:69	CborCodec > visitors > valueEncodeVisitor
 proof	["option","CborCodecOptions.valueEncodeVisitor",""]	type	original	63	51ebb3a0561577b04d94aa2ee443a409fc656013ba43bc827f0919d3a29b929d	63	202	202:184:11	TS2344
-proof	["option","CborCodecOptions.valueDecodeVisitor",""]	runtime	original	63	5941dd6a6794cfd66854f7f81a510f037852d07fa1b55c53955b3cf95060821f	63	347	347:406:53	CborCodec > visitors > valueDecodeVisitor
+proof	["option","CborCodecOptions.valueDecodeVisitor",""]	runtime	original	63	cf55c70514065c551b81cf456e899ae13ed3bbf313fd4d168d976929824c852d	63	347	347:440:53	CborCodec > visitors > valueDecodeVisitor
 proof	["option","CborCodecOptions.valueDecodeVisitor",""]	type	original	63	08c941b17cd42ca9409f3e9e5327082ac27187c059b03d717a505f3cf6a3ed19	63	202	202:185:11	TS2344
-proof	["option","ShapedCodecOptions.blockThreshold",""]	runtime	original	69	2255aec00c9b872dbf7d5c04612e8aa69f9a95f24389fd4f4f150c31d27d462c	69	350	350:390:35	the codec decides when a block is worth sending > a threshold of Infinity never writes a block
+proof	["option","ShapedCodecOptions.blockThreshold",""]	runtime	original	69	2255aec00c9b872dbf7d5c04612e8aa69f9a95f24389fd4f4f150c31d27d462c	69	350	350:386:35	the codec decides when a block is worth sending > a threshold of Infinity never writes a block
 proof	["option","ShapedCodecOptions.blockThreshold",""]	type	original	69	a68edd659c9dce21bd266820a32d712fe8383f82a0dcf2294970339f1bd170b9	69	202	202:197:11	TS2344
-proof	["option","ShapedCodecOptions.useNativeDates",""]	runtime	original	69	46cde7a686677e7e95b532fdaf7efb70929d3f853c2365cf721b8f91552605ce	69	349	349:490:34	what a block must not change about a value > useNativeDates is honoured by a datetime column, as it is by the CBOR path
+proof	["option","ShapedCodecOptions.useNativeDates",""]	runtime	original	69	46cde7a686677e7e95b532fdaf7efb70929d3f853c2365cf721b8f91552605ce	69	349	349:498:34	what a block must not change about a value > useNativeDates is honoured by a datetime column, as it is by the CBOR path
 proof	["option","ShapedCodecOptions.useNativeDates",""]	type	stronger	69	fc482ea90ea7237918995766de2c7eab4be1906e1734de4ba520d7221c0429a5	69	202	202:187:11	TS2344
-proof	["option","ShapedCodecOptions.valueEncodeVisitor",""]	runtime	original	69	34613bad5dea7690351afeeed86ef6b80e95872e4a8e43802932154a260704db	69	349	349:507:38	what a block must not change about a value > a codec with an encode visitor does not write blocks
+proof	["option","ShapedCodecOptions.valueEncodeVisitor",""]	runtime	original	69	34613bad5dea7690351afeeed86ef6b80e95872e4a8e43802932154a260704db	69	349	349:515:38	what a block must not change about a value > a codec with an encode visitor does not write blocks
 proof	["option","ShapedCodecOptions.valueEncodeVisitor",""]	type	stronger	69	3a973e3cf9809d89a19e26e71a59306247494b91978cf151bd6d1ba2099464cb	69	202	202:188:11	TS2344
-proof	["option","ShapedCodecOptions.valueDecodeVisitor",""]	runtime	original	69	4fde245829f685b7c6af0e9e1cd0cedbd6413d3239802805a92f5c795ff534c8	69	349	349:454:29	what a block must not change about a value > a decode visitor sees the values a column builds
+proof	["option","ShapedCodecOptions.valueDecodeVisitor",""]	runtime	original	69	4fde245829f685b7c6af0e9e1cd0cedbd6413d3239802805a92f5c795ff534c8	69	349	349:462:29	what a block must not change about a value > a decode visitor sees the values a column builds
 proof	["option","ShapedCodecOptions.valueDecodeVisitor",""]	type	stronger	69	35ef289bb380804b67f8e63dcf2334454ab14a9736150beeaf6765161cf96aa1	69	202	202:189:11	TS2344
 proof	["option","TextCodecOptions.useNativeDates",""]	runtime	original	81	5ee81c2e06ff6e19a7134d50f1419233eff0128f61e758cd9840ef72b171a386	81	341	341:224:22	D20: a datetime's text is read by the server's rule > the codecs that read text read it by the same rule, native dates too
 proof	["option","TextCodecOptions.useNativeDates",""]	type	original	79	514fefe505f7422170764c9bfe078ead6c48121adba41e3cc3fa75533f95c9f9	79	202	202:199:11	TS2344
@@ -1226,10 +1226,10 @@ proof	["test","packages/tests/surrealdb/unit/retry.test.ts",""]	type	original	35
 proof	["test","packages/tests/surrealdb/unit/root-cause.test.ts",""]	runtime	original	38	a3942bdb708f786774762cb823c89a9ab1881c9d52c38413e3aa77c5c417ae5b	38	206	206:92:23	which failure is the cause (2.2.2's isSecondaryError and findRootCause) > not the first failure: the statements before it are reported as not executed
 proof	["test","packages/tests/surrealdb/unit/schema-validation.test.ts",""]	runtime	original	25	977cdfa98a654042ef127f6770b7e528eb81bea23f81647665f910afe21ac740	25	236	236:51:67	run() schemas (2.x unit/schema-validation.test.ts) > returns() types and validates the result
 proof	["test","packages/tests/surrealdb/unit/shaped.test.ts",""]	runtime	original	68	a0d1a3b92b14bcca5a13d41276ce9952827726ed4f5e3474ddb98bc2dc830d07	68	263	263:39:45	negotiating shaped over WebSocket > a block in a response decodes to its rows
-proof	["test","packages/tests/surrealdb/unit/sqon/codecs/cbor.test.ts",""]	runtime	original	63	658617c89029b4448045eceba33b8dd83e10799293c8c438e9d7889d89165219	63	347	347:158:40	CborCodec > RecordId > round-trip with numeric id
+proof	["test","packages/tests/surrealdb/unit/sqon/codecs/cbor.test.ts",""]	runtime	original	63	e9055cd83b124ccfd57417f2be49c87e7896439d2867e65e9c3c5cceb60fc3d7	63	347	347:192:40	CborCodec > RecordId > round-trip with numeric id
 proof	["test","packages/tests/surrealdb/unit/sqon/codecs/json.test.ts",""]	runtime	original	66	e50345aae034b0fa15addb2537070f8cc8a59e379cdc551473f8e96a19a33ca5	66	348	348:154:39	JsonCodec > RecordId > encode with string id
-proof	["test","packages/tests/surrealdb/unit/sqon/codecs/shaped-columnar.test.ts",""]	runtime	original	70	65a187184762fe779a1f860d4eafbbb53c10968cc862364382392462e32b892d	70	349	349:633:44	the codec uses it > a request carries the same bytes it did before
-proof	["test","packages/tests/surrealdb/unit/sqon/codecs/shaped-write.test.ts",""]	runtime	original	78	b66de0443c8628059f934c33fa4c7ba4f32ab7082283978e430a11caa8cdf877	78	350	350:72:22	a roundtrip through a derived shape > every scalar kind comes back as it went in
+proof	["test","packages/tests/surrealdb/unit/sqon/codecs/shaped-columnar.test.ts",""]	runtime	original	70	2dccb7990fac9dadec64532c5cb441a6507274d4752742e90d48d7f65f165b36	70	349	349:641:44	the codec uses it > a request carries the same bytes it did before
+proof	["test","packages/tests/surrealdb/unit/sqon/codecs/shaped-write.test.ts",""]	runtime	original	78	9ecf8a82765fe4895ba8bae951dc37b46333ece069fffaf47bfe7feab58899c7	78	350	350:72:22	a roundtrip through a derived shape > every scalar kind comes back as it went in
 proof	["test","packages/tests/surrealdb/unit/sqon/codecs/shaped.test.ts",""]	runtime	original	77	693c9fbd3da658a5825a9eaa9e0148bdf42eb000cea5b41cacd7594fe9a44990	77	351	351:91:23	the kinds a column holds > every fixed kind reads back as the value it holds
 proof	["test","packages/tests/surrealdb/unit/sqon/codecs/vectors.test.ts",""]	runtime	original	63	3d947be17394c9f15e7b708cc3e006cfb8c893549696abb6cdd340be1dcea8d9	63	367	367:602:93	decision 26: the protocol's value vectors, with no server > cbor.2 > encodes the sized numbers exactly as the server does
 proof	["test","packages/tests/surrealdb/unit/sqon/errors.test.ts",""]	runtime	original	82	ec1633aa261e0299259e4f46c9149e5cd3b4d6dc3401cdc276e8f2c3d60d58e6	82	352	352:33:31	SQON errors > InvalidDateError accepts an invalid Date
@@ -1261,7 +1261,7 @@ proof	["test","packages/tests/surrealdb/unit/transaction.test.ts",""]	type	origi
 proof	["test","packages/tests/surrealdb/unit/utilities/bound-query.test.ts",""]	runtime	original	16	f78e477e03e6fa18f7e425b291097f6c7aba17aae20f228765b062ab0e02ed9e	16	268	268:44:29	BoundQuery > appending gives a new query, and leaves both parts as they were
 proof	["test","packages/tests/surrealdb/unit/utilities/bound-query.test.ts",""]	type	original	16	a699d9b834fd11515f2c472e9d27d7542530a4d690ee64748bcdfc3c29dbfb89	16	182	182:15:1	TS2578
 proof	["test","packages/tests/surrealdb/unit/utilities/compose-queries.test.ts",""]	runtime	original	16	6ed21cbce21d4d62bf45bcec370d764f9acafd7906e8a88c4a3b5d2a30cf9a5e	16	212	212:121:34	render: what an operation sends > one name given two values is refused before anything is sent
-proof	["test","packages/tests/surrealdb/unit/utilities/equals.test.ts",""]	runtime	original	87	262c657aa093b9af65d6f0a1ebc2571547864abbad7a906b767717f808409bcb	87	353	353:14:39	equals() > record ids
+proof	["test","packages/tests/surrealdb/unit/utilities/equals.test.ts",""]	runtime	original	87	db8fed5d8068721e511a09f2e6a4a7fea6dace6ad3521bb1dc600d9748df5ea5	87	353	353:27:39	equals() > record ids
 proof	["test","packages/tests/surrealdb/unit/utilities/escape.test.ts",""]	runtime	original	88	d24b75ac88f35b5da54d06f5af69279698b5551e3bd4af79012da69819d9a53c	88	354	354:171:87	record id key escaping > record ids and ranges escape the table and key by their own rules
 proof	["test","packages/tests/surrealdb/unit/utilities/expression.test.ts",""]	runtime	original	19	70e64eed232c39257db8214510b7f331c58dd9cd86ce957196cbd4a5daa26bcc	19	269	269:53:87	expression > or
 proof	["test","packages/tests/surrealdb/unit/utilities/jsonify.test.ts",""]	runtime	original	89	6b54865fd8ee1e7ba4172e71277930e9d0532946edc9aba9c5fc31491374c6d7	89	355	355:12:38	jsonify() > gives each value its JSON form, and drops a field that is NONE

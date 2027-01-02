@@ -55,8 +55,8 @@ const I64_MAX = 2n ** 63n - 1n;
 
 const BREAK = 0xff;
 
-/** UTF-8 that refuses a malformed sequence instead of replacing it with U+FFFD */
-const UTF8 = new TextDecoder("utf-8", { fatal: true });
+/** Each text item or chunk is length-delimited. A leading U+FEFF is part of its value. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The one item `reader` holds, read by the protocol's rules */
 export function decodeStrict(reader: StrictReader, tags: TagReaders, floats: FloatReader): unknown {
@@ -96,7 +96,9 @@ function item(
                 }
                 return -(length + 1n);
             }
-            return -(length + 1);
+            // CBOR stores -1 - n. Convert before adding one so adjacent large negatives
+            // stay distinct and every result below MIN_SAFE_INTEGER is a bigint.
+            return length >= Number.MAX_SAFE_INTEGER ? -(BigInt(length) + 1n) : -(length + 1);
         }
         case 2: {
             const bytes = info === 31 ? chunks(r, 2) : r.readBytes(Number(r.readMajorLength(info)));

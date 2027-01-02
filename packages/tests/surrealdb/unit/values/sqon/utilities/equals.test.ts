@@ -7,6 +7,19 @@ import { BoundExcluded, BoundIncluded, equals, RecordId, RecordIdRange } from "@
 import { mockValue } from "./mock-value.ts";
 
 describe("equals()", () => {
+    test("mixed numeric record keys compare exactly in either order", () => {
+        const edge = 2n ** 53n;
+        const left = new RecordId("item", [-edge - 1n]);
+        const right = new RecordId("item", [-(2 ** 53)]);
+        expect(left.equals(right)).toBeFalse();
+        expect(right.equals(left)).toBeFalse();
+        expect(right.equals(new RecordId("item", [-edge]))).toBeTrue();
+        for (const n of [NaN, Infinity, -Infinity, 1.5]) {
+            expect(equals(n, edge + 1n)).toBeFalse();
+            expect(equals(edge + 1n, n)).toBeFalse();
+        }
+    });
+
     test("record ids", () => {
         const first = new RecordId("hello", "world");
         const second = new RecordId("hello", "world");

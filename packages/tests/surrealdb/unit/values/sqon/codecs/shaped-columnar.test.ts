@@ -226,6 +226,14 @@ describe("the same bytes as the row writer", () => {
     test("every int boundary", () => {
         const rows = [{ v: 0 }, { v: -1 }, { v: 0xffffffff }, { v: 2 ** 53 }, { v: -(2 ** 53) }];
 
+        expect(same(rows)).toEqual([...rows.slice(0, -1), { v: -(2n ** 53n) }]);
+    });
+
+    test("leading U+FEFF belongs to each column name, text cell and string key", () => {
+        const rows = [
+            { "\uFEFFname": "\uFEFFfirst", name: "first", id: new RecordId("item", "\uFEFFone") },
+            { "\uFEFFname": "\uFEFF\uFEFF", name: "", id: new RecordId("item", "\uFEFFtwo") },
+        ];
         expect(same(rows)).toEqual(rows);
     });
 

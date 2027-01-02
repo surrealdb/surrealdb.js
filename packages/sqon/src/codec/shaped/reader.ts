@@ -1,6 +1,7 @@
 import { ShapedFrameError } from "../../errors.ts";
 
-const TEXT = new TextDecoder("utf-8", { fatal: true });
+// A leading U+FEFF belongs to the cell, including in names and record keys.
+const TEXT = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Refuses the bytes, naming what was wrong with them */
 export function refuse(what: string): never {
@@ -335,12 +336,12 @@ export function byUtf8(a: string, b: string): number {
     return x.length - y.length;
 }
 
-/** Integers at or below this are read as numbers; larger ones stay `bigint`, as CBOR reads them */
+/** CBOR keeps positive 2^53 as a number and uses bigint below Number.MIN_SAFE_INTEGER. */
 const POW_2_53 = 2n ** 53n;
 
-/** An `int` as the CBOR path reads the same value: a number while it is exact, else a `bigint` */
+/** Match the CBOR integer representation at both boundaries. */
 export function int(value: bigint): number | bigint {
-    return value <= POW_2_53 && value >= -POW_2_53 ? Number(value) : value;
+    return value <= POW_2_53 && value > -POW_2_53 ? Number(value) : value;
 }
 
 /**
@@ -355,7 +356,7 @@ export function int(value: bigint): number | bigint {
 export function readInt(view: DataView, at: number): number | bigint {
     const high = view.getInt32(at + 4, true);
 
-    if (high >= -0x200000 && high <= 0x1fffff) {
+    if (high > -0x200000 && high <= 0x1fffff) {
         return high * 0x1_0000_0000 + view.getUint32(at, true);
     }
 

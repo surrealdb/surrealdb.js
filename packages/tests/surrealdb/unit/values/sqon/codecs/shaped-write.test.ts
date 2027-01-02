@@ -75,7 +75,7 @@ describe("a roundtrip through a derived shape", () => {
     test("an int reads back as the CBOR path reads the same value, at every magnitude", () => {
         // The decoder reads the two halves of an int as plain numbers rather than building a
         // bigint for each, so the boundary where a number stops being exact is worth pinning:
-        // 2^53 is still a number, and the first value past it is not
+        // positive 2^53 stays a number, while negative integers below MIN_SAFE_INTEGER use bigint.
         const values = [
             0,
             -1,
@@ -86,7 +86,7 @@ describe("a roundtrip through a derived shape", () => {
             Number.MAX_SAFE_INTEGER,
             -Number.MAX_SAFE_INTEGER,
             2 ** 53,
-            -(2 ** 53),
+            -(2n ** 53n),
             2n ** 53n + 1n,
             -(2n ** 53n) - 1n,
             2n ** 63n - 1n,
@@ -102,16 +102,12 @@ describe("a roundtrip through a derived shape", () => {
             expect(typeof field(at(read, i), "v")).toBe(typeof values[i]);
         }
 
-        // And it agrees with what plain CBOR makes of the same rows. The one exception is
-        // -(2^53)-1, which CBOR itself reads back as -(2^53): its decoder admits a negative
-        // payload of exactly 2^53 to a number, where it no longer fits. That is a bug in
-        // @surrealdb/cbor rather than in a block, so the block is not made to match it.
+        // The CBOR path must agree even for -(2^53)-1, where rounding used to merge two values.
         const viaCbor = new ShapedCodec({ blockThreshold: Number.POSITIVE_INFINITY }).decode<
             { v: unknown }[]
         >(new ShapedCodec({ blockThreshold: Number.POSITIVE_INFINITY }).encode(rows));
 
         for (let i = 0; i < rows.length; i++) {
-            if (values[i] === -(2n ** 53n) - 1n) continue;
             expect(field(at(read, i), "v")).toEqual(at(viaCbor, i).v);
         }
     });
